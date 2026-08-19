@@ -1,0 +1,406 @@
+-- ============================================================================
+-- SAD-UCB - Sistema de Auditoría Digital UCB
+-- Script de creación de base de datos - PostgreSQL 18
+-- Versión: FINAL - post-revisión de mockups aprobados
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- ============================================================================
+-- MÓDULO 1: SEGURIDAD
+-- ============================================================================
+
+CREATE TABLE usuario (
+    id                  BIGSERIAL PRIMARY KEY,
+    nombre              VARCHAR(150) NOT NULL,
+    email               VARCHAR(150) NOT NULL UNIQUE,
+    password_hash       VARCHAR(255) NOT NULL,
+    rol_sistema         VARCHAR(20)  NOT NULL DEFAULT 'USUARIO'
+                            CHECK (rol_sistema IN ('SUPERADMIN', 'USUARIO')),
+    activo              BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_en      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON COLUMN usuario.activo IS 'Borrado lógico. false = usuario desactivado';
+
+CREATE TABLE token_revocado (
+    id              BIGSERIAL PRIMARY KEY,
+    usuario_id      BIGINT NOT NULL REFERENCES usuario(id),
+    token_jti       VARCHAR(255) NOT NULL UNIQUE,
+    revocado_en     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expira_en       TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_token_revocado_usuario ON token_revocado(usuario_id);
+
+-- ============================================================================
+-- MÓDULO 2: PROYECTOS Y RBAC
+-- ============================================================================
+
+CREATE TABLE proyecto (
+    id                      BIGSERIAL PRIMARY KEY,
+    nombre                  VARCHAR(200) NOT NULL,
+    razon_social            VARCHAR(200) NOT NULL,
+    fecha_inicio            DATE NOT NULL,
+    fecha_fin               DATE NOT NULL,
+    horas_presupuestadas    NUMERIC(8,2),
+    moneda                  VARCHAR(10) NOT NULL DEFAULT 'BOB'
+                                CHECK (moneda IN ('BOB', 'USD')),
+    estado                  VARCHAR(20) NOT NULL DEFAULT 'POR_INICIAR'
+                                CHECK (estado IN ('POR_INICIAR', 'EN_PROCESO', 'EN_REVISION', 'TERMINADO')),
+    creado_por              BIGINT NOT NULL REFERENCES usuario(id),
+    creado_en               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_proyecto_fechas CHECK (fecha_fin >= fecha_inicio)
+);
+COMMENT ON COLUMN proyecto.estado IS 'Estado agregado del proyecto, actualizado por el servicio de Flujo de Trabajo al cambiar el estado de sus fases';
+
+CREATE TABLE proyecto_miembro (
+    id              BIGSERIAL PRIMARY KEY,
+    proyecto_id     BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+    usuario_id      BIGINT NOT NULL REFERENCES usuario(id),
+    rol             VARCHAR(20) NOT NULL
+                        CHECK (rol IN ('GERENTE', 'SUPERVISOR', 'SENIOR', 'JUNIOR')),
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (proyecto_id, usuario_id)
+);
+CREATE INDEX idx_proyecto_miembro_usuario ON proyecto_miembro(usuario_id);
+
+-- ============================================================================
+-- MÓDULO 3: FASES Y APROBACIONES
+-- ============================================================================
+
+CREATE TABLE fase (
+    id                      BIGSERIAL PRIMARY KEY,
+    proyecto_id             BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+    fase_padre              SMALLINT NOT NULL CHECK (fase_padre BETWEEN 1 AND 5),
+    codigo                  VARCHAR(4) NOT NULL,
+    nombre                  VARCHAR(150) NOT NULL,
+    orden                   SMALLINT NOT NULL,
+    estado                  VARCHAR(20)
+                                CHECK (estado IN ('PREPARADO', 'APROBADO', 'OBSERVADO')),
+    preparado_por           BIGINT REFERENCES usuario(id),
+    preparado_en            TIMESTAMPTZ,
+    revisado_por            BIGINT REFERENCES usuario(id),
+    revisado_en             TIMESTAMPTZ,
+    comentario_observacion  TEXT,
+    creado_en               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (proyecto_id, codigo)
+);
+COMMENT ON COLUMN fase.estado IS 'NULL = Por iniciar (no es un 4to valor, es ausencia de estado). PREPARADO se muestra en UI como "En revisión"';
+CREATE INDEX idx_fase_proyecto ON fase(proyecto_id);
+
+CREATE TABLE fase_historial (
+    id                  BIGSERIAL PRIMARY KEY,
+    fase_id             BIGINT NOT NULL REFERENCES fase(id) ON DELETE CASCADE,
+    estado_anterior     VARCHAR(20),
+    estado_nuevo        VARCHAR(20) NOT NULL,
+    comentario          TEXT,
+    usuario_id          BIGINT NOT NULL REFERENCES usuario(id),
+    creado_en           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_fase_historial_fase ON fase_historial(fase_id);
+
+-- ============================================================================
+-- MÓDULO 4: CONTENIDO DE FASES
+-- ============================================================================
+
+CREATE TABLE evidencia (
+    id              BIGSERIAL PRIMARY KEY,
+    proyecto_id     BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+    fase_id         BIGINT REFERENCES fase(id) ON DELETE CASCADE,
+    contexto        VARCHAR(40) NOT NULL
+                        CHECK (contexto IN (
+                            'cuestionario_ci', 'flujograma', 'analisis_riesgo',
+                            'estados_financieros', 'poblacion_muestreo',
+                            'mpa_borrador', 'mpa_final', 'programa_auditoria', 'otro'
+                        )),
+    nombre_archivo  VARCHAR(255) NOT NULL,
+    url_storage     VARCHAR(500) NOT NULL,
+    tipo_mime       VARCHAR(100),
+    tamano_bytes    BIGINT,
+    subido_por      BIGINT NOT NULL REFERENCES usuario(id),
+    subido_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_evidencia_proyecto ON evidencia(proyecto_id);
+CREATE INDEX idx_evidencia_fase ON evidencia(fase_id);
+CREATE INDEX idx_evidencia_contexto ON evidencia(contexto);
+
+CREATE TABLE entorno_externo (
+    id                              BIGSERIAL PRIMARY KEY,
+    fase_id                         BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    sector_economico                TEXT,
+    marco_regulatorio_especifico    TEXT,
+    factores_economicos_actuales    TEXT,
+    actualizado_en                  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE entorno_externo_competidor (
+    id                  BIGSERIAL PRIMARY KEY,
+    entorno_externo_id  BIGINT NOT NULL REFERENCES entorno_externo(id) ON DELETE CASCADE,
+    razon_social        VARCHAR(200) NOT NULL,
+    orden               SMALLINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE naturaleza_entidad (
+    id                      BIGSERIAL PRIMARY KEY,
+    fase_id                 BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    actividad_principal     TEXT,
+    estructura_propiedad    VARCHAR(60),
+    principales_clientes    TEXT,
+    actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE alcance_objetivo (
+    id                      BIGSERIAL PRIMARY KEY,
+    fase_id                 BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    objetivo_principal      TEXT,
+    objetivos_especificos   TEXT,
+    alcance_trabajo         TEXT,
+    actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON COLUMN alcance_objetivo.alcance_trabajo IS 'Texto único (reemplaza la antigua lista de "alcances" múltiples)';
+
+CREATE TABLE equipo_encargo (
+    id                      BIGSERIAL PRIMARY KEY,
+    alcance_objetivo_id     BIGINT NOT NULL REFERENCES alcance_objetivo(id) ON DELETE CASCADE,
+    nombre                  VARCHAR(150) NOT NULL,
+    cargo                   VARCHAR(100),
+    responsabilidad         VARCHAR(255),
+    orden                   SMALLINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE tiempo_recurso (
+    id                              BIGSERIAL PRIMARY KEY,
+    fase_id                         BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    presupuesto                     NUMERIC(12,2),
+    moneda                          VARCHAR(10) DEFAULT 'BOB' CHECK (moneda IN ('BOB', 'USD')),
+    fecha_inicio                    DATE,
+    fecha_fin                       DATE,
+    fecha_trabajo_campo_inicio      DATE,
+    fecha_trabajo_campo_fin         DATE,
+    fecha_reunion_cierre_gerencia   DATE,
+    actualizado_en                  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE tiempo_recurso_sucursal (
+    id                  BIGSERIAL PRIMARY KEY,
+    tiempo_recurso_id   BIGINT NOT NULL REFERENCES tiempo_recurso(id) ON DELETE CASCADE,
+    nombre_sucursal     VARCHAR(150) NOT NULL,
+    orden               SMALLINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE tiempo_recurso_entregable (
+    id                  BIGSERIAL PRIMARY KEY,
+    tiempo_recurso_id   BIGINT NOT NULL REFERENCES tiempo_recurso(id) ON DELETE CASCADE,
+    tipo_entregable     VARCHAR(40) NOT NULL
+                            CHECK (tipo_entregable IN ('DICTAMEN', 'CARTA_CONTROL_INTERNO', 'INFORME_FISCAL')),
+    UNIQUE (tiempo_recurso_id, tipo_entregable)
+);
+
+-- Nota: Fases 3.1 (Cuestionarios CI) y 3.2 (Flujogramas) NO tienen tabla propia.
+-- Se gestionan únicamente vía `fase` + `evidencia` (contexto = 'cuestionario_ci' / 'flujograma').
+
+-- ============================================================================
+-- MÓDULO 5: RIESGOS
+-- ============================================================================
+
+CREATE TABLE materialidad (
+    id                              BIGSERIAL PRIMARY KEY,
+    fase_id                         BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    empresa_pie                     BOOLEAN NOT NULL DEFAULT FALSE,
+    punto_referencia                VARCHAR(60),
+    valor_base                      NUMERIC(14,2),
+    rango_pie_min                   NUMERIC(5,2),
+    rango_pie_max                   NUMERIC(5,2),
+    porcentaje_seleccionado         NUMERIC(5,2),
+    materialidad_criterio_min       NUMERIC(14,2),
+    materialidad_criterio_max       NUMERIC(14,2),
+    valor_calculado                 NUMERIC(14,2),
+    valor_redondeado                NUMERIC(14,2),
+    actualizado_en                  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE riesgo (
+    id                  BIGSERIAL PRIMARY KEY,
+    fase_id             BIGINT NOT NULL REFERENCES fase(id) ON DELETE CASCADE,
+    descripcion         TEXT NOT NULL,
+    categoria           VARCHAR(60),
+    manejo_riesgo       VARCHAR(30)
+                            CHECK (manejo_riesgo IN ('MITIGAR', 'ACEPTAR', 'TRANSFERIR', 'EVITAR')),
+    impacto             SMALLINT CHECK (impacto BETWEEN 1 AND 5),
+    probabilidad        SMALLINT CHECK (probabilidad BETWEEN 1 AND 5),
+    puntuacion          SMALLINT GENERATED ALWAYS AS (impacto * probabilidad) STORED,
+    estrategia_control  TEXT,
+    comentarios         TEXT,
+    sugerido_por_ia     BOOLEAN NOT NULL DEFAULT FALSE,
+    referencia_nia      VARCHAR(50),
+    creado_en           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_riesgo_fase ON riesgo(fase_id);
+COMMENT ON TABLE riesgo IS 'Matriz de riesgos. El "mapa de calor" se calcula en consulta a partir de impacto x probabilidad, no requiere tabla propia';
+
+-- ============================================================================
+-- MÓDULO 6: MUESTREO
+-- ============================================================================
+
+CREATE TABLE muestreo (
+    id                                      BIGSERIAL PRIMARY KEY,
+    fase_id                                 BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    poblacion_nombre                        VARCHAR(150),
+    total_registros_poblacion               INT,
+    total_monto_poblacion                   NUMERIC(16,2),
+    valor_monetario_poblacion               NUMERIC(16,2),
+    materialidad_ejecucion                  NUMERIC(14,2),
+    factor_confianza                        VARCHAR(20),
+    justificacion_factor_confianza          TEXT,
+    desviaciones_esperadas                  VARCHAR(60),
+    riesgo_incorreccion_material            VARCHAR(20)
+                                                CHECK (riesgo_incorreccion_material IN ('ALTO', 'MODERADO', 'BAJO')),
+    reduccion_riesgo_pruebas_controles      VARCHAR(60),
+    reduccion_riesgo_otros_procedimientos   VARCHAR(60),
+    intervalo_muestreo_calculado            NUMERIC(16,2),
+    tamano_muestra                          INT,
+    actualizado_en                          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE poblacion_elemento (
+    id              BIGSERIAL PRIMARY KEY,
+    muestreo_id     BIGINT NOT NULL REFERENCES muestreo(id) ON DELETE CASCADE,
+    numero_fila     INT NOT NULL,
+    codigo          VARCHAR(50),
+    cliente         VARCHAR(200),
+    saldo           NUMERIC(16,2),
+    candidato_ia    BOOLEAN NOT NULL DEFAULT FALSE,
+    seleccionado    BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX idx_poblacion_elemento_muestreo ON poblacion_elemento(muestreo_id);
+COMMENT ON TABLE poblacion_elemento IS 'Registros completos del Excel de población subido (vista previa + candidatos IA). Distinta de muestreo_elemento, que solo guarda la muestra final confirmada';
+
+CREATE TABLE muestreo_elemento (
+    id                  BIGSERIAL PRIMARY KEY,
+    muestreo_id         BIGINT NOT NULL REFERENCES muestreo(id) ON DELETE CASCADE,
+    tipo                VARCHAR(20) NOT NULL
+                            CHECK (tipo IN ('PARTIDA_ESPECIFICA', 'ALEATORIO')),
+    numero_registro     INT,
+    cliente             VARCHAR(200),
+    saldo               NUMERIC(16,2)
+);
+CREATE INDEX idx_muestreo_elemento_muestreo ON muestreo_elemento(muestreo_id);
+
+-- ============================================================================
+-- MÓDULO 7: HALLAZGOS
+-- ============================================================================
+
+CREATE TABLE hallazgo (
+    id              BIGSERIAL PRIMARY KEY,
+    proyecto_id     BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+    condicion       TEXT,
+    criterio        TEXT,
+    causa           TEXT,
+    efecto          TEXT,
+    recomendacion   TEXT,
+    creado_por      BIGINT NOT NULL REFERENCES usuario(id),
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_hallazgo_proyecto ON hallazgo(proyecto_id);
+
+-- ============================================================================
+-- MÓDULO 8: MPA
+-- ============================================================================
+
+CREATE TABLE mpa (
+    id              BIGSERIAL PRIMARY KEY,
+    fase_id         BIGINT NOT NULL UNIQUE REFERENCES fase(id) ON DELETE CASCADE,
+    bloqueado       BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_bloqueo   TIMESTAMPTZ,
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE mpa IS 'Programas de auditoría y borrador/versión final del MPA se guardan como evidencia (contexto = programa_auditoria / mpa_borrador / mpa_final)';
+
+-- ============================================================================
+-- MÓDULO 9: DICCIONARIO
+-- ============================================================================
+
+CREATE TABLE diccionario_documento (
+    id              BIGSERIAL PRIMARY KEY,
+    categoria       VARCHAR(20) NOT NULL
+                        CHECK (categoria IN ('PLANTILLA', 'NORMATIVA', 'VIDEO')),
+    nombre          VARCHAR(200) NOT NULL,
+    url_storage     VARCHAR(500) NOT NULL,
+    subido_por      BIGINT NOT NULL REFERENCES usuario(id),
+    subido_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ============================================================================
+-- MÓDULO 10: TRAZABILIDAD
+-- ============================================================================
+
+CREATE TABLE auditoria_log (
+    id              BIGSERIAL PRIMARY KEY,
+    usuario_id      BIGINT REFERENCES usuario(id),
+    proyecto_id     BIGINT REFERENCES proyecto(id),
+    accion          VARCHAR(100) NOT NULL,
+    detalle         JSONB,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_auditoria_log_proyecto ON auditoria_log(proyecto_id);
+CREATE INDEX idx_auditoria_log_usuario ON auditoria_log(usuario_id);
+CREATE INDEX idx_auditoria_log_detalle ON auditoria_log USING GIN (detalle);
+
+-- ============================================================================
+-- MÓDULO 11: NOTIFICACIONES
+-- ============================================================================
+
+CREATE TABLE notificacion (
+    id              BIGSERIAL PRIMARY KEY,
+    usuario_id      BIGINT NOT NULL REFERENCES usuario(id),
+    proyecto_id     BIGINT REFERENCES proyecto(id),
+    fase_id         BIGINT REFERENCES fase(id),
+    mensaje         VARCHAR(500) NOT NULL,
+    leido           BOOLEAN NOT NULL DEFAULT FALSE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_notificacion_usuario ON notificacion(usuario_id, leido);
+
+-- ============================================================================
+-- MÓDULO 12: RAG
+-- ============================================================================
+
+CREATE TABLE nia_fragmento (
+    id              BIGSERIAL PRIMARY KEY,
+    titulo          VARCHAR(200),
+    contenido       TEXT NOT NULL,
+    embedding       vector(384),
+    nia_referencia  VARCHAR(50),
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_nia_fragmento_embedding ON nia_fragmento
+    USING hnsw (embedding vector_cosine_ops);
+
+CREATE TABLE rag_consulta_log (
+    id              BIGSERIAL PRIMARY KEY,
+    usuario_id      BIGINT REFERENCES usuario(id),
+    proyecto_id     BIGINT REFERENCES proyecto(id),
+    tipo_consulta   VARCHAR(30)
+                        CHECK (tipo_consulta IN ('SUGERENCIA_RIESGO', 'CANDIDATO_MUESTREO')),
+    prompt          TEXT,
+    respuesta       TEXT,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_rag_consulta_log_proyecto ON rag_consulta_log(proyecto_id);
+
+-- ============================================================================
+-- MÓDULO 13: EVALUACIÓN ACADÉMICA
+-- ============================================================================
+
+CREATE TABLE evaluacion (
+    id              BIGSERIAL PRIMARY KEY,
+    proyecto_id     BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+    usuario_id      BIGINT NOT NULL REFERENCES usuario(id),
+    evaluado_por    BIGINT NOT NULL REFERENCES usuario(id),
+    nota            NUMERIC(4,2),
+    comentario      TEXT,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (proyecto_id, usuario_id)
+);

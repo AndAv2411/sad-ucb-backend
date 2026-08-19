@@ -1,0 +1,615 @@
+# SAD-UCB — Documento de contexto y hand-off para desarrollo del backend
+
+> **Cómo usar este documento:** pégalo completo como primer mensaje en Claude Code, o guárdalo en la raíz del repositorio del backend como `HANDOFF.md` y dile a Claude Code que lo lea. Contiene todo el contexto acumulado del proyecto: negocio, arquitectura, base de datos, reglas de dominio, inventario de endpoints, plan de trabajo y decisiones ya cerradas que **no deben re-litigarse**.
+>
+> **Fecha de emisión:** 18 de agosto de 2026
+> **Estado del proyecto:** diseño de base de datos FINAL y validado. Listo para iniciar implementación del backend.
+
+---
+
+## 1. Identificación del proyecto
+
+| Campo | Valor |
+|---|---|
+| **Título** | Plataforma Web de Gestión de la Planificación de Auditoría Financiera con asistencia basada en IA y RAG, para la Carrera de Contaduría Pública de la UCB |
+| **Nombre corto** | SAD-UCB (Sistema de Auditoría Digital UCB) |
+| **Autor** | Andrés Mauricio Avilés Camacho |
+| **Carrera** | Ingeniería de Sistemas — Universidad Católica Boliviana "San Pablo", La Paz |
+| **Modalidad** | Trabajo Dirigido |
+| **Tutor académico** | MSc. Ángel Ávila Maceda |
+| **Tutor institución** | Dr. Javier A. Mendoza Elías |
+| **Panelista** | Ing. Mauricio Medrano |
+| **Equipo de desarrollo** | 1 persona (el autor) |
+
+### Calendario
+
+- **Primer semestre (análisis y diseño):** COMPLETADO y aprobado en defensa.
+- **Segundo semestre (implementación):** julio – noviembre 2026.
+- **Tiempo restante al emitir este documento:** ~14 semanas.
+
+Esta restricción de tiempo y de recursos humanos (una sola persona) es la razón principal detrás de varias decisiones de arquitectura: monolito modular en vez de microservicios, subida de archivos en vez de formularios complejos, y alcance limitado de la IA a dos puntos concretos.
+
+### Problema que resuelve
+
+La Carrera de Contaduría Pública depende de **Auditool**, software comercial caro con licencias en dólares, para que los estudiantes practiquen planificación de auditoría. SAD-UCB lo reemplaza con una plataforma propia, gratuita para la universidad, que además incorpora un asistente de IA con RAG basado en las **NIA** (Normas Internacionales de Auditoría).
+
+El sistema tiene un **propósito pedagógico**, no productivo: es una herramienta de enseñanza donde estudiantes practican el proceso de planificación de auditoría bajo la supervisión de un docente. Esto tiene consecuencias directas en el diseño (ver "candado pedagógico" y "evaluación académica").
+
+---
+
+## 2. Stack tecnológico
+
+### Decidido y cerrado
+
+| Componente | Tecnología |
+|---|---|
+| **Backend** | Java 21 + Spring Boot — monolito modular, arquitectura **en capas** (Controllers → Services → Repositories → BD) |
+| **Frontend** | Vue.js |
+| **Servicio de IA** | Microservicio separado: Python + FastAPI + LangChain (desacoplado, comunicación por HTTP interno) |
+| **Base de datos** | PostgreSQL 18 en Google Cloud SQL (edición Enterprise) + extensión **pgvector** |
+| **Almacenamiento de archivos** | Google Cloud Storage (GCS) |
+| **Despliegue** | Google Cloud Run |
+| **Modelo de IA** | Gemini (ver nota de versión abajo) |
+| **Repositorios** | 3 separados: backend, frontend, servicio de IA |
+| **Costo estimado producción** | ~$70–95 USD/mes |
+
+### ⚠️ Dos actualizaciones de versión que debes considerar (verificadas en agosto 2026)
+
+**1. Spring Boot: usar 4.1.x, no 3.5.x.**
+Spring Boot 3.5.16 (25 de junio de 2026) fue **la última release OSS de la línea 3.5**; esa generación ya no recibe parches gratuitos. La versión estable actual es **Spring Boot 4.1.0** (10 de junio de 2026), construida sobre Spring Framework 7, que requiere Java 17 como mínimo y es compatible hasta Java 26 — por lo tanto **Java 21 funciona sin problema**. Para un proyecto que recién arranca y será evaluado en noviembre, arrancar en 4.1.x evita empezar con una base sin soporte. Ten en cuenta que Spring Boot 4 trae cambios de migración relevantes (Jackson 3, modularización de jars, null-safety con JSpecify), así que los tutoriales de 3.x no aplican al pie de la letra.
+
+**2. Gemini: saltar directo a la generación 3.x.**
+El plan original (Gemini 2.5 Flash, migrando después a 3.1 Flash-Lite) ya no conviene: `gemini-2.5-flash` tiene fecha de apagado el **16 de octubre de 2026**, justo en medio de tu ventana de implementación, y hay reportes de errores anticipados. Arranca directamente en `gemini-3.1-flash-lite` (lanzado 7 de mayo de 2026, apagado no antes del 7 de mayo de 2027) o en `gemini-3.5-flash-lite`, que ya está en GA y es más nuevo. Así evitas una migración forzada a mitad del proyecto.
+
+**Recomendación de implementación:** no hardcodees el nombre del modelo. Ponlo en variable de entorno (`GEMINI_MODEL`) en el microservicio de IA, para poder cambiarlo sin redesplegar código.
+
+---
+
+## 3. Arquitectura general
+
+```
+┌─────────────────┐
+│   Vue.js SPA    │  (repo 1)
+└────────┬────────┘
+         │ HTTPS / REST + JWT
+         ▼
+┌─────────────────────────────────────────┐
+│  Spring Boot — Monolito modular (repo 2)│
+│  ┌───────────────────────────────────┐  │
+│  │ Controllers (REST)                │  │
+│  ├───────────────────────────────────┤  │
+│  │ Services (lógica de negocio)      │  │
+│  ├───────────────────────────────────┤  │
+│  │ Repositories (Spring Data JPA)    │  │
+│  └───────────────────────────────────┘  │
+└──────┬───────────────────┬──────────────┘
+       │ JDBC              │ HTTP interno
+       ▼                   ▼
+┌──────────────┐   ┌───────────────────────┐
+│ PostgreSQL 18│   │ FastAPI + LangChain   │ (repo 3)
+│  + pgvector  │◄──┤ Servicio de IA (RAG)  │
+│ (Cloud SQL)  │   └──────────┬────────────┘
+└──────────────┘              │
+       ▲                      ▼
+       │              ┌───────────────┐
+┌──────┴───────┐      │  Gemini API   │
+│ Google Cloud │      └───────────────┘
+│   Storage    │
+└──────────────┘
+```
+
+### Propiedad de tablas (importante para evitar conflictos de escritura)
+
+Ambos servicios comparten la misma base de datos. Para evitar corrupción y condiciones de carrera, cada tabla tiene **un solo servicio escritor**:
+
+| Tabla | Escribe | Lee |
+|---|---|---|
+| `nia_fragmento` (embeddings) | **Servicio Python** (indexación y retrieval) | Solo Python |
+| `rag_consulta_log` | **Spring Boot** (registra la consulta al recibir la respuesta) | Spring Boot |
+| Las otras 26 tablas | **Spring Boot** | Spring Boot |
+
+Consecuencia práctica y muy conveniente: **el backend Java nunca necesita mapear el tipo `vector` de pgvector**. No hace falta ninguna dependencia especial de Hibernate para vectores. Esa complejidad vive íntegramente en el servicio Python.
+
+---
+
+## 4. Modelo de dominio: las 5 fases
+
+El proceso de planificación de auditoría se divide en 5 fases padre con sub-fases:
+
+| Código | Nombre | Tipo de contenido |
+|---|---|---|
+| **1** | Conocimiento y comprensión de la entidad | (fase padre) |
+| 1.1 | Entorno externo | Formulario + lista de competidores |
+| 1.2 | Naturaleza de la entidad | Formulario + **subida de análisis de riesgo** |
+| **2** | Alcance y objetivos | (fase padre) |
+| 2.1 | Alcance y objetivos | Formulario + equipo del encargo |
+| 2.2 | Tiempo y recursos | Formulario + sucursales + entregables |
+| **3** | Análisis de control interno | (fase padre) |
+| 3.1 | Cuestionarios de control interno | **Solo subida de archivos** |
+| 3.2 | Flujogramas | **Solo subida de archivos** |
+| **4** | Análisis de riesgos y materialidad | (fase padre) |
+| 4.1 | Cálculo de materialidad | Formulario + cálculo + subida de EEFF |
+| 4.2 | Muestreo de auditoría | 3 sub-pasos (carga población → configuración → resultado) |
+| 4.3 | Evaluación de riesgos | Matriz de riesgos + sugerencias IA + mapa de calor |
+| **5** | Elaboración del MPA | Descarga de borrador + subida de final + programas de auditoría |
+
+### 🔑 Seeding de fases al crear un proyecto
+
+**Al crear un proyecto, el backend debe insertar automáticamente 10 filas en la tabla `fase`:**
+
+`1.1`, `1.2`, `2.1`, `2.2`, `3.1`, `3.2`, `4.1`, `4.2`, `4.3`, `5`
+
+Todas nacen con `estado = NULL` (= "Por iniciar"). Las fases padre (1, 2, 3, 4) **no son filas** en la tabla: son la agrupación lógica dada por la columna `fase_padre`. La fase 5 no tiene sub-fases, por eso su código es simplemente `'5'` con `fase_padre = 5`.
+
+Este seeding debe ser transaccional junto con la creación del proyecto. Si falla, se revierte todo.
+
+---
+
+## 5. RBAC dinámico (crítico — no es el RBAC típico de Spring Security)
+
+**El rol de un usuario NO es global: depende del proyecto.** Un mismo usuario puede ser `SENIOR` en el Proyecto 1 y `GERENTE` en el Proyecto 2. Esto simula la realidad de las firmas de auditoría, donde una persona rota de posición según el encargo.
+
+### Dos niveles de rol
+
+**Nivel sistema** (columna `usuario.rol_sistema`):
+- `SUPERADMIN` — gestiona usuarios y el diccionario. Ve todos los proyectos.
+- `USUARIO` — usuario normal.
+
+**Nivel proyecto** (columna `proyecto_miembro.rol`):
+
+| Rol | Grupo | Puede |
+|---|---|---|
+| `GERENTE` | Revisor | Aprobar / observar fases |
+| `SUPERVISOR` | Revisor | Aprobar / observar fases |
+| `SENIOR` | Operativo | Llenar contenido, marcar como preparado |
+| `JUNIOR` | Operativo | Llenar contenido, marcar como preparado |
+
+> **Nota sobre el mockup:** la pantalla "Nuevo proyecto" agrupa visualmente a "Revisores" sin distinguir Gerente de Supervisor. Esto está **confirmado como una simplificación de UI**: al agregar cada persona se elige específicamente Gerente o Supervisor. El enum de 4 roles se mantiene íntegro en la base de datos.
+
+### Implementación recomendada
+
+No uses `@PreAuthorize("hasRole('SENIOR')")` — eso asume roles globales y no funciona aquí. Usa un bean de seguridad personalizado consultado por expresión:
+
+```java
+@PreAuthorize("@proyectoSecurity.esRevisor(#proyectoId, authentication)")
+@PreAuthorize("@proyectoSecurity.esOperativo(#proyectoId, authentication)")
+@PreAuthorize("@proyectoSecurity.esMiembro(#proyectoId, authentication)")
+```
+
+El bean `proyectoSecurity` consulta `proyecto_miembro` para el usuario autenticado y el proyecto en cuestión. Para endpoints que reciben `faseId` en vez de `proyectoId`, el bean debe resolver el proyecto a partir de la fase. Cachear esta consulta (Caffeine, TTL corto) es recomendable porque se ejecutará en casi todos los endpoints.
+
+---
+
+## 6. Máquina de estados de fase (LA regla de negocio más importante)
+
+### Los 3 estados
+
+`fase.estado` es un enum **nullable** con exactamente tres valores: `PREPARADO`, `APROBADO`, `OBSERVADO`.
+
+**`NULL` significa "Por iniciar".** No es un cuarto valor del enum — es la ausencia de estado. Esta decisión fue tomada deliberadamente para cumplir al pie de la letra el requisito del director ("las categorías de estado deben ser preparado, aprobado, observado") sin perder la capacidad de distinguir una fase no empezada.
+
+### Transiciones válidas
+
+```
+NULL (Por iniciar)
+   │
+   │ [operativo marca checkbox "Preparado"]
+   ▼
+PREPARADO ──────────────────────┐
+   │                            │
+   │ [revisor aprueba]          │ [revisor observa + comentario]
+   ▼                            ▼
+APROBADO                    OBSERVADO
+(desbloquea                     │
+ siguiente fase)                │ [operativo corrige y re-envía]
+                                └──► PREPARADO
+```
+
+Reglas duras a implementar en el `FaseService`:
+
+1. **Solo un rol operativo** (`SENIOR`/`JUNIOR`) puede pasar `NULL → PREPARADO` y `OBSERVADO → PREPARADO`.
+2. **Solo un rol revisor** (`GERENTE`/`SUPERVISOR`) puede pasar `PREPARADO → APROBADO` u `OBSERVADO`.
+3. **`OBSERVADO` exige comentario obligatorio** (`comentario_observacion` no puede ser nulo ni vacío). Es el rollback: la fase vuelve a corrección.
+4. **Una fase `APROBADO` es de solo lectura.** Todos los endpoints de escritura de contenido de esa fase deben rechazar con `409 Conflict`. (Excepción a definir: ¿puede un revisor "desaprobar"? Ver sección de puntos abiertos.)
+5. **Desbloqueo secuencial:** la fase N+1 solo se puede editar si la fase N está `APROBADO`. El orden es el de la columna `orden`.
+6. **Toda transición escribe una fila en `fase_historial`** (append-only, nunca se actualiza ni borra) y una en `auditoria_log`.
+7. **Toda transición genera notificaciones** a los usuarios relevantes: al preparar → notificar a revisores del proyecto; al aprobar/observar → notificar a operativos.
+
+### Mapeo estado → etiqueta de UI
+
+Este mapeo es responsabilidad del backend (devolverlo en el DTO) o del frontend, pero debe ser consistente:
+
+| `fase.estado` | Etiqueta mostrada al usuario |
+|---|---|
+| `NULL` | "Por iniciar" |
+| `PREPARADO` | "En revisión" |
+| `APROBADO` | "Aprobado" |
+| `OBSERVADO` | "Observado" |
+
+El mockup de la página principal del proyecto muestra "En revisión" — es una fase en estado `PREPARADO` vista desde la perspectiva del revisor.
+
+### Estado del proyecto (campo separado)
+
+`proyecto.estado` es un campo **agregado y distinto**, con 4 valores: `POR_INICIAR`, `EN_PROCESO`, `EN_REVISION`, `TERMINADO`. Se recalcula y persiste cada vez que cambia el estado de alguna de sus fases (no se calcula en cada consulta, por rendimiento del dashboard, que muestra contadores por estado).
+
+Regla sugerida de derivación (confirmar con tutor):
+- Todas las fases `NULL` → `POR_INICIAR`
+- Todas las fases `APROBADO` → `TERMINADO`
+- Alguna fase en `PREPARADO` → `EN_REVISION`
+- En cualquier otro caso → `EN_PROCESO`
+
+---
+
+## 7. Integración con IA: el "candado pedagógico"
+
+La IA interviene en **exactamente dos puntos**. No agregues más sin autorización — es una restricción de diseño aprobada en defensa, no una limitación técnica.
+
+### Punto 1 — Sugerencia de riesgos (fase 4.3)
+
+El usuario presiona "Sugerencias de riesgos IA". El backend arma el contexto con:
+- Cuestionarios de control interno de la fase 3.1 (los archivos subidos)
+- Perfil de la empresa (datos de las fases 1.1 y 1.2)
+- NIA indexadas (recuperadas por similitud vectorial en el servicio Python)
+
+La IA devuelve riesgos sugeridos, que se insertan en la tabla `riesgo` con `sugerido_por_ia = TRUE` y, cuando corresponda, `referencia_nia` poblada.
+
+### Punto 2 — Candidatos a partidas específicas (fase 4.2)
+
+Tras subir el Excel de población, la IA analiza los registros y sugiere cuáles son candidatos a valoración individual (típicamente saldos anómalos o muy grandes). Se marcan con `poblacion_elemento.candidato_ia = TRUE`.
+
+### La regla del candado
+
+> **La IA sugiere, nunca decide.** Toda sugerencia requiere confirmación manual explícita del usuario, que puede modificarla, eliminarla o ignorarla, y siempre puede agregar elementos por su cuenta.
+
+Implicaciones técnicas:
+- `sugerido_por_ia` y `candidato_ia` son **banderas de procedencia**, no de aceptación. Un riesgo sugerido por IA que el usuario editó sigue teniendo la bandera en `TRUE` (es trazabilidad pedagógica: el docente debe poder ver qué vino de la IA).
+- `poblacion_elemento` tiene dos booleanos distintos e independientes: `candidato_ia` (lo sugirió la IA) y `seleccionado` (el usuario lo confirmó). Nunca los fusiones.
+- Cada llamada a la IA se registra en `rag_consulta_log` con el prompt y la respuesta, para auditoría académica.
+
+### Contrato HTTP con el servicio Python (propuesto)
+
+```
+POST /ia/sugerir-riesgos
+  { proyecto_id, perfil_empresa: {...}, cuestionarios_texto: "...", top_k: 5 }
+  → { sugerencias: [ { descripcion, categoria, impacto, probabilidad,
+                       referencia_nia, justificacion } ], prompt_usado }
+
+POST /ia/candidatos-muestreo
+  { elementos: [ {numero_fila, codigo, cliente, saldo} ], materialidad }
+  → { candidatos: [ { numero_fila, motivo } ], prompt_usado }
+
+POST /ia/indexar-nia        (solo superadmin, carga inicial de NIA)
+GET  /health
+```
+
+Recomendaciones para el cliente HTTP en Spring: usa `RestClient` (Spring 6+) con timeout explícito (la IA puede tardar), reintentos limitados, y **degradación elegante** — si el servicio de IA está caído, el usuario debe poder seguir trabajando manualmente. La IA es un asistente opcional, nunca un bloqueante del flujo.
+
+---
+
+## 8. Base de datos — 28 tablas
+
+El script SQL definitivo está en el repositorio (`sad_ucb_postgresql.sql`). Fue **validado ejecutándolo contra un PostgreSQL real**: las 28 tablas se crean sin errores, y se probó funcionalmente el modelo de estados y la columna generada.
+
+### Archivos entregados
+
+| Archivo | Uso |
+|---|---|
+| `sad_ucb_postgresql.sql` | **El bueno.** Para Cloud SQL y para la migración Flyway `V1__baseline.sql` |
+| `sad_ucb_vertabelo.sql` | Solo para documentación en Vertabelo (usa `IDENTITY` y `puntuacion` sin expresión generada) |
+| `sad_ucb_diagrama_er.mermaid` | Diagrama ER para el documento de tesis |
+| `sad_ucb_cambios.md` | Changelog del diseño (24 → 28 tablas) |
+
+> ⚠️ **Usa `sad_ucb_postgresql.sql` verbatim como baseline de Flyway.** No lo regeneres desde las entidades JPA con `ddl-auto: update`. El esquema es la fuente de verdad; las entidades se escriben para calzar con él, no al revés. Configura `spring.jpa.hibernate.ddl-auto: validate`.
+
+### Las 28 tablas por módulo
+
+**Módulo 1 — Seguridad:** `usuario`, `token_revocado`
+**Módulo 2 — Proyectos y RBAC:** `proyecto`, `proyecto_miembro`
+**Módulo 3 — Fases:** `fase`, `fase_historial`
+**Módulo 4 — Contenido de fases:** `evidencia`, `entorno_externo`, `entorno_externo_competidor`, `naturaleza_entidad`, `alcance_objetivo`, `equipo_encargo`, `tiempo_recurso`, `tiempo_recurso_sucursal`, `tiempo_recurso_entregable`
+**Módulo 5 — Riesgos:** `materialidad`, `riesgo`
+**Módulo 6 — Muestreo:** `muestreo`, `poblacion_elemento`, `muestreo_elemento`
+**Módulo 7 — Hallazgos:** `hallazgo`
+**Módulo 8 — MPA:** `mpa`
+**Módulo 9 — Diccionario:** `diccionario_documento`
+**Módulo 10 — Trazabilidad:** `auditoria_log`
+**Módulo 11 — Notificaciones:** `notificacion`
+**Módulo 12 — RAG:** `nia_fragmento`, `rag_consulta_log`
+**Módulo 13 — Evaluación académica:** `evaluacion`
+
+### Decisiones de diseño CERRADAS (no re-litigar)
+
+1. **`BIGSERIAL` para todas las PKs.** No UUID.
+2. **`TIMESTAMPTZ` para todas las fechas con hora.** `DATE` para fechas sin hora.
+3. **Borrado lógico solo en `usuario`** (campo `activo`). El resto usa borrado físico con `ON DELETE CASCADE` donde corresponde.
+4. **Tablas append-only para trazabilidad:** `fase_historial`, `auditoria_log`, `rag_consulta_log`. Nunca `UPDATE` ni `DELETE` sobre ellas.
+5. **pgvector en la misma BD**, no ChromaDB separado (menos infraestructura, menos costo).
+6. **`evidencia` es la tabla centralizada de TODOS los archivos**, con un campo `contexto` que clasifica el tipo. No crear tablas de archivos por módulo.
+7. **`riesgo.puntuacion` es columna generada** (`impacto * probabilidad`) en PostgreSQL. No la escribas desde Java; Hibernate debe marcarla `@Generated` / `insertable=false, updatable=false`.
+8. **`equipo_encargo` y `proyecto_miembro` son tablas distintas a propósito.** La primera es un roster descriptivo de texto libre (Nombre/Cargo/Responsabilidad) de la pantalla "Alcance y objetivos"; la segunda es el RBAC real con permisos. **No las fusiones.**
+
+### El campo `evidencia.contexto`
+
+Valores válidos (CHECK constraint en la BD):
+
+`cuestionario_ci`, `flujograma`, `analisis_riesgo`, `estados_financieros`, `poblacion_muestreo`, `mpa_borrador`, `mpa_final`, `programa_auditoria`, `otro`
+
+Este campo es el que hace que varios requisitos se resuelvan **sin tablas nuevas**. Ejemplos:
+- "Subir programas de auditoría al final" → `contexto = 'programa_auditoria'`, `fase_id` = fase `'5'`
+- "Naturaleza de la entidad debe permitir subir análisis de riesgo" → `contexto = 'analisis_riesgo'`, `fase_id` = fase `'1.2'`
+- "Cuestionarios de control interno" → `contexto = 'cuestionario_ci'`, `fase_id` = fase `'3.1'`
+
+Si aparece un nuevo tipo de documento, el cambio es agregar un valor al CHECK, no crear una tabla.
+
+---
+
+## 9. Cambios ya aplicados al diseño (contexto histórico)
+
+Estos cinco cambios fueron pedidos por el director de Contaduría tras la presentación de mockups y **ya están incorporados** en el SQL entregado:
+
+| # | Pedido | Solución aplicada |
+|---|---|---|
+| 1 | Subir programas de auditoría además del MPA | Valor `'programa_auditoria'` en `evidencia.contexto` |
+| 2 | Estados de fase = preparado / aprobado / observado | Enum nullable de 3 valores (`NULL` = por iniciar) |
+| 3 | Naturaleza de la entidad debe permitir subir análisis de riesgo | Valor `'analisis_riesgo'` en `evidencia.contexto` |
+| 4 | Alcance y objetivos: un solo texto "alcance del trabajo" | Columna `alcance_objetivo.alcance_trabajo` (reemplaza lista múltiple) |
+| 5 | Evaluación de riesgos para generar mapa de calor | Se calcula de `riesgo.impacto` × `riesgo.probabilidad` (sin tabla nueva) |
+
+### Cambio estructural anterior, también ya aplicado
+
+**Los cuestionarios de control interno ya NO son formularios interactivos.** Fueron reemplazados por simple subida de archivos: el estudiante completa los cuestionarios fuera del sistema y sube el documento como evidencia.
+
+Consecuencia: las pantallas "Cuestionarios de control interno" y "Gestión de preguntas CI" que aparecen en el documento de mockups (secciones 4.4.2.16 y 4.4.2.18) están **OBSOLETAS y deben ignorarse**. No existe tabla de preguntas, ni de respuestas, ni de ciclos. Las fases 3.1 y 3.2 se resuelven únicamente con `fase` + `evidencia`.
+
+**Si ves esas pantallas en el PDF de mockups, no las implementes.**
+
+### Funcionalidad descartada
+
+El botón "Revisión IA" que aparece en el mockup de la pantalla de MPA fue **descartado**. No se diseñó tabla ni lógica para él y no debe implementarse.
+
+---
+
+## 10. Inventario de pantallas → endpoints REST
+
+Derivado de los 32 mockups aprobados. Prefijo sugerido: `/api/v1`.
+
+### Autenticación y perfil
+| Método | Endpoint | Pantalla origen |
+|---|---|---|
+| POST | `/auth/register` | Registro de usuarios |
+| POST | `/auth/login` | Inicio de sesión |
+| POST | `/auth/logout` | (revoca JWT → `token_revocado`) |
+| POST | `/auth/refresh` | — |
+| GET | `/auth/me` | Perfil (navbar) |
+
+### Gestión de usuarios (solo SUPERADMIN)
+| Método | Endpoint |
+|---|---|
+| GET | `/usuarios` (paginado: ID, nombre, email, estado, rol) |
+| POST | `/usuarios` |
+| PUT | `/usuarios/{id}` |
+| DELETE | `/usuarios/{id}` (borrado lógico → `activo = false`) |
+
+### Dashboard
+| Método | Endpoint | Devuelve |
+|---|---|---|
+| GET | `/dashboard` | Proyectos recientes + contadores por estado + notificaciones no leídas |
+
+Un solo endpoint agregado para no hacer 3 llamadas desde el frontend.
+
+### Proyectos
+| Método | Endpoint |
+|---|---|
+| GET | `/proyectos` (lista: ID, nombre, razón social, estado) |
+| GET | `/proyectos/{id}` |
+| POST | `/proyectos` (datos generales + miembros; **crea las 10 fases**) |
+| PUT | `/proyectos/{id}` |
+| GET | `/proyectos/{id}/fases` (índice con progreso % y estado por fase padre) |
+| GET/POST/DELETE | `/proyectos/{id}/miembros` |
+
+### Fases y flujo de aprobación
+| Método | Endpoint | Rol requerido |
+|---|---|---|
+| GET | `/fases/{id}` | Miembro |
+| POST | `/fases/{id}/preparar` | Operativo |
+| POST | `/fases/{id}/aprobar` | Revisor |
+| POST | `/fases/{id}/observar` (body: comentario obligatorio) | Revisor |
+| GET | `/fases/{id}/historial` | Miembro |
+
+### Contenido de fases
+| Método | Endpoint |
+|---|---|
+| GET / PUT | `/fases/{id}/entorno-externo` (incluye competidores anidados) |
+| GET / PUT | `/fases/{id}/naturaleza-entidad` |
+| GET / PUT | `/fases/{id}/alcance-objetivo` (incluye equipo del encargo anidado) |
+| GET / PUT | `/fases/{id}/tiempo-recurso` (incluye sucursales y entregables anidados) |
+| GET / PUT | `/fases/{id}/materialidad` |
+
+Las listas hijas (competidores, equipo, sucursales, entregables) conviene manejarlas como **reemplazo completo** en el PUT del padre (borrar e insertar dentro de la transacción), no con endpoints CRUD individuales. Es más simple y calza con cómo funcionan esos formularios en la UI.
+
+### Evidencias (archivos)
+| Método | Endpoint |
+|---|---|
+| POST | `/evidencias` (multipart: archivo + faseId + contexto) |
+| GET | `/proyectos/{id}/evidencias?contexto=...` |
+| GET | `/evidencias/{id}/download` (devuelve signed URL de GCS) |
+| DELETE | `/evidencias/{id}` |
+
+### Riesgos (fase 4.3)
+| Método | Endpoint |
+|---|---|
+| GET / POST | `/fases/{id}/riesgos` |
+| PUT / DELETE | `/riesgos/{id}` |
+| POST | `/fases/{id}/riesgos/sugerencias-ia` |
+| GET | `/fases/{id}/riesgos/mapa-calor` |
+
+### Muestreo (fase 4.2) — el flujo más complejo
+| Método | Endpoint | Paso |
+|---|---|---|
+| POST | `/fases/{id}/muestreo/poblacion` | 4.2.1 — sube Excel, parsea, persiste `poblacion_elemento` |
+| GET | `/fases/{id}/muestreo/poblacion` | 4.2.1 — vista previa paginada + totales |
+| POST | `/fases/{id}/muestreo/candidatos-ia` | 4.2.1 — IA marca candidatos |
+| POST | `/fases/{id}/muestreo/partidas-especificas` | 4.2.1 — usuario confirma |
+| GET / PUT | `/fases/{id}/muestreo` | 4.2.2 — configuración |
+| POST | `/fases/{id}/muestreo/ejecutar` | 4.2.2 — muestreo aleatorio |
+| GET | `/fases/{id}/muestreo/resultado` | 4.2.3 |
+| POST | `/fases/{id}/muestreo/confirmar` | 4.2.3 |
+
+### MPA (fase 5)
+| Método | Endpoint |
+|---|---|
+| GET | `/fases/{id}/mpa` |
+| GET | `/fases/{id}/mpa/borrador` (**genera .docx** compilando fases previas) |
+| POST | `/fases/{id}/mpa/final` (sube versión final) |
+| POST | `/fases/{id}/programas-auditoria` (sube programas) |
+
+### Otros
+| Método | Endpoint |
+|---|---|
+| GET / POST / PUT / DELETE | `/proyectos/{id}/hallazgos` y `/hallazgos/{id}` |
+| GET | `/diccionario` (plantillas, normativa, videos) |
+| POST / DELETE | `/diccionario` (solo SUPERADMIN) |
+| GET | `/notificaciones` |
+| PATCH | `/notificaciones/{id}/leer` |
+| GET / POST | `/proyectos/{id}/evaluaciones` (nota del docente) |
+
+---
+
+## 11. Estructura de paquetes sugerida
+
+Monolito **modular**: paquetes por módulo de negocio, con las capas dentro de cada módulo. Esto mantiene la arquitectura en capas exigida, pero con fronteras de dominio claras.
+
+```
+bo.edu.ucb.saducb
+├── SadUcbApplication.java
+├── config/
+│   ├── SecurityConfig.java
+│   ├── CorsConfig.java
+│   ├── GcsConfig.java
+│   ├── RestClientConfig.java      (cliente del servicio de IA)
+│   └── OpenApiConfig.java
+├── security/
+│   ├── JwtService.java
+│   ├── JwtAuthenticationFilter.java
+│   ├── ProyectoSecurity.java       ← el bean del RBAC dinámico
+│   └── CustomUserDetails.java
+├── common/
+│   ├── exception/                  (GlobalExceptionHandler + excepciones de dominio)
+│   ├── dto/                        (ApiResponse, PageResponse)
+│   └── audit/                      (@Auditable + aspecto que escribe auditoria_log)
+├── shared/
+│   ├── storage/StorageService.java        (GCS: subir, signed URL, borrar)
+│   ├── notificacion/NotificacionService.java
+│   └── ia/IaClient.java                   (HTTP al microservicio Python)
+└── modules/
+    ├── seguridad/       (usuario, token_revocado)
+    ├── proyecto/        (proyecto, proyecto_miembro)
+    ├── fase/            (fase, fase_historial + máquina de estados)
+    ├── evidencia/
+    ├── conocimiento/    (entorno_externo + competidores, naturaleza_entidad)
+    ├── alcance/         (alcance_objetivo + equipo_encargo, tiempo_recurso + hijas)
+    ├── riesgo/          (materialidad, riesgo, mapa de calor)
+    ├── muestreo/        (muestreo, poblacion_elemento, muestreo_elemento)
+    ├── hallazgo/
+    ├── mpa/             (mpa + generación docx)
+    ├── diccionario/
+    └── evaluacion/
+```
+
+Cada módulo contiene: `controller/`, `service/`, `repository/`, `entity/`, `dto/`, `mapper/`.
+
+---
+
+## 12. Plan de trabajo sugerido (~14 semanas)
+
+| Sprint | Semanas | Entregable |
+|---|---|---|
+| **0 — Setup** | 1 | Repo, Spring Initializr (Boot 4.1 + Java 21), Docker Compose local (Postgres 18 + pgvector), Flyway con el baseline, CI básico, healthcheck |
+| **1 — Seguridad** | 1.5 | JWT (login/registro/logout/refresh), `token_revocado`, CRUD de usuarios, guard de SUPERADMIN |
+| **2 — Proyectos y RBAC** | 1.5 | CRUD proyectos, miembros, **seeding de las 10 fases**, `ProyectoSecurity`, dashboard |
+| **3 — Motor de flujo** | 2 | Máquina de estados completa, `fase_historial`, desbloqueo secuencial, notificaciones, `auditoria_log` vía AOP |
+| **4 — Contenido fases 1 y 2** | 2 | Los 4 formularios con sus listas hijas + `StorageService` (GCS) + subida de evidencias |
+| **5 — Riesgos y materialidad** | 2 | Materialidad con cálculo, matriz de riesgos, mapa de calor, **primera integración con el servicio de IA** |
+| **6 — Muestreo** | 2 | Parseo de Excel, candidatos IA, cálculo del muestreo, resultado, confirmación |
+| **7 — MPA y cierre** | 2 | Generación del .docx, subida de final y programas, diccionario, hallazgos, evaluación |
+| **8 — Hardening** | resto | Tests, despliegue a Cloud Run, documentación, pruebas con usuarios reales |
+
+**Recomendación fuerte:** haz el despliegue a Cloud Run **al final del Sprint 1**, no al final del proyecto. Un "hola mundo" autenticado corriendo en producción temprano elimina el riesgo de descubrir problemas de infraestructura en noviembre.
+
+---
+
+## 13. Consideraciones técnicas y trampas conocidas
+
+### Dinero y cálculos
+Usa **`BigDecimal` siempre**, nunca `double` ni `float`, para presupuestos, saldos, materialidad y montos de población. Un error de redondeo en un sistema de auditoría es especialmente vergonzoso.
+
+### Fechas y zona horaria
+La BD usa `TIMESTAMPTZ`. Configura la JVM en UTC (`-Duser.timezone=UTC`) y deja que el frontend convierta a `America/La_Paz`. No hagas conversiones manuales en el backend.
+
+### Concurrencia
+Varios miembros del equipo pueden editar el mismo proyecto simultáneamente. Agrega `@Version` (bloqueo optimista) a las entidades de contenido editable y maneja `OptimisticLockException` devolviendo `409 Conflict` con un mensaje claro.
+
+### Parseo del Excel de población
+Usa Apache POI. El mockup muestra 247 registros, pero un estudiante podría subir un archivo con decenas de miles de filas. Lee en modo streaming (`XSSFReader` + SAX, o `SXSSF` para escritura), impón un **límite máximo de filas** configurable, y valida columnas esperadas antes de insertar. Inserta con `batch_size` configurado en Hibernate.
+
+### Generación del .docx del MPA
+Apache POI (XWPF) o docx4j. El enfoque más mantenible es **plantilla con marcadores**: un `.docx` base con placeholders (`{{razon_social}}`, `{{objetivo_principal}}`, etc.) que el backend rellena. Así el docente puede ajustar el formato sin tocar código. El mockup indica que el borrador debe compilar toda la información de fases anteriores y dejar espacios vacíos donde falte.
+
+### Google Cloud Storage
+- Nunca guardes bytes en la BD; solo la ruta del objeto en `evidencia.url_storage`.
+- Descargas vía **signed URLs V4** con expiración corta, no proxy a través del backend.
+- Valida MIME type y tamaño máximo antes de subir.
+- Usa un bucket por ambiente (`sad-ucb-dev`, `sad-ucb-prod`) y estructura de rutas `proyecto/{id}/fase/{codigo}/{uuid}-{nombre}`.
+
+### Cloud Run y arranque en frío
+Cloud Run escala a cero. Una app Spring Boot tarda en arrancar. Opciones: configurar `min-instances: 1` (cuesta más pero elimina el problema) o evaluar compilación nativa con GraalVM (más complejo). Para un sistema con usuarios concurrentes en clase, `min-instances: 1` es probablemente lo correcto.
+
+### Testing
+Usa **Testcontainers** con una imagen de PostgreSQL que incluya pgvector (`pgvector/pgvector:pg18`). Prioriza tests de integración sobre la máquina de estados de fase y sobre el RBAC dinámico — son las dos áreas donde un bug es más costoso y más difícil de detectar manualmente.
+
+### Manejo de errores
+Spring 6+ trae `ProblemDetail` (RFC 7807) integrado. Úsalo desde el inicio con un `@RestControllerAdvice`; es más limpio que inventar un formato propio y el frontend lo consume igual de fácil.
+
+---
+
+## 14. Puntos abiertos a confirmar con los tutores
+
+Ninguno bloquea el arranque del desarrollo, pero conviene resolverlos antes de llegar al sprint correspondiente:
+
+1. **Fórmula exacta del muestreo (Sprint 6).** El mockup muestra `tamaño de muestra = (Valor monetario población − Partida específica) / Intervalo de muestreo`, pero no define cómo se calcula el intervalo. Lo habitual en MUM es `materialidad de ejecución / factor de confianza`. **Confirmar con el Dr. Mendoza** antes de implementar.
+
+2. **Regla de redondeo de la materialidad (Sprint 5).** El mockup muestra un valor calculado de 14.813 redondeado a 15.000. ¿Redondeo al millar más cercano? ¿Hacia arriba siempre? ¿Configurable?
+
+3. **Definición del "Progreso %"** que muestra la página principal del proyecto. ¿Es el porcentaje de sub-fases aprobadas dentro de la fase padre? ¿O de campos llenados? El mockup muestra 100% junto a "En revisión", lo que sugiere que mide "contenido completado", no "aprobado".
+
+4. **¿Un revisor puede desaprobar una fase ya aprobada?** Afecta si `APROBADO` es un estado terminal o reversible, y por tanto el bloqueo de escritura.
+
+5. **¿Se conserva el campo "Conclusión" de los cuestionarios CI?** El mockup obsoleto tenía un texto de conclusión por ciclo. Como ahora es solo subida de archivos, ¿esa conclusión se escribe dentro del documento subido, o hace falta un campo de texto en la pantalla 3.1?
+
+6. **Escala de la nota en `evaluacion`.** Está como `NUMERIC(4,2)`. ¿0–100? ¿0–7? Definir y agregar CHECK constraint.
+
+7. **¿Se pueden eliminar proyectos?** Actualmente hay `ON DELETE CASCADE` en las tablas hijas, pero no hay endpoint de borrado ni política definida. En un sistema con propósito de evaluación académica, probablemente no deberían borrarse.
+
+8. **Notificaciones: ¿solo in-app o también por correo?** El diseño actual solo contempla in-app (tabla `notificacion`). Agregar email implica un proveedor SMTP y más costo/complejidad.
+
+9. **Límites de miembros por proyecto.** ¿Mínimo un revisor y un operativo? ¿Máximos? Afecta las validaciones al crear proyecto.
+
+---
+
+## 15. Convenciones del proyecto
+
+- **Idioma del código:** nombres de tablas y columnas en español (ya definido en el SQL). Mantén las entidades y DTOs en español para que calcen 1:1. Comentarios y documentación en español.
+- **Versionado de API:** `/api/v1/...` desde el inicio.
+- **Commits:** Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`) — facilita generar el changelog para la documentación de tesis.
+- **Ramas:** `main` (desplegable) + ramas de feature. Con un solo desarrollador no hace falta más ceremonia.
+- **Documentación de API:** springdoc-openapi, expuesta en `/swagger-ui.html`. Sirve además como anexo del documento de tesis.
+
+---
+
+## 16. Primer prompt sugerido para Claude Code
+
+> Voy a desarrollar el backend del sistema SAD-UCB. Lee `HANDOFF.md` en la raíz del repo — contiene todo el contexto del proyecto, la arquitectura, las reglas de negocio y el plan de trabajo. El esquema de base de datos definitivo está en `sad_ucb_postgresql.sql` y debe usarse verbatim como baseline de Flyway (`ddl-auto: validate`, nunca `update`).
+>
+> Empecemos por el Sprint 0: inicializa el proyecto Spring Boot 4.1 con Java 21, configura Flyway con el baseline, levanta un Docker Compose con PostgreSQL 18 + pgvector para desarrollo local, y deja un healthcheck funcionando. No generes todavía entidades ni controllers — primero quiero la base sólida y corriendo.
+
+Después de eso, avanza sprint por sprint. Un consejo práctico: **no le pidas a Claude Code que genere las 28 entidades de golpe.** Ve módulo por módulo, verificando que cada uno compila y tiene tests antes de pasar al siguiente. Es más lento en apariencia pero mucho más rápido en la práctica, porque los errores no se acumulan.
