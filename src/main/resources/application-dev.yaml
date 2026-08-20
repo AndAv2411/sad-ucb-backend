@@ -3,3 +3,9 @@ spring:
     url: jdbc:postgresql://localhost:5432/sad_ucb
     username: postgres
     password: postgres
+
+sad-ucb:
+  bootstrap-admin:
+    nombre: ${BOOTSTRAP_ADMIN_NOMBRE:Administrador SAD-UCB}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:admin@ucb.edu.bo}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}

@@ -1,0 +1,98 @@
+package bo.edu.ucb.saducb.modules.seguridad.service;
+
+import bo.edu.ucb.saducb.common.exception.CredencialesInvalidasException;
+import bo.edu.ucb.saducb.common.exception.EmailYaRegistradoException;
+import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
+import bo.edu.ucb.saducb.modules.seguridad.dto.LoginRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.RefreshRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.RegisterRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.TokenResponse;
+import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioResponse;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.TokenRevocado;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.TokenRevocadoRepository;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import bo.edu.ucb.saducb.security.JwtService;
+import bo.edu.ucb.saducb.security.TipoToken;
+import bo.edu.ucb.saducb.security.TokenGenerado;
+import io.jsonwebtoken.Claims;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AuthService {
+
+	private final UsuarioRepository usuarioRepository;
+	private final TokenRevocadoRepository tokenRevocadoRepository;
+	private final PasswordEncoder passwordEncoder;
+	private final JwtService jwtService;
+
+	public AuthService(
+			UsuarioRepository usuarioRepository,
+			TokenRevocadoRepository tokenRevocadoRepository,
+			PasswordEncoder passwordEncoder,
+			JwtService jwtService) {
+		this.usuarioRepository = usuarioRepository;
+		this.tokenRevocadoRepository = tokenRevocadoRepository;
+		this.passwordEncoder = passwordEncoder;
+		this.jwtService = jwtService;
+	}
+
+	@Transactional
+	public UsuarioResponse registrar(RegisterRequest request) {
+		if (usuarioRepository.existsByEmail(request.email())) {
+			throw new EmailYaRegistradoException(request.email());
+		}
+		Usuario usuario = new Usuario();
+		usuario.setNombre(request.nombre());
+		usuario.setEmail(request.email());
+		usuario.setPasswordHash(passwordEncoder.encode(request.password()));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return UsuarioResponse.desde(usuarioRepository.save(usuario));
+	}
+
+	public TokenResponse login(LoginRequest request) {
+		Usuario usuario = usuarioRepository.findByEmail(request.email())
+				.orElseThrow(() -> new CredencialesInvalidasException("Email o contraseña incorrectos"));
+		if (!usuario.isActivo() || !passwordEncoder.matches(request.password(), usuario.getPasswordHash())) {
+			throw new CredencialesInvalidasException("Email o contraseña incorrectos");
+		}
+		return emitirPar(usuario);
+	}
+
+	@Transactional
+	public void logout(String accessToken) {
+		Claims claims = jwtService.validarYObtenerClaims(accessToken, TipoToken.ACCESS);
+		revocar(claims);
+	}
+
+	@Transactional
+	public TokenResponse refrescar(RefreshRequest request) {
+		Claims claims = jwtService.validarYObtenerClaims(request.refreshToken(), TipoToken.REFRESH);
+		if (tokenRevocadoRepository.existsByTokenJti(claims.getId())) {
+			throw new TokenInvalidoException("El refresh token ya fue utilizado o revocado");
+		}
+		Usuario usuario = usuarioRepository.findById(jwtService.obtenerUsuarioId(claims))
+				.filter(Usuario::isActivo)
+				.orElseThrow(() -> new TokenInvalidoException("El usuario ya no está activo"));
+		revocar(claims);
+		return emitirPar(usuario);
+	}
+
+	private TokenResponse emitirPar(Usuario usuario) {
+		TokenGenerado access = jwtService.generarAccessToken(usuario);
+		TokenGenerado refresh = jwtService.generarRefreshToken(usuario);
+		return new TokenResponse(access.valor(), refresh.valor());
+	}
+
+	private void revocar(Claims claims) {
+		Long usuarioId = jwtService.obtenerUsuarioId(claims);
+		OffsetDateTime expiraEn = claims.getExpiration().toInstant().atOffset(ZoneOffset.UTC);
+		tokenRevocadoRepository.save(new TokenRevocado(usuarioId, claims.getId(), expiraEn));
+	}
+}

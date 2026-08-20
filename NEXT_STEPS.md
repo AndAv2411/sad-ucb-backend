@@ -9,7 +9,7 @@
 ## Estado actual
 
 **Última actualización:** 19 de agosto de 2026
-**Sprint activo:** Sprint 0 — Setup de infraestructura
+**Sprint activo:** Sprint 1 — Seguridad
 **Estado:** completado
 
 ### Completado
@@ -33,35 +33,64 @@
   - [x] `mvn test` pasa aplicando `V1__baseline` vía Testcontainers
   - [x] `mvn spring-boot:run -Dspring-boot.run.profiles=dev` levanta la app, Flyway aplica el baseline contra la base de Docker Compose, y `/actuator/health` responde `UP`
   - [x] Verificado con `docker compose exec db psql -U postgres -d sad_ucb -c "\dt"` — 28 tablas listadas
+- [x] **Sprint 1 completo (Seguridad):**
+  - [x] Entidades `Usuario`, `TokenRevocado` (`modules/seguridad/entity/`) mapeadas 1:1 al baseline
+  - [x] `JwtService` (JJWT 0.12.6, HS256, access + refresh con rotación), `JwtAuthenticationFilter`, `CustomUserDetails`
+  - [x] `SecurityConfig`: stateless, `hasRole("SUPERADMIN")` en `/api/v1/usuarios/**`, `AccessDeniedHandler` y `authenticationEntryPoint` con cuerpo `ProblemDetail`-like
+  - [x] `AuthController`: `/api/v1/auth/register|login|logout|refresh|me`
+  - [x] `UsuarioController`: CRUD `/api/v1/usuarios` (solo SUPERADMIN), `PagedModel` para el listado, borrado lógico
+  - [x] `AdminBootstrapRunner` (`@Profile("dev")`): siembra el primer SUPERADMIN si no existe ninguno (`admin@ucb.edu.bo` / `admin123` por defecto, override por env vars)
+  - [x] `GlobalExceptionHandler` con `ProblemDetail` (RFC 7807) para validación, credenciales inválidas, token inválido, usuario no encontrado, email duplicado
+  - [x] 11 tests de integración (`AuthControllerTest`, `UsuarioControllerTest`, vía MockMvc + Testcontainers) — cubren registro/login, password incorrecta, `/me` con y sin token, logout revoca el token, rotación y reuso de refresh token, `/usuarios` 403 vs 200 por rol, borrado lógico bloquea login futuro
+  - [x] Verificación manual completa con `curl` contra los 9 endpoints, con la app corriendo en `dev` contra Docker Compose
+  - [x] `OpenApiConfig.java` (nuevo): título/descripción de la API + `@SecurityScheme("bearerAuth")` para el botón "Authorize" de Swagger UI
+  - [x] `@Tag`, `@Operation(summary, description)` en `AuthController`/`UsuarioController`, y `@SecurityRequirement(name = "bearerAuth")` solo en los endpoints que sí requieren token — verificado contra `/v3/api-docs` que cada uno de los 9 endpoints tiene su `summary` y el `security` correcto
 
 ### En curso
 
-Nada todavía. Siguiente paso: Sprint 1 — Seguridad (JWT, login/registro/logout/refresh, `token_revocado`, CRUD de usuarios, guard de SUPERADMIN).
+Nada todavía. Siguiente paso: Sprint 2 — Proyectos y RBAC (CRUD proyectos, miembros, seeding de las 10 fases, `ProyectoSecurity`, dashboard).
 
 ---
 
-## Próximo sprint: Sprint 1 — Seguridad
+## Próximo sprint: Sprint 2 — Proyectos y RBAC
 
-**Objetivo:** JWT (login/registro/logout/refresh), tabla `token_revocado`, CRUD de usuarios, guard de SUPERADMIN. Ver `HANDOFF.md` §10 (inventario de endpoints de autenticación y gestión de usuarios) y §11 (paquete `security/`).
+**Objetivo:** CRUD de proyectos, gestión de miembros (`proyecto_miembro`), seeding transaccional de las 10 fases al crear un proyecto, bean `ProyectoSecurity` para el RBAC dinámico por proyecto, endpoint de dashboard. Ver `HANDOFF.md` §4 (seeding de fases), §5 (RBAC dinámico), §10 (endpoints de proyectos/dashboard) y §11 (paquetes `proyecto/`, `fase/`).
 
 ### Definition of done (sugerido, confirmar al iniciar el sprint)
 
-- [ ] `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/refresh`, `GET /auth/me`
-- [ ] `JwtService` + `JwtAuthenticationFilter` + `CustomUserDetails`
-- [ ] Logout revoca el JWT insertando en `token_revocado`
-- [ ] CRUD `/usuarios` (solo SUPERADMIN): listar paginado, crear, editar, borrado lógico (`activo = false`)
-- [ ] Tests de integración sobre login/logout/refresh y sobre el guard de SUPERADMIN
-- [ ] Commit hecho: `feat: sprint 1 - seguridad JWT y CRUD usuarios`
+- [ ] Entidades `Proyecto`, `ProyectoMiembro`, `Fase` (sin máquina de estados todavía — eso es Sprint 3)
+- [ ] `POST /proyectos` crea el proyecto + siembra las 10 fases (`1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 4.3, 5`) en una sola transacción
+- [ ] CRUD de miembros de proyecto con los 4 roles (`GERENTE`, `SUPERVISOR`, `SENIOR`, `JUNIOR`)
+- [ ] Bean `ProyectoSecurity` (`esRevisor`, `esOperativo`, `esMiembro`) para usar con `@PreAuthorize`, cacheado con Caffeine
+- [ ] `GET /dashboard` agregando proyectos recientes + contadores por estado + notificaciones no leídas (notificaciones puede quedar como placeholder si esa tabla no se usa todavía)
+- [ ] Tests de integración sobre el seeding transaccional y sobre `ProyectoSecurity`
+- [ ] Commit hecho: `feat: sprint 2 - proyectos, miembros y RBAC dinamico`
 
 ### Prompt para la siguiente sesión
 
 ```
 Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
 
-Implementa el Sprint 1 (Seguridad) según HANDOFF.md secciones 10 y 11.
+Implementa el Sprint 2 (Proyectos y RBAC) según HANDOFF.md secciones 4, 5, 10 y 11.
 
 Muéstrame el plan antes de escribir código.
 ```
+
+---
+
+## Sprint 1 — completado (referencia histórica)
+
+**Objetivo:** JWT (login/registro/logout/refresh), tabla `token_revocado`, CRUD de usuarios, guard de SUPERADMIN.
+
+### Definition of done
+
+- [x] `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/refresh`, `GET /auth/me`
+- [x] `JwtService` + `JwtAuthenticationFilter` + `CustomUserDetails`
+- [x] Logout revoca el JWT insertando en `token_revocado`; refresh rota el token (revoca el usado, emite un par nuevo)
+- [x] CRUD `/usuarios` (solo SUPERADMIN): listar paginado, crear, editar, borrado lógico (`activo = false`)
+- [x] Tests de integración sobre login/logout/refresh y sobre el guard de SUPERADMIN (11/11 pasando)
+- [x] Documentación OpenAPI/Swagger de los 9 endpoints (`OpenApiConfig` + `@Tag`/`@Operation`/`@SecurityRequirement`)
+- [ ] Commit hecho: `feat: sprint 1 - seguridad JWT y CRUD usuarios` — **pendiente, a confirmar con el usuario**
 
 ---
 
@@ -82,7 +111,7 @@ Muéstrame el plan antes de escribir código.
 - [x] `docker compose up -d` levanta la base sin errores
 - [x] `mvn test` pasa y en el log se ve a Flyway aplicando `V1__baseline`
 - [x] `docker compose exec db psql -U postgres -d sad_ucb -c "\dt"` lista las 28 tablas
-- [ ] Commit hecho: `feat: sprint 0 - infraestructura local y migraciones` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `Estructura de proyecto implementada` (commit `c700708`)
 
 ---
 
@@ -93,8 +122,8 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | Sprint | Contenido | Estado |
 |---|---|---|
 | 0 | Infraestructura local, Flyway, Docker Compose | ✅ Completado |
-| 1 | Seguridad: JWT, login/registro, CRUD usuarios, guard SUPERADMIN | Próximo |
-| 2 | Proyectos, miembros, seeding de las 10 fases, `ProyectoSecurity`, dashboard | Pendiente |
+| 1 | Seguridad: JWT, login/registro, CRUD usuarios, guard SUPERADMIN | ✅ Completado |
+| 2 | Proyectos, miembros, seeding de las 10 fases, `ProyectoSecurity`, dashboard | Próximo |
 | 3 | Motor de flujo: máquina de estados, historial, notificaciones, auditoría | Pendiente |
 | 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | Pendiente |
 | 5 | Materialidad, matriz de riesgos, mapa de calor, integración IA | Pendiente |
@@ -116,6 +145,10 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-19 | Sin dependencia de pgvector en Java | El backend no toca la tabla de embeddings; eso es del servicio Python |
 | 2026-08-19 | Volumen de `docker-compose.yml` montado en `/var/lib/postgresql` (no `/var/lib/postgresql/data`) | Postgres 18+ cambió la convención de layout de datos (`pg_ctlcluster`-style); montar en `/data` como antes hace que el contenedor falle al arrancar |
 | 2026-08-19 | `TestcontainersConfiguration` usa `pgvector/pgvector:pg18` con `.asCompatibleSubstituteFor("postgres")` | Requerido por `PostgreSQLContainer` para aceptar una imagen que no es la oficial `postgres`; necesario porque el baseline usa `CREATE EXTENSION vector` |
+| 2026-08-19 | Primer SUPERADMIN sembrado por un `CommandLineRunner` (`AdminBootstrapRunner`, `@Profile("dev")`) en vez de un INSERT en Flyway o un paso manual | Evita el problema de huevo-y-gallina de `/usuarios` (solo-SUPERADMIN) sin agregar datos de seed a la migración de esquema; decisión confirmada con el usuario |
+| 2026-08-19 | `/error` agregado a `permitAll()` en `SecurityConfig` | Sin esto, el reenvío interno de Spring Boot a `/error` tras un 403 se re-evaluaba como request anónimo contra `.anyRequest().authenticated()`, y el `authenticationEntryPoint` sobrescribía el 403 original con un 401 vacío. Bug real encontrado en la verificación manual, no cubierto por los tests MockMvc porque MockMvc no reproduce el forward real a `/error` |
+| 2026-08-19 | `AccessDeniedHandler` propio (cuerpo JSON tipo `ProblemDetail`, `UTF-8` explícito) en vez del handler por defecto de Spring Security | El default de Spring Security devuelve un 403 con body vacío; el handler propio mantiene el mismo formato de error que `GlobalExceptionHandler`. El charset UTF-8 es explícito porque `HttpServletResponse.getWriter()` usa ISO-8859-1 por defecto y mutilaba las tildes |
+| 2026-08-19 | `UserDetailsServiceAutoConfiguration` excluida en `BackendApplication` | Sin la exclusión, Spring Boot genera un usuario/password en memoria no usado (login manual vía `AuthService`, no vía `AuthenticationManager`) y lo imprime en cada arranque — ruido y una credencial de más dando vueltas |
 
 ---
 
@@ -137,10 +170,14 @@ Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los t
 
 _(Reemplaza esta sección al final de cada jornada de trabajo)_
 
-Sprint 0 completado end-to-end: `docker-compose.yml` levanta `pgvector/pgvector:pg18`, Flyway aplica `V1__baseline.sql` (copia verbatim del schema) tanto en Testcontainers (`mvn test`) como en la base local (`mvn spring-boot:run -Dspring-boot.run.profiles=dev`), y se verificaron las 28 tablas con `psql \dt`. `/actuator/health` responde `UP` con el perfil `dev`.
+Sprint 0 completado end-to-end (commit `c700708`): `docker-compose.yml` levanta `pgvector/pgvector:pg18`, Flyway aplica `V1__baseline.sql` (copia verbatim del schema) tanto en Testcontainers (`mvn test`) como en la base local (`mvn spring-boot:run -Dspring-boot.run.profiles=dev`), y se verificaron las 28 tablas con `psql \dt`. `/actuator/health` responde `UP` con el perfil `dev`.
 
-Dos gotchas de infraestructura documentados en la tabla de decisiones arriba: el layout de volumen de Postgres 18+ y `asCompatibleSubstituteFor` para la imagen pgvector en Testcontainers.
+Sprint 1 completado end-to-end: módulo de seguridad completo (JWT con rotación de refresh token, `token_revocado`, CRUD de usuarios, guard SUPERADMIN). 11 tests de integración pasando (`AuthControllerTest`, `UsuarioControllerTest`) más verificación manual con `curl` contra los 9 endpoints. En el camino apareció un bug real de configuración de Spring Security (403 se convertía en 401 vacío por no permitir `/error`) que los tests automatizados no detectaron —MockMvc no reproduce el forward real a `/error`— y solo salió a la luz probando manualmente con la app corriendo de verdad. Queda como aprendizaje: la verificación manual con curl contra la app real sigue siendo necesaria además de los tests, especialmente para el comportamiento de Spring Security.
 
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión. Falta el commit del Sprint 0 — no se hizo automáticamente, pendiente de confirmación.
+Gotchas documentados en la tabla de decisiones arriba: layout de volumen de Postgres 18+, `asCompatibleSubstituteFor` para pgvector en Testcontainers, el bug de `/error`, y la exclusión de `UserDetailsServiceAutoConfiguration`.
 
-Pendiente inmediato: arrancar el Sprint 1 (Seguridad — JWT, CRUD usuarios).
+Después, a pedido del usuario, se agregó documentación OpenAPI/Swagger a los 9 endpoints del Sprint 1 (`OpenApiConfig` con `bearerAuth`, `@Tag`/`@Operation` en ambos controllers). Verificado visualmente en `/swagger-ui.html` y contra el JSON de `/v3/api-docs`; los 11 tests siguen pasando. Nota: en esta vuelta `docker compose up -d` recreó el contenedor de la base (cambio de config detectado), así que los usuarios de prueba creados a mano en sesiones anteriores (`estudiante1@ucb.edu.bo`, etc.) ya no existen — solo el SUPERADMIN, resembrado por `AdminBootstrapRunner`.
+
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 1 (código + documentación OpenAPI) — no se hizo automáticamente, pendiente de confirmación.
+
+Pendiente inmediato: arrancar el Sprint 2 (Proyectos y RBAC).

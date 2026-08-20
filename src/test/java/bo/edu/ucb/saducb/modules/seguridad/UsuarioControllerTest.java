@@ -1,0 +1,118 @@
+package bo.edu.ucb.saducb.modules.seguridad;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class UsuarioControllerTest {
+
+	private static final String PASSWORD = "clave12345";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	private String crearUsuarioYObtenerToken(RolSistema rol) throws Exception {
+		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Usuario " + rol);
+		usuario.setEmail(email);
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(rol);
+		usuario.setActivo(true);
+		usuarioRepository.save(usuario);
+
+		String loginJson = """
+				{"email":"%s","password":"%s"}""".formatted(email, PASSWORD);
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+
+	@Test
+	void listarComoUsuarioNormalDevuelve403() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.USUARIO);
+
+		mockMvc.perform(get("/api/v1/usuarios").header("Authorization", "Bearer " + token))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void listarComoSuperadminDevuelve200() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+
+		mockMvc.perform(get("/api/v1/usuarios").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void crearUsuarioComoSuperadmin() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String nuevoEmail = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
+
+		String crearJson = """
+				{"nombre":"Nuevo Junior","email":"%s","password":"%s","rolSistema":"USUARIO"}"""
+				.formatted(nuevoEmail, PASSWORD);
+
+		mockMvc.perform(post("/api/v1/usuarios")
+						.header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearJson))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.email").value(nuevoEmail));
+	}
+
+	@Test
+	void eliminarUsuarioLoDesactivaYNoPuedeLoguearseMas() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String emailObjetivo = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
+		Usuario objetivo = new Usuario();
+		objetivo.setNombre("Usuario a eliminar");
+		objetivo.setEmail(emailObjetivo);
+		objetivo.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		objetivo.setRolSistema(RolSistema.USUARIO);
+		objetivo.setActivo(true);
+		usuarioRepository.save(objetivo);
+
+		mockMvc.perform(delete("/api/v1/usuarios/" + objetivo.getId())
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isNoContent());
+
+		String loginJson = """
+				{"email":"%s","password":"%s"}""".formatted(emailObjetivo, PASSWORD);
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson))
+				.andExpect(status().isUnauthorized());
+	}
+}
