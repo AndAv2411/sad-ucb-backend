@@ -90,7 +90,7 @@ Muéstrame el plan antes de escribir código.
 - [x] CRUD `/usuarios` (solo SUPERADMIN): listar paginado, crear, editar, borrado lógico (`activo = false`)
 - [x] Tests de integración sobre login/logout/refresh y sobre el guard de SUPERADMIN (11/11 pasando)
 - [x] Documentación OpenAPI/Swagger de los 9 endpoints (`OpenApiConfig` + `@Tag`/`@Operation`/`@SecurityRequirement`)
-- [ ] Commit hecho: `feat: sprint 1 - seguridad JWT y CRUD usuarios` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `feat: sprint 1 - seguridad JWT, CRUD usuarios y documentacion OpenAPI` (commit `1548911`)
 
 ---
 
@@ -178,6 +178,8 @@ Gotchas documentados en la tabla de decisiones arriba: layout de volumen de Post
 
 Después, a pedido del usuario, se agregó documentación OpenAPI/Swagger a los 9 endpoints del Sprint 1 (`OpenApiConfig` con `bearerAuth`, `@Tag`/`@Operation` en ambos controllers). Verificado visualmente en `/swagger-ui.html` y contra el JSON de `/v3/api-docs`; los 11 tests siguen pasando. Nota: en esta vuelta `docker compose up -d` recreó el contenedor de la base (cambio de config detectado), así que los usuarios de prueba creados a mano en sesiones anteriores (`estudiante1@ucb.edu.bo`, etc.) ya no existen — solo el SUPERADMIN, resembrado por `AdminBootstrapRunner`.
 
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 1 (código + documentación OpenAPI) — no se hizo automáticamente, pendiente de confirmación.
+Antes del commit se repitió toda la verificación desde cero (`mvn clean test` + flujo manual completo con `curl` contra la app real), confirmando que nada se había roto, incluido el caso específico del bug de `/error` (403 vs 401). Commit `1548911` hecho: `feat: sprint 1 - seguridad JWT, CRUD usuarios y documentacion OpenAPI`.
+
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida.
 
 Pendiente inmediato: arrancar el Sprint 2 (Proyectos y RBAC).
