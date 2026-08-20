@@ -48,6 +48,26 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Email duplicado", ex.getMessage());
 	}
 
+	@ExceptionHandler(ProyectoNoEncontradoException.class)
+	public ProblemDetail manejarProyectoNoEncontrado(ProyectoNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Proyecto no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(MiembroYaExisteException.class)
+	public ProblemDetail manejarMiembroYaExiste(MiembroYaExisteException ex) {
+		return problema(HttpStatus.CONFLICT, "Miembro duplicado", ex.getMessage());
+	}
+
+	@ExceptionHandler(MiembroNoEncontradoException.class)
+	public ProblemDetail manejarMiembroNoEncontrado(MiembroNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Miembro no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(FechasInvalidasException.class)
+	public ProblemDetail manejarFechasInvalidas(FechasInvalidasException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Fechas inválidas", ex.getMessage());
+	}
+
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {
 		ProblemDetail problema = ProblemDetail.forStatus(status);
 		problema.setTitle(titulo);

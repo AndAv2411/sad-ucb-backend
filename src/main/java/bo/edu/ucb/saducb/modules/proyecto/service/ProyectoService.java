@@ -1,0 +1,202 @@
+package bo.edu.ucb.saducb.modules.proyecto.service;
+
+import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
+import bo.edu.ucb.saducb.common.exception.MiembroNoEncontradoException;
+import bo.edu.ucb.saducb.common.exception.MiembroYaExisteException;
+import bo.edu.ucb.saducb.common.exception.ProyectoNoEncontradoException;
+import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
+import bo.edu.ucb.saducb.modules.fase.FaseCatalogo;
+import bo.edu.ucb.saducb.modules.fase.dto.FaseIndiceResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.FaseResumenResponse;
+import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRequest;
+import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoCreateRequest;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoListItemResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoUpdateRequest;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.entity.ProyectoMiembro;
+import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ProyectoService {
+
+	private final ProyectoRepository proyectoRepository;
+	private final ProyectoMiembroRepository proyectoMiembroRepository;
+	private final FaseRepository faseRepository;
+	private final UsuarioRepository usuarioRepository;
+
+	public ProyectoService(
+			ProyectoRepository proyectoRepository,
+			ProyectoMiembroRepository proyectoMiembroRepository,
+			FaseRepository faseRepository,
+			UsuarioRepository usuarioRepository) {
+		this.proyectoRepository = proyectoRepository;
+		this.proyectoMiembroRepository = proyectoMiembroRepository;
+		this.faseRepository = faseRepository;
+		this.usuarioRepository = usuarioRepository;
+	}
+
+	@Transactional
+	public ProyectoResponse crear(ProyectoCreateRequest request, Long creadorId) {
+		validarFechas(request.fechaInicio(), request.fechaFin());
+
+		Proyecto proyecto = new Proyecto();
+		proyecto.setNombre(request.nombre());
+		proyecto.setRazonSocial(request.razonSocial());
+		proyecto.setFechaInicio(request.fechaInicio());
+		proyecto.setFechaFin(request.fechaFin());
+		proyecto.setHorasPresupuestadas(request.horasPresupuestadas());
+		proyecto.setMoneda(request.moneda());
+		proyecto.setCreadoPor(creadorId);
+		proyecto = proyectoRepository.save(proyecto);
+
+		proyectoMiembroRepository.save(new ProyectoMiembro(proyecto.getId(), creadorId, request.rolCreador()));
+		if (request.miembros() != null) {
+			for (MiembroRequest miembro : request.miembros()) {
+				if (miembro.usuarioId().equals(creadorId)) {
+					continue;
+				}
+				validarUsuarioExiste(miembro.usuarioId());
+				proyectoMiembroRepository.save(new ProyectoMiembro(proyecto.getId(), miembro.usuarioId(), miembro.rol()));
+			}
+		}
+
+		for (FaseCatalogo.Definicion definicion : FaseCatalogo.SUB_FASES) {
+			faseRepository.save(new Fase(
+					proyecto.getId(), definicion.fasePadre(), definicion.codigo(), definicion.nombre(), definicion.orden()));
+		}
+
+		return ProyectoResponse.desde(proyecto);
+	}
+
+	public Page<ProyectoListItemResponse> listar(Long usuarioId, boolean esSuperadmin, Pageable pageable) {
+		Page<Proyecto> proyectos = esSuperadmin
+				? proyectoRepository.findAll(pageable)
+				: proyectoRepository.findByMiembroUsuarioId(usuarioId, pageable);
+		return proyectos.map(ProyectoListItemResponse::desde);
+	}
+
+	public ProyectoResponse obtener(Long id) {
+		return ProyectoResponse.desde(obtenerProyecto(id));
+	}
+
+	@Transactional
+	public ProyectoResponse actualizar(Long id, ProyectoUpdateRequest request) {
+		validarFechas(request.fechaInicio(), request.fechaFin());
+		Proyecto proyecto = obtenerProyecto(id);
+		proyecto.setNombre(request.nombre());
+		proyecto.setRazonSocial(request.razonSocial());
+		proyecto.setFechaInicio(request.fechaInicio());
+		proyecto.setFechaFin(request.fechaFin());
+		proyecto.setHorasPresupuestadas(request.horasPresupuestadas());
+		proyecto.setMoneda(request.moneda());
+		return ProyectoResponse.desde(proyecto);
+	}
+
+	@Transactional
+	public void eliminar(Long id) {
+		Proyecto proyecto = obtenerProyecto(id);
+		proyectoRepository.delete(proyecto);
+	}
+
+	public List<MiembroResponse> listarMiembros(Long proyectoId) {
+		List<ProyectoMiembro> miembros = proyectoMiembroRepository.findByProyectoId(proyectoId);
+		Map<Long, Usuario> usuariosPorId = usuarioRepository
+				.findAllById(miembros.stream().map(ProyectoMiembro::getUsuarioId).toList())
+				.stream()
+				.collect(Collectors.toMap(Usuario::getId, Function.identity()));
+		return miembros.stream()
+				.map(m -> {
+					Usuario usuario = usuariosPorId.get(m.getUsuarioId());
+					return MiembroResponse.desde(m, usuario.getNombre(), usuario.getEmail());
+				})
+				.toList();
+	}
+
+	@Transactional
+	public MiembroResponse agregarMiembro(Long proyectoId, MiembroRequest request) {
+		obtenerProyecto(proyectoId);
+		validarUsuarioExiste(request.usuarioId());
+		if (proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(proyectoId, request.usuarioId())) {
+			throw new MiembroYaExisteException(request.usuarioId(), proyectoId);
+		}
+		ProyectoMiembro miembro =
+				proyectoMiembroRepository.save(new ProyectoMiembro(proyectoId, request.usuarioId(), request.rol()));
+		Usuario usuario = usuarioRepository.findById(request.usuarioId()).orElseThrow();
+		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
+	}
+
+	@Transactional
+	public MiembroResponse cambiarRolMiembro(Long proyectoId, Long usuarioId, RolProyecto nuevoRol) {
+		ProyectoMiembro miembro = proyectoMiembroRepository
+				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
+				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
+		miembro.setRol(nuevoRol);
+		Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow();
+		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
+	}
+
+	@Transactional
+	public void eliminarMiembro(Long proyectoId, Long usuarioId) {
+		ProyectoMiembro miembro = proyectoMiembroRepository
+				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
+				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
+		proyectoMiembroRepository.delete(miembro);
+	}
+
+	public List<FaseIndiceResponse> obtenerFasesIndice(Long proyectoId) {
+		obtenerProyecto(proyectoId);
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		return fases.stream()
+				.collect(Collectors.groupingBy(Fase::getFasePadre, LinkedHashMap::new, Collectors.toList()))
+				.entrySet()
+				.stream()
+				.map(entry -> {
+					short fasePadre = entry.getKey();
+					List<Fase> fasesDelPadre = entry.getValue();
+					long aprobadas =
+							fasesDelPadre.stream().filter(f -> f.getEstado() == EstadoFase.APROBADO).count();
+					int progreso = (int) Math.round(100.0 * aprobadas / fasesDelPadre.size());
+					return new FaseIndiceResponse(
+							fasePadre,
+							FaseCatalogo.NOMBRES_FASE_PADRE.get(fasePadre),
+							progreso,
+							fasesDelPadre.stream().map(FaseResumenResponse::desde).toList());
+				})
+				.toList();
+	}
+
+	private Proyecto obtenerProyecto(Long id) {
+		return proyectoRepository.findById(id).orElseThrow(() -> new ProyectoNoEncontradoException(id));
+	}
+
+	private void validarUsuarioExiste(Long usuarioId) {
+		if (!usuarioRepository.existsById(usuarioId)) {
+			throw new UsuarioNoEncontradoException(usuarioId);
+		}
+	}
+
+	private void validarFechas(LocalDate inicio, LocalDate fin) {
+		if (fin.isBefore(inicio)) {
+			throw new FechasInvalidasException("fechaFin no puede ser anterior a fechaInicio");
+		}
+	}
+}

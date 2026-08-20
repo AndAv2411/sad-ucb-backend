@@ -1,0 +1,129 @@
+package bo.edu.ucb.saducb.modules.proyecto.controller;
+
+import bo.edu.ucb.saducb.modules.fase.dto.FaseIndiceResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRequest;
+import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRolRequest;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoCreateRequest;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoListItemResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoResponse;
+import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoUpdateRequest;
+import bo.edu.ucb.saducb.modules.proyecto.service.ProyectoService;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.security.CustomUserDetails;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/proyectos")
+@Tag(name = "Proyectos", description = "CRUD de proyectos de auditoría, miembros del equipo y su índice de fases")
+@SecurityRequirement(name = "bearerAuth")
+public class ProyectoController {
+
+	private final ProyectoService proyectoService;
+
+	public ProyectoController(ProyectoService proyectoService) {
+		this.proyectoService = proyectoService;
+	}
+
+	@GetMapping
+	@Operation(
+			summary = "Listar proyectos",
+			description = "SUPERADMIN ve todos los proyectos; cualquier otro usuario solo ve los proyectos donde es miembro.")
+	public PagedModel<ProyectoListItemResponse> listar(
+			Pageable pageable, @AuthenticationPrincipal CustomUserDetails principal) {
+		boolean esSuperadmin = principal.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
+		return new PagedModel<>(proyectoService.listar(principal.getUsuario().getId(), esSuperadmin, pageable));
+	}
+
+	@PostMapping
+	@ResponseStatus(HttpStatus.CREATED)
+	@Operation(
+			summary = "Crear un proyecto",
+			description = "Siembra automáticamente las 10 sub-fases y agrega al creador como miembro con el rol "
+					+ "que elija (rolCreador). Los miembros adicionales del equipo van en la lista miembros.")
+	public ProyectoResponse crear(
+			@Valid @RequestBody ProyectoCreateRequest request, @AuthenticationPrincipal CustomUserDetails principal) {
+		return proyectoService.crear(request, principal.getUsuario().getId());
+	}
+
+	@GetMapping("/{id}")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Ver un proyecto")
+	public ProyectoResponse obtener(@PathVariable Long id) {
+		return proyectoService.obtener(id);
+	}
+
+	@PutMapping("/{id}")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Editar los datos generales de un proyecto")
+	public ProyectoResponse actualizar(@PathVariable Long id, @Valid @RequestBody ProyectoUpdateRequest request) {
+		return proyectoService.actualizar(id, request);
+	}
+
+	@DeleteMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	@Operation(
+			summary = "Borrar un proyecto",
+			description = "Borrado físico (cascada a miembros y fases). Solo el grupo Revisor (GERENTE/SUPERVISOR) "
+					+ "del proyecto, o SUPERADMIN.")
+	public void eliminar(@PathVariable Long id) {
+		proyectoService.eliminar(id);
+	}
+
+	@GetMapping("/{id}/fases")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Índice de fases", description = "Las 10 sub-fases agrupadas por fase padre, con progreso %.")
+	public List<FaseIndiceResponse> obtenerFases(@PathVariable Long id) {
+		return proyectoService.obtenerFasesIndice(id);
+	}
+
+	@GetMapping("/{id}/miembros")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Listar miembros del proyecto")
+	public List<MiembroResponse> listarMiembros(@PathVariable Long id) {
+		return proyectoService.listarMiembros(id);
+	}
+
+	@PostMapping("/{id}/miembros")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Agregar un miembro al proyecto")
+	public MiembroResponse agregarMiembro(@PathVariable Long id, @Valid @RequestBody MiembroRequest request) {
+		return proyectoService.agregarMiembro(id, request);
+	}
+
+	@PutMapping("/{id}/miembros/{usuarioId}")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Cambiar el rol de un miembro existente")
+	public MiembroResponse cambiarRolMiembro(
+			@PathVariable Long id, @PathVariable Long usuarioId, @Valid @RequestBody MiembroRolRequest request) {
+		return proyectoService.cambiarRolMiembro(id, usuarioId, request.rol());
+	}
+
+	@DeleteMapping("/{id}/miembros/{usuarioId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Quitar un miembro del proyecto")
+	public void eliminarMiembro(@PathVariable Long id, @PathVariable Long usuarioId) {
+		proyectoService.eliminarMiembro(id, usuarioId);
+	}
+}
