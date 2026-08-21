@@ -9,7 +9,7 @@
 ## Estado actual
 
 **Última actualización:** 20 de agosto de 2026
-**Sprint activo:** Sprint 2 — Proyectos y RBAC dinámico
+**Sprint activo:** Sprint 3 — Motor de flujo
 **Estado:** completado
 
 ### Completado
@@ -58,36 +58,73 @@
   - [x] 10 tests de integración nuevos (`ProyectoControllerTest`, `DashboardControllerTest`) — seeding de fases, no-miembro→403, cualquier rol de miembro puede editar, SUPERADMIN accede sin ser miembro, listado filtrado por membresía, miembro duplicado→409, cambio de rol, borrado de proyecto solo revisor, fechas inválidas→400, dashboard con contadores exactos
   - [x] Documentación OpenAPI de los 11 endpoints nuevos (mismo patrón que Sprint 1)
   - [x] Verificación manual completa con `curl` contra la app real — sin sorpresas esta vez, pero se confirmó explícitamente que el 403 de `@PreAuthorize` pasa por `GlobalExceptionHandler` (trae `"instance"` en el `ProblemDetail`), distinto del 403 a nivel de filtro HTTP del Sprint 1
+- [x] **Sprint 3 completo (Motor de flujo):**
+  - [x] Máquina de estados de `Fase` completa: `preparar` (`NULL`/`OBSERVADO`→`PREPARADO`, operativo), `aprobar` (`PREPARADO`→`APROBADO`, revisor, **terminal**), `observar` (`PREPARADO`→`OBSERVADO`, revisor, comentario obligatorio) — cualquier otra transición → 409 (`TransicionInvalidaException`)
+  - [x] **Sin desbloqueo secuencial** (decisión confirmada del usuario, se aparta de `HANDOFF.md` §6 regla 5): cualquier operativo puede preparar cualquier sub-fase en cualquier momento; `orden` queda solo para el frontend
+  - [x] `FaseHistorial` (append-only) — una fila por transición, con estado anterior/nuevo, comentario y usuario
+  - [x] `ProyectoSecurity` extendido con `esMiembroDeFase`/`esRevisorDeFase`/`esOperativoDeFase`, que resuelven `proyectoId` a partir de `faseId` (tal como anticipaba `HANDOFF.md` §5)
+  - [x] Notificaciones reales: `preparar` notifica a los revisores del proyecto, `aprobar`/`observar` notifican a los operativos. Se agregaron `GET /notificaciones` y `PATCH /notificaciones/{id}/leer` (no estaban en el DoD original, pero sin ellos las notificaciones serían de escritura-only)
+  - [x] `proyecto.estado` se recalcula tras cada transición con la fórmula sugerida de `HANDOFF.md` §6 (placeholder, a confirmar con el tutor)
+  - [x] `auditoria_log` vía AOP: `common/audit/` con `@Auditable`, `AuditoriaLogAspect` (`@AfterReturning`), `TieneProyectoId` — genérico y reusable para módulos futuros, no específico de `fase`. `detalle` se arma a mano como JSON simple desde los parámetros del método (se evitó depender de Jackson a propósito)
+  - [x] `FaseService.validarNoAprobada(faseId)` — método preparado para que Sprint 4 bloquee escritura de contenido sobre una fase `APROBADO`; nadie lo llama todavía
+  - [x] Dependencia nueva: `spring-boot-starter-aspectj` (no `spring-boot-starter-aop` — ese artifact ya no existe en Boot 4.1, se renombró)
+  - [x] Columna `auditoria_log.detalle` (jsonb) mapeada con `@JdbcTypeCode(SqlTypes.JSON)` de Hibernate sobre un campo `String` — funcionó sin ajustes
+  - [x] 13 tests de integración nuevos (`FaseControllerTest`) — las 3 transiciones válidas e inválidas, sin desbloqueo secuencial, `APROBADO` terminal, historial, recalculo de `proyecto.estado` (incluye aprobar las 10 fases → `TERMINADO`), notificaciones generadas y marcadas como leídas, `auditoria_log` con filas reales
+  - [x] Documentación OpenAPI de los 7 endpoints nuevos
+  - [x] Verificación manual completa con `curl` contra la app real, incluida inspección directa de `auditoria_log` por `psql` (no tiene endpoint de lectura) — confirmó que los nombres de parámetros se capturan bien (no `arg0`/`arg1`)
 
 ### En curso
 
-Nada todavía. Siguiente paso: Sprint 3 — Motor de flujo (máquina de estados de fase, `fase_historial`, desbloqueo secuencial, notificaciones, `auditoria_log` vía AOP).
+Nada todavía. Siguiente paso: Sprint 4 — Contenido de fases 1 y 2 (formularios de `entorno_externo`, `naturaleza_entidad`, `alcance_objetivo`, `tiempo_recurso` + `StorageService` de GCS + subida de evidencias).
 
 ---
 
-## Próximo sprint: Sprint 3 — Motor de flujo
+## Próximo sprint: Sprint 4 — Contenido de fases 1 y 2
 
-**Objetivo:** máquina de estados completa de `fase` (`NULL`→`PREPARADO`→`APROBADO`/`OBSERVADO`), historial append-only en `fase_historial`, desbloqueo secuencial de fases, notificaciones reales (hasta ahora `notificacion` solo se lee, nadie escribe en ella), y `auditoria_log` vía AOP. Ver `HANDOFF.md` §6 (la regla de negocio más importante del sistema) y §12.
+**Objetivo:** los 4 formularios de contenido (`entorno_externo` + competidores, `naturaleza_entidad`, `alcance_objetivo` + equipo del encargo, `tiempo_recurso` + sucursales/entregables) y `StorageService` (GCS) para subir evidencias. Ver `HANDOFF.md` §10 ("Contenido de fases", "Evidencias") y §13 (Google Cloud Storage).
 
 ### Definition of done (sugerido, confirmar al iniciar el sprint)
 
-- [ ] `POST /fases/{id}/preparar` (solo operativo: SENIOR/JUNIOR), `/aprobar` y `/observar` (solo revisor: GERENTE/SUPERVISOR, comentario obligatorio en observar)
-- [ ] Reglas duras: solo transiciones válidas, fase `APROBADO` es de solo lectura (409 si se intenta escribir), desbloqueo secuencial por `orden`
-- [ ] Cada transición escribe en `fase_historial` (append-only) y dispara notificaciones a los usuarios relevantes
-- [ ] `auditoria_log` vía un aspecto AOP (`@Auditable` o similar) que capture las transiciones sin ensuciar los servicios con código de logging repetido
-- [ ] Recalcular `proyecto.estado` (agregado) cuando cambia el estado de alguna fase — ver la regla sugerida en `HANDOFF.md` §6, a confirmar con el tutor
-- [ ] Tests de integración sobre la máquina de estados (es el área más sensible del proyecto, según `HANDOFF.md` §13) y sobre el desbloqueo secuencial
-- [ ] Commit hecho: `feat: sprint 3 - motor de flujo, historial y notificaciones`
+- [ ] GET/PUT para cada uno de los 4 formularios, con sus listas hijas manejadas como reemplazo completo en el PUT (borrar e insertar dentro de la transacción, no CRUD individual — así lo pide `HANDOFF.md` §10)
+- [ ] Antes de aceptar un PUT de contenido, llamar `FaseService.validarNoAprobada(faseId)` (ya está listo desde Sprint 3, nadie lo usa todavía) — regla 4 de `HANDOFF.md` §6: una fase `APROBADO` es de solo lectura
+- [ ] `StorageService`: subir a GCS, signed URLs V4 para descarga, validar MIME/tamaño antes de subir, estructura de rutas `proyecto/{id}/fase/{codigo}/{uuid}-{nombre}`
+- [ ] `POST /evidencias` (multipart), `GET /proyectos/{id}/evidencias?contexto=...`, `GET /evidencias/{id}/download`, `DELETE /evidencias/{id}`
+- [ ] `@Version` (bloqueo optimista) en las entidades de contenido editable, `OptimisticLockException` → 409
+- [ ] Tests de integración sobre el bloqueo de fase aprobada y sobre el reemplazo de listas hijas
+- [ ] Commit hecho: `feat: sprint 4 - contenido fases 1-2 y evidencias GCS`
 
 ### Prompt para la siguiente sesión
 
 ```
 Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
 
-Implementa el Sprint 3 (Motor de flujo) según HANDOFF.md secciones 6, 12 y 13.
+Implementa el Sprint 4 (Contenido de fases 1 y 2 + evidencias) según HANDOFF.md secciones 10 y 13.
 
 Muéstrame el plan antes de escribir código.
 ```
+
+---
+
+## Sprint 3 — completado (referencia histórica)
+
+**Objetivo:** máquina de estados completa de `fase`, `fase_historial`, notificaciones reales, `auditoria_log` vía AOP, recalculo de `proyecto.estado`.
+
+### Decisiones confirmadas con el usuario durante este sprint (ambas se apartan de la letra de `HANDOFF.md`)
+
+- **`APROBADO` es terminal.** No existe endpoint para desaprobar. Coincide con el propio diagrama de `HANDOFF.md` §6 (sin flecha de salida desde `APROBADO`).
+- **Se eliminó el desbloqueo secuencial por completo.** Pedido real de los usuarios operativos para que el flujo no sea burocrático: cualquier sub-fase se puede preparar en cualquier momento, sin importar el estado de las anteriores. Contradice literalmente la regla 5 de `HANDOFF.md` §6 — es una desviación deliberada y confirmada, no un olvido.
+
+### Definition of done
+
+- [x] `POST /fases/{id}/preparar` (operativo), `/aprobar` y `/observar` (revisor, comentario obligatorio en observar)
+- [x] Reglas duras: solo transiciones válidas (409 si no), fase `APROBADO` de solo lectura (vía `validarNoAprobada`, listo para que Sprint 4 lo use)
+- [x] ~~Desbloqueo secuencial por `orden`~~ — eliminado por decisión del usuario, ver arriba
+- [x] Cada transición escribe en `fase_historial` (append-only) y dispara notificaciones a los usuarios relevantes
+- [x] `auditoria_log` vía un aspecto AOP (`@Auditable` + `AuditoriaLogAspect`), sin ensuciar los servicios con código de logging repetido
+- [x] Recalcular `proyecto.estado` (agregado) cuando cambia el estado de alguna fase, con la fórmula sugerida de `HANDOFF.md` §6
+- [x] Tests de integración sobre la máquina de estados y sobre la ausencia de desbloqueo secuencial (13/13 pasando, 34/34 en total)
+- [x] `GET /notificaciones` + `PATCH /notificaciones/{id}/leer` (agregado, no estaba en el DoD original — contraparte necesaria de las notificaciones que este sprint empieza a escribir)
+- [ ] Commit hecho: `feat: sprint 3 - motor de flujo, historial y notificaciones` — **pendiente, a confirmar con el usuario**
 
 ---
 
@@ -112,7 +149,7 @@ Muéstrame el plan antes de escribir código.
 - [x] `DELETE /proyectos/{id}` restringido a revisor (decisión del usuario, no estaba en el DoD original)
 - [x] Tests de integración sobre el seeding transaccional y sobre `ProyectoSecurity` (10/10 pasando, 21/21 en total)
 - [x] Documentación OpenAPI de los 11 endpoints nuevos
-- [ ] Commit hecho: `feat: sprint 2 - proyectos, miembros y RBAC dinamico` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `proyectos, miembros y RBAC dinamico` (commit `871fc56`)
 
 ---
 
@@ -162,8 +199,8 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | 0 | Infraestructura local, Flyway, Docker Compose | ✅ Completado |
 | 1 | Seguridad: JWT, login/registro, CRUD usuarios, guard SUPERADMIN | ✅ Completado |
 | 2 | Proyectos, miembros, seeding de las 10 fases, `ProyectoSecurity`, dashboard | ✅ Completado |
-| 3 | Motor de flujo: máquina de estados, historial, notificaciones, auditoría | Próximo |
-| 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | Pendiente |
+| 3 | Motor de flujo: máquina de estados, historial, notificaciones, auditoría | ✅ Completado |
+| 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | Próximo |
 | 5 | Materialidad, matriz de riesgos, mapa de calor, integración IA | Pendiente |
 | 6 | Muestreo completo (Excel, candidatos IA, cálculo, resultado) | Pendiente |
 | 7 | MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación | Pendiente |
@@ -193,6 +230,11 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-20 | `ProyectoMembresiaCache` separado de `ProyectoSecurity` en dos beans | `@Cacheable` no funciona si el método cacheado se llama desde el mismo bean (auto-invocación no pasa por el proxy de Spring); separarlos en beans distintos y llamarse "desde afuera" sí cachea de verdad |
 | 2026-08-20 | Se agregó `spring-boot-starter-cache` al `pom.xml` | La dependencia `caffeine` sola no trae `CaffeineCacheManager` (vive en `spring-context-support`, que no estaba en el classpath); sin el starter, `CacheConfig` no compilaba |
 | 2026-08-20 | Progreso % en `GET /proyectos/{id}/fases` calculado como `% de sub-fases APROBADO por fase padre` | Fórmula no confirmada — `HANDOFF.md` §14.3 la deja como pregunta abierta con los tutores. Da 0% en este sprint porque la máquina de estados (Sprint 3) todavía no existe; fácil de ajustar cuando se confirme la regla real |
+| 2026-08-20 | `APROBADO` es un estado terminal de fase — no hay endpoint para desaprobar | Decisión del usuario; coincide con el propio diagrama de `HANDOFF.md` §6 (sin flecha de salida desde `APROBADO`) |
+| 2026-08-20 | Se eliminó el desbloqueo secuencial de fases por completo | Pedido real de los usuarios operativos (no burocrático); contradice literalmente la regla 5 de `HANDOFF.md` §6. `orden` queda solo para uso visual del frontend |
+| 2026-08-20 | `spring-boot-starter-aspectj` en vez de `spring-boot-starter-aop` | Ese artifact ya no existe en el BOM de Boot 4.1 — se renombró (mismo patrón que otros starters restructurados en esta versión) |
+| 2026-08-20 | `auditoria_log.detalle` (jsonb) mapeado con `@JdbcTypeCode(SqlTypes.JSON)` sobre un campo `String`, contenido armado a mano sin Jackson | Evita la ambigüedad Jackson 2 vs 3 de Boot 4.1; funcionó sin ajustes en la verificación manual |
+| 2026-08-20 | Se agregaron `GET /notificaciones` y `PATCH /notificaciones/{id}/leer`, fuera del DoD original del Sprint 3 | Sin esto las notificaciones que el sprint empieza a escribir serían de solo escritura — nadie podría leerlas |
 
 ---
 
@@ -205,7 +247,8 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [ ] Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo (bloquea el Sprint 6)
 - [ ] Confirmar la regla de redondeo de la materialidad (bloquea el Sprint 5)
 - [ ] Definir cómo se calcula el "Progreso %" de cada fase padre — implementado como placeholder en Sprint 2 (`% de sub-fases APROBADO`), ver tabla de decisiones arriba
-- [ ] Confirmar si un revisor puede "desaprobar" una fase ya aprobada (bloquea el diseño exacto de la máquina de estados del Sprint 3)
+- [x] ~~Confirmar si un revisor puede "desaprobar" una fase ya aprobada~~ — resuelto por decisión del usuario en Sprint 3: `APROBADO` es terminal, sin endpoint de desaprobar
+- [ ] El desbloqueo secuencial de fases fue eliminado por pedido del usuario (Sprint 3) — esto contradice `HANDOFF.md` §6 regla 5 y probablemente valga la pena mencionarlo explícitamente en la documentación de tesis como una decisión de diseño post-defensa, no un error
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
 
@@ -225,6 +268,16 @@ Durante la implementación surgió un problema real de configuración (no de ló
 
 21/21 tests pasando (10 nuevos: `ProyectoControllerTest` con 8, `DashboardControllerTest` con 2), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real sin sorpresas esta vez — se confirmó explícitamente que el 403 de `@PreAuthorize` (usado en todo este sprint) pasa por `GlobalExceptionHandler`, no por el `AccessDeniedHandler` de `SecurityConfig` del Sprint 1 (ese es solo para denegaciones a nivel de filtro HTTP/`hasRole`) — se nota porque el cuerpo del error trae `"instance"` en el `ProblemDetail`.
 
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 2 — no se hizo automáticamente, pendiente de confirmación.
+Pruebas manuales adicionales hechas por el usuario con Postman (importando la spec de `/v3/api-docs`) sobre la app real, aprobadas. El usuario hizo el commit del Sprint 2 manualmente (`871fc56`, mensaje `proyectos, miembros y RBAC dinamico`) en vez de que lo hiciera Claude Code — mismo contenido que se había preparado.
 
-Pendiente inmediato: arrancar el Sprint 3 (Motor de flujo — la máquina de estados de fase, que `HANDOFF.md` §6 marca como la regla de negocio más importante del sistema).
+**Sprint 3 (mismo día, 20 de agosto):** antes de planificar, el usuario pidió relajar una regla explícita de `HANDOFF.md` §6 — que los operativos no tengan que esperar a que se apruebe una fase anterior para poder seguir avanzando. Se confirmó el alcance exacto por pregunta directa (eliminar el desbloqueo secuencial del todo, no una versión parcial) antes de tocar código, y también se resolvió a favor del usuario la pregunta abierta de si `APROBADO` puede "desaprobarse" (no, es terminal) — ambas quedaron documentadas como desviaciones deliberadas de `HANDOFF.md`, no descuidos, para que quede claro en la tesis.
+
+Implementación: máquina de estados completa de `Fase`, `fase_historial` append-only, `ProyectoSecurity` extendido para resolver permisos a partir de `faseId` (tal como anticipaba `HANDOFF.md` §5), notificaciones reales (con sus endpoints de lectura agregados por necesidad práctica), recalculo de `proyecto.estado`, y `auditoria_log` vía un aspecto AOP genérico y reusable.
+
+Dos hallazgos técnicos reales en el camino: (1) `spring-boot-starter-aop` no existe en Boot 4.1 — se renombró a `spring-boot-starter-aspectj` (mismo patrón de restructuración que ya se vio con `spring-boot-starter-cache` en Sprint 2 y `TestRestTemplate` en Sprint 1); (2) el mapeo de la columna `jsonb` de `auditoria_log` con `@JdbcTypeCode(SqlTypes.JSON)` de Hibernate 7 funcionó sin ajustes en el primer intento, incluida la verificación manual por `psql`.
+
+34/34 tests pasando (13 nuevos en `FaseControllerTest`), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real sin bugs esta vez — se probó explícitamente el caso de "sin desbloqueo secuencial" (preparar la fase 5 sin tocar la 1.1 antes) y el de "`APROBADO` es terminal" (409 en cualquier transición posterior), además de inspeccionar `auditoria_log` directamente por `psql` ya que no tiene endpoint de lectura.
+
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 3 — no se hizo automáticamente, pendiente de confirmación (el usuario viene prefiriendo hacer los commits él mismo desde el Sprint 2).
+
+Pendiente inmediato: arrancar el Sprint 4 (Contenido de fases 1 y 2 + `StorageService` de GCS + evidencias).

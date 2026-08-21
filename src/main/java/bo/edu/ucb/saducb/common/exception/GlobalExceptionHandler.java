@@ -68,6 +68,21 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.BAD_REQUEST, "Fechas inválidas", ex.getMessage());
 	}
 
+	@ExceptionHandler(FaseNoEncontradaException.class)
+	public ProblemDetail manejarFaseNoEncontrada(FaseNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Fase no encontrada", ex.getMessage());
+	}
+
+	@ExceptionHandler(TransicionInvalidaException.class)
+	public ProblemDetail manejarTransicionInvalida(TransicionInvalidaException ex) {
+		return problema(HttpStatus.CONFLICT, "Transición inválida", ex.getMessage());
+	}
+
+	@ExceptionHandler(NotificacionNoEncontradaException.class)
+	public ProblemDetail manejarNotificacionNoEncontrada(NotificacionNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Notificación no encontrada", ex.getMessage());
+	}
+
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {
 		ProblemDetail problema = ProblemDetail.forStatus(status);
 		problema.setTitle(titulo);

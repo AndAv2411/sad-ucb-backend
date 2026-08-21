@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.security;
 
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import java.util.Optional;
@@ -10,9 +12,11 @@ import org.springframework.stereotype.Component;
 public class ProyectoSecurity {
 
 	private final ProyectoMembresiaCache proyectoMembresiaCache;
+	private final FaseRepository faseRepository;
 
-	public ProyectoSecurity(ProyectoMembresiaCache proyectoMembresiaCache) {
+	public ProyectoSecurity(ProyectoMembresiaCache proyectoMembresiaCache, FaseRepository faseRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
+		this.faseRepository = faseRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -26,6 +30,22 @@ public class ProyectoSecurity {
 	public boolean esOperativo(Long proyectoId, Authentication authentication) {
 		return esSuperadmin(authentication)
 				|| rolDe(proyectoId, authentication).map(RolProyecto::esOperativo).orElse(false);
+	}
+
+	public boolean esMiembroDeFase(Long faseId, Authentication authentication) {
+		return proyectoIdDeFase(faseId).map(proyectoId -> esMiembro(proyectoId, authentication)).orElse(false);
+	}
+
+	public boolean esRevisorDeFase(Long faseId, Authentication authentication) {
+		return proyectoIdDeFase(faseId).map(proyectoId -> esRevisor(proyectoId, authentication)).orElse(false);
+	}
+
+	public boolean esOperativoDeFase(Long faseId, Authentication authentication) {
+		return proyectoIdDeFase(faseId).map(proyectoId -> esOperativo(proyectoId, authentication)).orElse(false);
+	}
+
+	private Optional<Long> proyectoIdDeFase(Long faseId) {
+		return faseRepository.findById(faseId).map(Fase::getProyectoId);
 	}
 
 	private Optional<RolProyecto> rolDe(Long proyectoId, Authentication authentication) {

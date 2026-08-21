@@ -1,0 +1,79 @@
+package bo.edu.ucb.saducb.modules.fase.controller;
+
+import bo.edu.ucb.saducb.modules.fase.dto.FaseHistorialResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.ObservarRequest;
+import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.security.CustomUserDetails;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/fases")
+@Tag(name = "Fases", description = "Máquina de estados de fase: preparar / aprobar / observar, e historial")
+@SecurityRequirement(name = "bearerAuth")
+public class FaseController {
+
+	private final FaseService faseService;
+
+	public FaseController(FaseService faseService) {
+		this.faseService = faseService;
+	}
+
+	@GetMapping("/{id}")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(summary = "Ver una fase")
+	public FaseResponse obtener(@PathVariable Long id) {
+		return faseService.obtener(id);
+	}
+
+	@GetMapping("/{id}/historial")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(summary = "Historial de transiciones de una fase", description = "Append-only, ordenado del más reciente al más antiguo.")
+	public List<FaseHistorialResponse> historial(@PathVariable Long id) {
+		return faseService.historial(id);
+	}
+
+	@PostMapping("/{id}/preparar")
+	@PreAuthorize("@proyectoSecurity.esOperativoDeFase(#id, authentication)")
+	@Operation(
+			summary = "Preparar una fase",
+			description = "Transición NULL/OBSERVADO → PREPARADO. Solo operativo (SENIOR/JUNIOR). No requiere que "
+					+ "fases anteriores estén aprobadas.")
+	public FaseResponse preparar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.preparar(id, principal.getUsuario().getId());
+	}
+
+	@PostMapping("/{id}/aprobar")
+	@PreAuthorize("@proyectoSecurity.esRevisorDeFase(#id, authentication)")
+	@Operation(
+			summary = "Aprobar una fase",
+			description = "Transición PREPARADO → APROBADO. Solo revisor (GERENTE/SUPERVISOR). Estado terminal: no "
+					+ "existe endpoint para desaprobar.")
+	public FaseResponse aprobar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.aprobar(id, principal.getUsuario().getId());
+	}
+
+	@PostMapping("/{id}/observar")
+	@PreAuthorize("@proyectoSecurity.esRevisorDeFase(#id, authentication)")
+	@Operation(
+			summary = "Observar una fase",
+			description = "Transición PREPARADO → OBSERVADO. Solo revisor. El comentario es obligatorio.")
+	public FaseResponse observar(
+			@PathVariable Long id,
+			@Valid @RequestBody ObservarRequest request,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.observar(id, principal.getUsuario().getId(), request.comentario());
+	}
+}
