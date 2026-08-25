@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.security;
 
+import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
+import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
@@ -13,10 +15,15 @@ public class ProyectoSecurity {
 
 	private final ProyectoMembresiaCache proyectoMembresiaCache;
 	private final FaseRepository faseRepository;
+	private final EvidenciaRepository evidenciaRepository;
 
-	public ProyectoSecurity(ProyectoMembresiaCache proyectoMembresiaCache, FaseRepository faseRepository) {
+	public ProyectoSecurity(
+			ProyectoMembresiaCache proyectoMembresiaCache,
+			FaseRepository faseRepository,
+			EvidenciaRepository evidenciaRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
+		this.evidenciaRepository = evidenciaRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -42,6 +49,14 @@ public class ProyectoSecurity {
 
 	public boolean esOperativoDeFase(Long faseId, Authentication authentication) {
 		return proyectoIdDeFase(faseId).map(proyectoId -> esOperativo(proyectoId, authentication)).orElse(false);
+	}
+
+	public boolean esMiembroDeEvidencia(Long evidenciaId, Authentication authentication) {
+		return evidenciaRepository
+				.findById(evidenciaId)
+				.map(Evidencia::getProyectoId)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
 	}
 
 	private Optional<Long> proyectoIdDeFase(Long faseId) {

@@ -1,0 +1,83 @@
+package bo.edu.ucb.saducb.modules.evidencia.controller;
+
+import bo.edu.ucb.saducb.modules.evidencia.dto.EvidenciaResponse;
+import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
+import bo.edu.ucb.saducb.modules.evidencia.service.DescargaEvidencia;
+import bo.edu.ucb.saducb.modules.evidencia.service.EvidenciaService;
+import bo.edu.ucb.saducb.security.CustomUserDetails;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@Tag(name = "Evidencias", description = "Archivos de respaldo: subida, listado, descarga y borrado")
+@SecurityRequirement(name = "bearerAuth")
+public class EvidenciaController {
+
+	private final EvidenciaService evidenciaService;
+
+	public EvidenciaController(EvidenciaService evidenciaService) {
+		this.evidenciaService = evidenciaService;
+	}
+
+	@PostMapping(value = "/api/v1/evidencias", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#faseId, authentication)")
+	@Operation(summary = "Subir una evidencia", description = "Multipart: archivo + faseId + contexto.")
+	public EvidenciaResponse subir(
+			@RequestParam("archivo") MultipartFile archivo,
+			@RequestParam Long faseId,
+			@RequestParam ContextoEvidencia contexto,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return evidenciaService.subir(archivo, faseId, contexto, principal.getUsuario().getId());
+	}
+
+	@GetMapping("/api/v1/proyectos/{id}/evidencias")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(summary = "Listar evidencias de un proyecto", description = "Filtro opcional por contexto.")
+	public List<EvidenciaResponse> listarPorProyecto(
+			@PathVariable Long id, @RequestParam(required = false) ContextoEvidencia contexto) {
+		return evidenciaService.listarPorProyecto(id, contexto);
+	}
+
+	@GetMapping("/api/v1/evidencias/{id}/download")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication)")
+	@Operation(
+			summary = "Descargar una evidencia",
+			description = "Con GCS activo devuelve una URL firmada; en local transmite el archivo directamente.")
+	public ResponseEntity<byte[]> descargar(@PathVariable Long id) {
+		DescargaEvidencia descarga = evidenciaService.descargar(id);
+		if (descarga.urlFirmada().isPresent()) {
+			return ResponseEntity.status(HttpStatus.FOUND)
+					.header(HttpHeaders.LOCATION, descarga.urlFirmada().get())
+					.build();
+		}
+		return ResponseEntity.ok()
+				.contentType(MediaType.parseMediaType(descarga.tipoMime() != null ? descarga.tipoMime() : "application/octet-stream"))
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + descarga.nombreArchivo() + "\"")
+				.body(descarga.contenido());
+	}
+
+	@DeleteMapping("/api/v1/evidencias/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication)")
+	@Operation(summary = "Borrar una evidencia")
+	public void eliminar(@PathVariable Long id) {
+		evidenciaService.eliminar(id);
+	}
+}

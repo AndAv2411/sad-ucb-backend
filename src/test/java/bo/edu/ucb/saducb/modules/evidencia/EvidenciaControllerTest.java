@@ -1,0 +1,170 @@
+package bo.edu.ucb.saducb.modules.evidencia;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class EvidenciaControllerTest {
+
+	private static final String PASSWORD = "clave12345";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private FaseRepository faseRepository;
+
+	private Usuario crearUsuario() {
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Usuario Evidencia");
+		usuario.setEmail("test-" + UUID.randomUUID() + "@ucb.edu.bo");
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return usuarioRepository.save(usuario);
+	}
+
+	private String token(String email) throws Exception {
+		String loginJson = """
+				{"email":"%s","password":"%s"}""".formatted(email, PASSWORD);
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+
+	private record Escenario(String token, Long faseId, Long proyectoId) {
+	}
+
+	private Escenario armarEscenario() throws Exception {
+		Usuario usuario = crearUsuario();
+		String token = token(usuario.getEmail());
+		String crearJson = """
+				{"nombre":"Auditoria %s","razonSocial":"Empresa","fechaInicio":"2026-01-01",\
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","rolCreador":"SENIOR","miembros":[]}"""
+				.formatted(UUID.randomUUID());
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearJson))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		return new Escenario(token, fases.get(4).getId(), proyectoId); // fase 3.1 = cuestionario_ci
+	}
+
+	@Test
+	void subirListarDescargarYBorrarEvidencia() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] contenido = "contenido de prueba del cuestionario".getBytes(StandardCharsets.UTF_8);
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "cuestionario.pdf", "application/pdf", contenido);
+
+		String subida = mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "CUESTIONARIO_CI")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.nombreArchivo").value("cuestionario.pdf"))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long evidenciaId = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+
+		byte[] descargado = mockMvc.perform(get("/api/v1/evidencias/" + evidenciaId + "/download").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsByteArray();
+		assertThat(new String(descargado, StandardCharsets.UTF_8)).isEqualTo("contenido de prueba del cuestionario");
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	@Test
+	void subirConMimeNoPermitidoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo =
+				new MockMultipartFile("archivo", "script.exe", "application/x-msdownload", "x".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void subirArchivoMuyGrandeDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] contenidoGrande = new byte[26_214_401]; // 1 byte más que el máximo configurado (25MB)
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "grande.pdf", "application/pdf", contenidoGrande);
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void noMiembroRecibe403AlSubir() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario ajeno = crearUsuario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "x.pdf", "application/pdf", "x".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + token(ajeno.getEmail())))
+				.andExpect(status().isForbidden());
+	}
+}

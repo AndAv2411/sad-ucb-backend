@@ -1,0 +1,160 @@
+package bo.edu.ucb.saducb.modules.alcance;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class AlcanceControllerTest {
+
+	private static final String PASSWORD = "clave12345";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private FaseRepository faseRepository;
+
+	private Usuario crearUsuario() {
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Usuario Alcance");
+		usuario.setEmail("test-" + UUID.randomUUID() + "@ucb.edu.bo");
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return usuarioRepository.save(usuario);
+	}
+
+	private String token(String email) throws Exception {
+		String loginJson = """
+				{"email":"%s","password":"%s"}""".formatted(email, PASSWORD);
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+
+	private record Escenario(String token, Long faseId, Long faseTiempoRecursoId) {
+	}
+
+	private Escenario armarEscenario() throws Exception {
+		Usuario usuario = crearUsuario();
+		String token = token(usuario.getEmail());
+		String crearJson = """
+				{"nombre":"Auditoria %s","razonSocial":"Empresa","fechaInicio":"2026-01-01",\
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","rolCreador":"SENIOR","miembros":[]}"""
+				.formatted(UUID.randomUUID());
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearJson))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		Long faseAlcanceObjetivo = fases.stream().filter(f -> f.getCodigo().equals("2.1")).findFirst().orElseThrow().getId();
+		Long faseTiempoRecurso = fases.stream().filter(f -> f.getCodigo().equals("2.2")).findFirst().orElseThrow().getId();
+		return new Escenario(token, faseAlcanceObjetivo, faseTiempoRecurso);
+	}
+
+	@Test
+	void alcanceObjetivoGuardaYReemplazaEquipo() throws Exception {
+		Escenario e = armarEscenario();
+		String body1 = """
+				{"objetivoPrincipal":"Emitir opinion sobre EEFF","objetivosEspecificos":"Verificar saldos",\
+				"alcanceTrabajo":"Auditoria integral","equipo":[{"nombre":"Ana Perez","cargo":"Gerente","responsabilidad":"Supervision","orden":1}]}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body1))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.equipo.length()").value(1));
+
+		String body2 = """
+				{"objetivoPrincipal":"Emitir opinion sobre EEFF","objetivosEspecificos":"Verificar saldos",\
+				"alcanceTrabajo":"Auditoria integral","equipo":[]}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body2))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.equipo.length()").value(0));
+	}
+
+	@Test
+	void tiempoRecursoConEntregableDuplicadoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		Long faseTiempoRecurso = e.faseTiempoRecursoId();
+		String body = """
+				{"presupuesto":1000,"moneda":"BOB","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"fechaTrabajoCampoInicio":"2026-02-01","fechaTrabajoCampoFin":"2026-03-01",\
+				"fechaReunionCierreGerencia":"2026-06-15","sucursales":[{"nombreSucursal":"La Paz","orden":1}],\
+				"entregables":["DICTAMEN","DICTAMEN"]}""";
+		mockMvc.perform(put("/api/v1/fases/" + faseTiempoRecurso + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void tiempoRecursoGuardaSucursalesYEntregables() throws Exception {
+		Escenario e = armarEscenario();
+		Long faseTiempoRecurso = e.faseTiempoRecursoId();
+		String body = """
+				{"presupuesto":1500.50,"moneda":"USD","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"fechaTrabajoCampoInicio":"2026-02-01","fechaTrabajoCampoFin":"2026-03-01",\
+				"fechaReunionCierreGerencia":"2026-06-15",\
+				"sucursales":[{"nombreSucursal":"La Paz","orden":1},{"nombreSucursal":"Santa Cruz","orden":2}],\
+				"entregables":["DICTAMEN","CARTA_CONTROL_INTERNO"]}""";
+		mockMvc.perform(put("/api/v1/fases/" + faseTiempoRecurso + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sucursales.length()").value(2))
+				.andExpect(jsonPath("$.entregables.length()").value(2));
+	}
+
+	@Test
+	void noMiembroRecibe403() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario ajeno = crearUsuario();
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/alcance-objetivo").header("Authorization", "Bearer " + token(ajeno.getEmail())))
+				.andExpect(status().isForbidden());
+	}
+}

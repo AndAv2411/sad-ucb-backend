@@ -8,8 +8,8 @@
 
 ## Estado actual
 
-**Última actualización:** 20 de agosto de 2026
-**Sprint activo:** Sprint 3 — Motor de flujo
+**Última actualización:** 25 de agosto de 2026
+**Sprint activo:** Sprint 4 — Contenido de fases 1 y 2 + evidencias
 **Estado:** completado
 
 ### Completado
@@ -72,36 +72,72 @@
   - [x] 13 tests de integración nuevos (`FaseControllerTest`) — las 3 transiciones válidas e inválidas, sin desbloqueo secuencial, `APROBADO` terminal, historial, recalculo de `proyecto.estado` (incluye aprobar las 10 fases → `TERMINADO`), notificaciones generadas y marcadas como leídas, `auditoria_log` con filas reales
   - [x] Documentación OpenAPI de los 7 endpoints nuevos
   - [x] Verificación manual completa con `curl` contra la app real, incluida inspección directa de `auditoria_log` por `psql` (no tiene endpoint de lectura) — confirmó que los nombres de parámetros se capturan bien (no `arg0`/`arg1`)
+- [x] **Sprint 4 completo (Contenido de fases 1 y 2 + evidencias):**
+  - [x] Los 4 formularios (`entorno_externo`+competidores, `naturaleza_entidad`, `alcance_objetivo`+equipo del encargo, `tiempo_recurso`+sucursales/entregables) con `PUT` de reemplazo completo de listas hijas (borrar e insertar en la misma transacción)
+  - [x] `GET` antes de la primera vez devuelve `200` con campos en `null` (no `404`) — estas 4 tablas no se siembran junto con `fase`, nacen recién en el primer `PUT`
+  - [x] Cada `PUT` de contenido y cada subida/borrado de evidencia ligada a una fase llama `FaseService.validarNoAprobada(faseId)` (el método que quedó listo sin usar desde Sprint 3) — `409` si la fase está `APROBADO`
+  - [x] `@Version` de Hibernate sobre la columna `actualizado_en` (`OffsetDateTime`) de las 4 entidades de contenido — bloqueo optimista real sin agregar ninguna columna al esquema; verificado con un test que fuerza el conflicto de verdad (`OptimisticLockingFailureException` → `409`)
+  - [x] Módulo `evidencia`: `StorageService` (interfaz) con dos implementaciones — `LocalFileStorageService` (activa, guarda en disco) y `GcsStorageService` (código real y completo, inactiva — no hay credenciales de GCP todavía). Se cambia con `sad-ucb.storage.tipo` en `application.yaml`, sin tocar nada más cuando haya credenciales
+  - [x] `POST /evidencias` valida MIME (whitelist) y tamaño (25MB configurable) antes de subir; ruta de objeto `proyecto/{id}/fase/{codigo}/{uuid}-{nombre}` tal como pide `HANDOFF.md` §13
+  - [x] `ContexoEvidenciaConverter`: el `CHECK` de `evidencia.contexto` usa minúsculas (`cuestionario_ci`...), inconsistente con el resto del esquema (mayúsculas) — se resolvió con un `AttributeConverter` chico en vez de romper la convención de nombres de enum del resto del código
+  - [x] `ProyectoSecurity.esMiembroDeEvidencia` — mismo patrón que `esMiembroDeFase`, resolviendo `proyectoId` desde la evidencia
+  - [x] `GlobalExceptionHandler` extendido: `OptimisticLockingFailureException`→409, `EntregableDuplicadoException`→400, `ArchivoNoEncontradoException`/`EvidenciaNoEncontradaException`→404, `ArchivoInvalidoException`/`MaxUploadSizeExceededException`→400
+  - [x] Dependencia nueva: ninguna — `google-cloud-storage` ya estaba desde Sprint 0, sin usar hasta ahora
+  - [x] 14 tests de integración nuevos (`ConocimientoControllerTest`, `AlcanceControllerTest`, `EvidenciaControllerTest`) — formularios vacíos, reemplazo de listas hijas, entregable duplicado→400, bloqueo optimista real, contenido bloqueado en fase aprobada, subida/descarga/borrado de archivos reales (incluido un archivo de ~25MB para el límite de tamaño), MIME no permitido→400, no-miembro→403
+  - [x] Documentación OpenAPI de los 12 endpoints nuevos
+  - [x] Verificación manual completa con `curl` contra la app real: formulario con competidores, subida/descarga/borrado de un archivo real verificando el disco local directamente, MIME rechazado, y el bloqueo de contenido en fase aprobada probado con un revisor real (no solo con el mismo usuario operativo, que da 403 al intentar aprobar su propia fase)
 
 ### En curso
 
-Nada todavía. Siguiente paso: Sprint 4 — Contenido de fases 1 y 2 (formularios de `entorno_externo`, `naturaleza_entidad`, `alcance_objetivo`, `tiempo_recurso` + `StorageService` de GCS + subida de evidencias).
+Nada todavía. Siguiente paso: Sprint 5 — Materialidad y riesgos (matriz de riesgos, mapa de calor, primera integración con el servicio de IA).
 
 ---
 
-## Próximo sprint: Sprint 4 — Contenido de fases 1 y 2
+## Próximo sprint: Sprint 5 — Materialidad y riesgos
 
-**Objetivo:** los 4 formularios de contenido (`entorno_externo` + competidores, `naturaleza_entidad`, `alcance_objetivo` + equipo del encargo, `tiempo_recurso` + sucursales/entregables) y `StorageService` (GCS) para subir evidencias. Ver `HANDOFF.md` §10 ("Contenido de fases", "Evidencias") y §13 (Google Cloud Storage).
+**Objetivo:** formulario de materialidad (fase 4.1, con su cálculo), matriz de riesgos (fase 4.3), mapa de calor, y la primera integración real con el servicio de IA (sugerencias de riesgos). Ver `HANDOFF.md` §7 (el "candado pedagógico" — la IA sugiere, nunca decide), §10 (endpoints de materialidad/riesgos) y §14 puntos 1-2 (fórmulas sin confirmar con el tutor).
 
 ### Definition of done (sugerido, confirmar al iniciar el sprint)
 
-- [ ] GET/PUT para cada uno de los 4 formularios, con sus listas hijas manejadas como reemplazo completo en el PUT (borrar e insertar dentro de la transacción, no CRUD individual — así lo pide `HANDOFF.md` §10)
-- [ ] Antes de aceptar un PUT de contenido, llamar `FaseService.validarNoAprobada(faseId)` (ya está listo desde Sprint 3, nadie lo usa todavía) — regla 4 de `HANDOFF.md` §6: una fase `APROBADO` es de solo lectura
-- [ ] `StorageService`: subir a GCS, signed URLs V4 para descarga, validar MIME/tamaño antes de subir, estructura de rutas `proyecto/{id}/fase/{codigo}/{uuid}-{nombre}`
-- [ ] `POST /evidencias` (multipart), `GET /proyectos/{id}/evidencias?contexto=...`, `GET /evidencias/{id}/download`, `DELETE /evidencias/{id}`
-- [ ] `@Version` (bloqueo optimista) en las entidades de contenido editable, `OptimisticLockException` → 409
-- [ ] Tests de integración sobre el bloqueo de fase aprobada y sobre el reemplazo de listas hijas
-- [ ] Commit hecho: `feat: sprint 4 - contenido fases 1-2 y evidencias GCS`
+- [ ] `GET/PUT /fases/{id}/materialidad` — igual patrón que los formularios de Sprint 4 (`validarNoAprobada`, `@Version` si aplica)
+- [ ] `GET/POST /fases/{id}/riesgos`, `PUT/DELETE /riesgos/{id}` — CRUD normal, con `puntuacion` como columna generada de Postgres (`impacto * probabilidad`), nunca escrita desde Java
+- [ ] `GET /fases/{id}/riesgos/mapa-calor` — se calcula en consulta a partir de `impacto`/`probabilidad`, sin tabla nueva
+- [ ] `POST /fases/{id}/riesgos/sugerencias-ia` — primer contacto con el microservicio Python (contrato HTTP ya definido en `HANDOFF.md` §7); usar `RestClient` con timeout y degradación elegante si el servicio de IA está caído (la IA es opcional, nunca bloqueante)
+- [ ] Riesgos sugeridos se insertan con `sugerido_por_ia = TRUE`; la bandera se mantiene aunque el usuario edite el riesgo después (trazabilidad pedagógica, no de aceptación)
+- [ ] Cada llamada a la IA se registra en `rag_consulta_log` (prompt + respuesta)
+- [ ] **Puntos abiertos a resolver antes de programar el cálculo:** fórmula de redondeo de materialidad (`HANDOFF.md` §14.2) — no hay servicio de IA todavía desplegado, así que probablemente convenga preguntar primero si seguimos sin él (stub/mock) o si ya existe
+- [ ] Commit hecho: `feat: sprint 5 - materialidad, riesgos y primera integracion IA`
 
 ### Prompt para la siguiente sesión
 
 ```
 Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
 
-Implementa el Sprint 4 (Contenido de fases 1 y 2 + evidencias) según HANDOFF.md secciones 10 y 13.
+Implementa el Sprint 5 (Materialidad y riesgos) según HANDOFF.md secciones 7, 10 y 14.
 
 Muéstrame el plan antes de escribir código.
 ```
+
+---
+
+## Sprint 4 — completado (referencia histórica)
+
+**Objetivo:** los 4 formularios de contenido de fases 1 y 2, `StorageService` (GCS) y el módulo de evidencias.
+
+### Decisión confirmada con el usuario durante este sprint
+
+- Todavía no hay proyecto de GCP ni credenciales. `StorageService` se implementó como interfaz con `LocalFileStorageService` (activa, disco local) y `GcsStorageService` (código real completo, inactiva). Se activa con una property cuando exista el proyecto de GCP, sin tocar nada más del código.
+
+### Definition of done
+
+- [x] GET/PUT para los 4 formularios, con listas hijas como reemplazo completo en el PUT
+- [x] `FaseService.validarNoAprobada(faseId)` llamado antes de cada PUT de contenido y cada subida/borrado de evidencia — regla 4 de `HANDOFF.md` §6
+- [x] `StorageService`: interfaz + `LocalFileStorageService` activa + `GcsStorageService` lista pero inactiva; MIME/tamaño validados antes de subir; ruta `proyecto/{id}/fase/{codigo}/{uuid}-{nombre}`
+- [x] `POST /evidencias` (multipart), `GET /proyectos/{id}/evidencias?contexto=...`, `GET /evidencias/{id}/download`, `DELETE /evidencias/{id}`
+- [x] `@Version` (bloqueo optimista) en las 4 entidades de contenido, sobre `actualizado_en` sin agregar columna — `OptimisticLockingFailureException` → 409
+- [x] Tests de integración sobre el bloqueo de fase aprobada y sobre el reemplazo de listas hijas (14/14 pasando, 48/48 en total)
+- [x] Documentación OpenAPI de los 12 endpoints nuevos
+- [ ] Commit hecho: `feat: sprint 4 - contenido fases 1-2 y evidencias GCS` — **pendiente, a confirmar con el usuario**
 
 ---
 
@@ -200,8 +236,8 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | 1 | Seguridad: JWT, login/registro, CRUD usuarios, guard SUPERADMIN | ✅ Completado |
 | 2 | Proyectos, miembros, seeding de las 10 fases, `ProyectoSecurity`, dashboard | ✅ Completado |
 | 3 | Motor de flujo: máquina de estados, historial, notificaciones, auditoría | ✅ Completado |
-| 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | Próximo |
-| 5 | Materialidad, matriz de riesgos, mapa de calor, integración IA | Pendiente |
+| 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | ✅ Completado |
+| 5 | Materialidad, matriz de riesgos, mapa de calor, integración IA | Próximo |
 | 6 | Muestreo completo (Excel, candidatos IA, cálculo, resultado) | Pendiente |
 | 7 | MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación | Pendiente |
 | 8 | Hardening: tests, despliegue a Cloud Run, documentación | Pendiente |
@@ -235,6 +271,10 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-20 | `spring-boot-starter-aspectj` en vez de `spring-boot-starter-aop` | Ese artifact ya no existe en el BOM de Boot 4.1 — se renombró (mismo patrón que otros starters restructurados en esta versión) |
 | 2026-08-20 | `auditoria_log.detalle` (jsonb) mapeado con `@JdbcTypeCode(SqlTypes.JSON)` sobre un campo `String`, contenido armado a mano sin Jackson | Evita la ambigüedad Jackson 2 vs 3 de Boot 4.1; funcionó sin ajustes en la verificación manual |
 | 2026-08-20 | Se agregaron `GET /notificaciones` y `PATCH /notificaciones/{id}/leer`, fuera del DoD original del Sprint 3 | Sin esto las notificaciones que el sprint empieza a escribir serían de solo escritura — nadie podría leerlas |
+| 2026-08-25 | `StorageService` con `LocalFileStorageService` activa (disco local) y `GcsStorageService` inactiva | Decisión del usuario: todavía no hay proyecto de GCP ni credenciales. Se cambia con `sad-ucb.storage.tipo` cuando existan, sin tocar el resto del código |
+| 2026-08-25 | `@Version` de Hibernate sobre la columna `actualizado_en` existente, en vez de agregar una columna `version` numérica | El SQL baseline (fuente de verdad) no tiene columna de versión en las 4 tablas de contenido; Hibernate soporta timestamps como columna `@Version` directamente. Verificado con un test que fuerza el conflicto real |
+| 2026-08-25 | `ContextoEvidenciaConverter` (`AttributeConverter`) para `evidencia.contexto` | El `CHECK` de esa columna usa valores en minúscula (`cuestionario_ci`...), inconsistente con el resto del esquema (mayúscula). Se resolvió con un converter en vez de romper la convención de nombres de enum del resto del código |
+| 2026-08-25 | `MaxUploadSizeExceededException` mapeada a 400 en `GlobalExceptionHandler` | El límite de tamaño de Spring (`spring.servlet.multipart.max-file-size`) se dispara antes que la validación manual del service cuando ambos coinciden; sin el handler, un archivo muy grande devolvía un error crudo no formateado |
 
 ---
 
@@ -249,6 +289,7 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [ ] Definir cómo se calcula el "Progreso %" de cada fase padre — implementado como placeholder en Sprint 2 (`% de sub-fases APROBADO`), ver tabla de decisiones arriba
 - [x] ~~Confirmar si un revisor puede "desaprobar" una fase ya aprobada~~ — resuelto por decisión del usuario en Sprint 3: `APROBADO` es terminal, sin endpoint de desaprobar
 - [ ] El desbloqueo secuencial de fases fue eliminado por pedido del usuario (Sprint 3) — esto contradice `HANDOFF.md` §6 regla 5 y probablemente valga la pena mencionarlo explícitamente en la documentación de tesis como una decisión de diseño post-defensa, no un error
+- [ ] No hay proyecto de GCP ni credenciales todavía — `GcsStorageService` existe pero nunca se probó contra un bucket real. Cuando exista el proyecto, cambiar `sad-ucb.storage.tipo=gcs` y probar de verdad las signed URLs (nunca se ejecutó ese código, solo se revisó)
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
 
@@ -258,26 +299,16 @@ Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los t
 
 _(Reemplaza esta sección al final de cada jornada de trabajo)_
 
-**Sesión anterior (19 de agosto):** Sprint 0 y Sprint 1 completados end-to-end (commits `c700708` y `1548911`), incluida documentación OpenAPI del Sprint 1. Detalle completo en el historial de arriba.
+**Sesiones 19-20 de agosto (resumen):** Sprint 0 y 1 completados el 19 (commits `c700708`, `1548911`). El 20 se completaron Sprint 2 (Proyectos y RBAC, commit `871fc56` — hecho por el usuario) y Sprint 3 (Motor de flujo, commit `193beeb` — también hecho por el usuario) en la misma sesión, cada uno con su propia ronda de planificación y decisiones confirmadas (ver las secciones históricas de cada sprint arriba y la tabla de decisiones). Detalle completo de esas sesiones disponible en el historial de git de este archivo si hace falta.
 
-**Esta sesión (20 de agosto):** arrancó con Docker Desktop apagado (sesión nueva) — se levantó, se confirmó que Sprint 0+1 seguían intactos (11/11 tests, repo limpio) antes de tocar nada nuevo. Se commiteó también un ajuste chico de documentación que había quedado pendiente de la sesión anterior (commit `10a7ca2`).
+**Esta sesión (25 de agosto):** arrancó confirmando que todo lo anterior seguía intacto (Docker apagado, se levantó; 34/34 tests, repo limpio) antes de planificar el Sprint 4.
 
-Se planificó e implementó el Sprint 2 completo (Proyectos y RBAC dinámico). Durante la planificación el usuario corrigió/completó el alcance en varias rondas: permisos de edición más permisivos de lo propuesto (cualquier miembro, no solo revisor), el creador elige su propio rol al crear el proyecto, se agregó `DELETE /proyectos/{id}` (tema que `HANDOFF.md` dejaba abierto) restringido a revisor, y se confirmó que no hacía falta un endpoint aparte para "proyectos de un usuario" porque `GET /proyectos` ya es autoscoped. Todo esto quedó registrado en la tabla de decisiones y en el DoD histórico del Sprint 2 arriba.
+Se planificó e implementó el Sprint 4 completo (Contenido de fases 1-2 + evidencias). Antes de planificar se resolvió con el usuario la única pregunta genuinamente bloqueante: no hay credenciales de GCP todavía, así que `StorageService` se diseñó como interfaz con una implementación local activa y la implementación real de GCS lista pero apagada — decisión ya reflejada en la tabla de decisiones y en el DoD histórico de este sprint.
 
-Durante la implementación surgió un problema real de configuración (no de lógica): `CaffeineCacheManager` no compilaba porque vive en `spring-context-support`, que no estaba en el classpath — la dependencia suelta `caffeine` (agregada desde Sprint 0, sin usar hasta ahora) no alcanza por sí sola. Se resolvió agregando `spring-boot-starter-cache` al `pom.xml`. También se detectó y evitó a tiempo (antes de escribir código) el problema clásico de auto-invocación de `@Cacheable` en Spring, separando la consulta cacheada (`ProyectoMembresiaCache`) del bean que la usa (`ProyectoSecurity`) — si hubiera quedado todo en un solo bean, el caché nunca se habría activado.
+Fue el sprint con más mecanismos nuevos probados por primera vez en el proyecto, todos funcionaron al primer intento real: `@Version` de Hibernate sobre una columna `TIMESTAMPTZ` existente (sin agregar columna al esquema), un `AttributeConverter` para el `CHECK` en minúscula de `evidencia.contexto` (inconsistente con el resto del esquema, que usa mayúscula), subida/descarga/borrado de archivos multipart reales, y la validación de tamaño máximo de Spring interactuando con la validación manual del service (tuvo que agregarse un handler para `MaxUploadSizeExceededException`, que se dispara antes que el código propio).
 
-21/21 tests pasando (10 nuevos: `ProyectoControllerTest` con 8, `DashboardControllerTest` con 2), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real sin sorpresas esta vez — se confirmó explícitamente que el 403 de `@PreAuthorize` (usado en todo este sprint) pasa por `GlobalExceptionHandler`, no por el `AccessDeniedHandler` de `SecurityConfig` del Sprint 1 (ese es solo para denegaciones a nivel de filtro HTTP/`hasRole`) — se nota porque el cuerpo del error trae `"instance"` en el `ProblemDetail`.
+48/48 tests pasando (14 nuevos), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real: se subió un archivo de verdad, se confirmó en el disco local que la ruta coincidía exactamente con el formato de `HANDOFF.md` §13 (`proyecto/{id}/fase/{codigo}/{uuid}-{nombre}`), se descargó y el contenido coincidía byte a byte, se borró y desapareció del disco. También se probó el bloqueo de contenido en una fase `APROBADO` de verdad (con un segundo usuario revisor real, no el mismo operativo intentando aprobar su propia fase, que correctamente da 403).
 
-Pruebas manuales adicionales hechas por el usuario con Postman (importando la spec de `/v3/api-docs`) sobre la app real, aprobadas. El usuario hizo el commit del Sprint 2 manualmente (`871fc56`, mensaje `proyectos, miembros y RBAC dinamico`) en vez de que lo hiciera Claude Code — mismo contenido que se había preparado.
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 4 — no se hizo automáticamente, pendiente de confirmación.
 
-**Sprint 3 (mismo día, 20 de agosto):** antes de planificar, el usuario pidió relajar una regla explícita de `HANDOFF.md` §6 — que los operativos no tengan que esperar a que se apruebe una fase anterior para poder seguir avanzando. Se confirmó el alcance exacto por pregunta directa (eliminar el desbloqueo secuencial del todo, no una versión parcial) antes de tocar código, y también se resolvió a favor del usuario la pregunta abierta de si `APROBADO` puede "desaprobarse" (no, es terminal) — ambas quedaron documentadas como desviaciones deliberadas de `HANDOFF.md`, no descuidos, para que quede claro en la tesis.
-
-Implementación: máquina de estados completa de `Fase`, `fase_historial` append-only, `ProyectoSecurity` extendido para resolver permisos a partir de `faseId` (tal como anticipaba `HANDOFF.md` §5), notificaciones reales (con sus endpoints de lectura agregados por necesidad práctica), recalculo de `proyecto.estado`, y `auditoria_log` vía un aspecto AOP genérico y reusable.
-
-Dos hallazgos técnicos reales en el camino: (1) `spring-boot-starter-aop` no existe en Boot 4.1 — se renombró a `spring-boot-starter-aspectj` (mismo patrón de restructuración que ya se vio con `spring-boot-starter-cache` en Sprint 2 y `TestRestTemplate` en Sprint 1); (2) el mapeo de la columna `jsonb` de `auditoria_log` con `@JdbcTypeCode(SqlTypes.JSON)` de Hibernate 7 funcionó sin ajustes en el primer intento, incluida la verificación manual por `psql`.
-
-34/34 tests pasando (13 nuevos en `FaseControllerTest`), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real sin bugs esta vez — se probó explícitamente el caso de "sin desbloqueo secuencial" (preparar la fase 5 sin tocar la 1.1 antes) y el de "`APROBADO` es terminal" (409 en cualquier transición posterior), además de inspeccionar `auditoria_log` directamente por `psql` ya que no tiene endpoint de lectura.
-
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 3 — no se hizo automáticamente, pendiente de confirmación (el usuario viene prefiriendo hacer los commits él mismo desde el Sprint 2).
-
-Pendiente inmediato: arrancar el Sprint 4 (Contenido de fases 1 y 2 + `StorageService` de GCS + evidencias).
+Pendiente inmediato: arrancar el Sprint 5 (Materialidad y riesgos) — antes de programar el cálculo de materialidad hay que resolver la fórmula de redondeo con el Dr. Mendoza (`HANDOFF.md` §14.2), y decidir cómo manejar la integración de IA dado que el microservicio Python probablemente no esté desplegado todavía.

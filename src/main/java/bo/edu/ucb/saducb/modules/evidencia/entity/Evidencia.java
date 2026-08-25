@@ -1,0 +1,55 @@
+package bo.edu.ucb.saducb.modules.evidencia.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import java.time.OffsetDateTime;
+import lombok.Getter;
+import lombok.Setter;
+
+@Entity
+@Table(name = "evidencia")
+@Getter
+@Setter
+public class Evidencia {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
+
+	@Column(name = "proyecto_id", nullable = false)
+	private Long proyectoId;
+
+	@Column(name = "fase_id")
+	private Long faseId;
+
+	@Column(name = "contexto", nullable = false, length = 40)
+	private ContextoEvidencia contexto;
+
+	@Column(name = "nombre_archivo", nullable = false, length = 255)
+	private String nombreArchivo;
+
+	@Column(name = "url_storage", nullable = false, length = 500)
+	private String urlStorage;
+
+	@Column(name = "tipo_mime", length = 100)
+	private String tipoMime;
+
+	@Column(name = "tamano_bytes")
+	private Long tamanoBytes;
+
+	@Column(name = "subido_por", nullable = false)
+	private Long subidoPor;
+
+	@Column(name = "subido_en", nullable = false, updatable = false)
+	private OffsetDateTime subidoEn;
+
+	@PrePersist
+	void alCrear() {
+		subidoEn = OffsetDateTime.now();
+	}
+}

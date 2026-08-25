@@ -5,6 +5,10 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
 
 logging:
   level:
@@ -15,3 +19,11 @@ sad-ucb:
     secret: ${JWT_SECRET:dev-only-insecure-secret-do-not-use-in-production-0123456789}
     access-token-expiration-minutes: 30
     refresh-token-expiration-days: 7
+  storage:
+    tipo: ${SAD_UCB_STORAGE_TIPO:local}
+    max-tamano-bytes: 26214400
+    tipos-mime-permitidos: application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+    local:
+      directorio: ${SAD_UCB_STORAGE_DIR:./data/evidencias}
+    gcs:
+      bucket: ${GCS_BUCKET:sad-ucb-dev}

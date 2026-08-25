@@ -1,12 +1,14 @@
 package bo.edu.ucb.saducb.common.exception;
 
 import java.net.URI;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -81,6 +83,39 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(NotificacionNoEncontradaException.class)
 	public ProblemDetail manejarNotificacionNoEncontrada(NotificacionNoEncontradaException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Notificación no encontrada", ex.getMessage());
+	}
+
+	@ExceptionHandler(OptimisticLockingFailureException.class)
+	public ProblemDetail manejarBloqueoOptimista(OptimisticLockingFailureException ex) {
+		return problema(
+				HttpStatus.CONFLICT,
+				"Conflicto de edición",
+				"Otro usuario modificó este contenido mientras lo editabas. Volvé a cargarlo e intentá de nuevo.");
+	}
+
+	@ExceptionHandler(EntregableDuplicadoException.class)
+	public ProblemDetail manejarEntregableDuplicado(EntregableDuplicadoException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Entregable duplicado", ex.getMessage());
+	}
+
+	@ExceptionHandler(ArchivoNoEncontradoException.class)
+	public ProblemDetail manejarArchivoNoEncontrado(ArchivoNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Archivo no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(EvidenciaNoEncontradaException.class)
+	public ProblemDetail manejarEvidenciaNoEncontrada(EvidenciaNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Evidencia no encontrada", ex.getMessage());
+	}
+
+	@ExceptionHandler(ArchivoInvalidoException.class)
+	public ProblemDetail manejarArchivoInvalido(ArchivoInvalidoException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", ex.getMessage());
+	}
+
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	public ProblemDetail manejarArchivoDemasiadoGrande(MaxUploadSizeExceededException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", "El archivo supera el tamaño máximo permitido");
 	}
 
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {
