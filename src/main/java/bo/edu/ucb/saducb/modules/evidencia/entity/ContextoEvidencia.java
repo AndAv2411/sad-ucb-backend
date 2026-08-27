@@ -9,5 +9,6 @@ public enum ContextoEvidencia {
 	MPA_BORRADOR,
 	MPA_FINAL,
 	PROGRAMA_AUDITORIA,
-	OTRO
+	OTRO,
+	MATERIALIDAD
 }

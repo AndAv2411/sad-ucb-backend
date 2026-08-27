@@ -5,6 +5,8 @@ import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
+import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
+import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import java.util.Optional;
 import org.springframework.security.core.Authentication;
@@ -16,14 +18,17 @@ public class ProyectoSecurity {
 	private final ProyectoMembresiaCache proyectoMembresiaCache;
 	private final FaseRepository faseRepository;
 	private final EvidenciaRepository evidenciaRepository;
+	private final RiesgoRepository riesgoRepository;
 
 	public ProyectoSecurity(
 			ProyectoMembresiaCache proyectoMembresiaCache,
 			FaseRepository faseRepository,
-			EvidenciaRepository evidenciaRepository) {
+			EvidenciaRepository evidenciaRepository,
+			RiesgoRepository riesgoRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
+		this.riesgoRepository = riesgoRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -55,6 +60,15 @@ public class ProyectoSecurity {
 		return evidenciaRepository
 				.findById(evidenciaId)
 				.map(Evidencia::getProyectoId)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
+	}
+
+	public boolean esMiembroDeRiesgo(Long riesgoId, Authentication authentication) {
+		return riesgoRepository
+				.findById(riesgoId)
+				.map(Riesgo::getFaseId)
+				.flatMap(this::proyectoIdDeFase)
 				.map(proyectoId -> esMiembro(proyectoId, authentication))
 				.orElse(false);
 	}

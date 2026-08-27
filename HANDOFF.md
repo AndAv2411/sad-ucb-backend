@@ -210,10 +210,12 @@ Reglas duras a implementar en el `FaseService`:
 1. **Solo un rol operativo** (`SENIOR`/`JUNIOR`) puede pasar `NULL → PREPARADO` y `OBSERVADO → PREPARADO`.
 2. **Solo un rol revisor** (`GERENTE`/`SUPERVISOR`) puede pasar `PREPARADO → APROBADO` u `OBSERVADO`.
 3. **`OBSERVADO` exige comentario obligatorio** (`comentario_observacion` no puede ser nulo ni vacío). Es el rollback: la fase vuelve a corrección.
-4. **Una fase `APROBADO` es de solo lectura.** Todos los endpoints de escritura de contenido de esa fase deben rechazar con `409 Conflict`. (Excepción a definir: ¿puede un revisor "desaprobar"? Ver sección de puntos abiertos.)
-5. **Desbloqueo secuencial:** la fase N+1 solo se puede editar si la fase N está `APROBADO`. El orden es el de la columna `orden`.
+4. **Una fase `APROBADO` es de solo lectura.** Todos los endpoints de escritura de contenido de esa fase deben rechazar con `409 Conflict`. ~~(Excepción a definir: ¿puede un revisor "desaprobar"? Ver sección de puntos abiertos.)~~ **[ACTUALIZACIÓN — Sprint 3, 2026-08-20, decisión confirmada del usuario]:** No. `APROBADO` es un estado **terminal**, no existe endpoint para desaprobar. Ver `NEXT_STEPS.md` (tabla de decisiones, Sprint 3) y punto 4 de la sección 14 más abajo.
+5. ~~**Desbloqueo secuencial:** la fase N+1 solo se puede editar si la fase N está `APROBADO`. El orden es el de la columna `orden`.~~ **[ACTUALIZACIÓN — Sprint 3, 2026-08-20, decisión confirmada del usuario]:** Esta regla se **eliminó por completo**, a pedido explícito de los usuarios operativos para que el flujo no sea burocrático. Cualquier sub-fase se puede preparar en cualquier momento, sin importar el estado de las anteriores. La columna `orden` quedó solo como referencia visual para el frontend; el backend ya no la usa para bloquear nada. Es una desviación deliberada de esta regla tal como estaba escrita originalmente, no un descuido — ver `NEXT_STEPS.md` para el detalle completo.
 6. **Toda transición escribe una fila en `fase_historial`** (append-only, nunca se actualiza ni borra) y una en `auditoria_log`.
 7. **Toda transición genera notificaciones** a los usuarios relevantes: al preparar → notificar a revisores del proyecto; al aprobar/observar → notificar a operativos.
+
+> **Nota de continuidad (agregada 2026-08-25):** los puntos 4 y 5 de arriba fueron modificados después de la emisión original de este documento (18 de agosto). Si estás retomando el proyecto y solo leíste este archivo, andá primero a la tabla de "Decisiones tomadas durante el desarrollo" en `NEXT_STEPS.md` antes de asumir que la letra de esta sección sigue vigente tal cual.
 
 ### Mapeo estado → etiqueta de UI
 
@@ -580,15 +582,15 @@ Ninguno bloquea el arranque del desarrollo, pero conviene resolverlos antes de l
 
 2. **Regla de redondeo de la materialidad (Sprint 5).** El mockup muestra un valor calculado de 14.813 redondeado a 15.000. ¿Redondeo al millar más cercano? ¿Hacia arriba siempre? ¿Configurable?
 
-3. **Definición del "Progreso %"** que muestra la página principal del proyecto. ¿Es el porcentaje de sub-fases aprobadas dentro de la fase padre? ¿O de campos llenados? El mockup muestra 100% junto a "En revisión", lo que sugiere que mide "contenido completado", no "aprobado".
+3. **Definición del "Progreso %"** que muestra la página principal del proyecto. ¿Es el porcentaje de sub-fases aprobadas dentro de la fase padre? ¿O de campos llenados? El mockup muestra 100% junto a "En revisión", lo que sugiere que mide "contenido completado", no "aprobado". **[ACTUALIZACIÓN — Sprint 2]:** implementado provisionalmente como % de sub-fases en estado `APROBADO` dentro de la fase padre, como placeholder. Sigue sin confirmación de los tutores — no cerrar este punto en la tesis sin esa confirmación.
 
-4. **¿Un revisor puede desaprobar una fase ya aprobada?** Afecta si `APROBADO` es un estado terminal o reversible, y por tanto el bloqueo de escritura.
+4. ~~**¿Un revisor puede desaprobar una fase ya aprobada?** Afecta si `APROBADO` es un estado terminal o reversible, y por tanto el bloqueo de escritura.~~ **[RESUELTO — Sprint 3, 2026-08-20, decisión del usuario, no de los tutores]:** No, `APROBADO` es terminal. No existe endpoint para desaprobar. Ver sección 6 arriba y la tabla de decisiones en `NEXT_STEPS.md`.
 
 5. **¿Se conserva el campo "Conclusión" de los cuestionarios CI?** El mockup obsoleto tenía un texto de conclusión por ciclo. Como ahora es solo subida de archivos, ¿esa conclusión se escribe dentro del documento subido, o hace falta un campo de texto en la pantalla 3.1?
 
 6. **Escala de la nota en `evaluacion`.** Está como `NUMERIC(4,2)`. ¿0–100? ¿0–7? Definir y agregar CHECK constraint.
 
-7. **¿Se pueden eliminar proyectos?** Actualmente hay `ON DELETE CASCADE` en las tablas hijas, pero no hay endpoint de borrado ni política definida. En un sistema con propósito de evaluación académica, probablemente no deberían borrarse.
+7. ~~**¿Se pueden eliminar proyectos?** Actualmente hay `ON DELETE CASCADE` en las tablas hijas, pero no hay endpoint de borrado ni política definida. En un sistema con propósito de evaluación académica, probablemente no deberían borrarse.~~ **[RESUELTO — Sprint 2, decisión del usuario, contraria a la sospecha original de este documento]:** Sí se pueden eliminar. `DELETE /api/v1/proyectos/{id}` está implementado, restringido a revisores del proyecto (`esRevisor`). El `ON DELETE CASCADE` del esquema se apoya en esto tal cual.
 
 8. **Notificaciones: ¿solo in-app o también por correo?** El diseño actual solo contempla in-app (tabla `notificacion`). Agregar email implica un proveedor SMTP y más costo/complejidad.
 

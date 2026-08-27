@@ -8,8 +8,8 @@
 
 ## Estado actual
 
-**Última actualización:** 25 de agosto de 2026
-**Sprint activo:** Sprint 4 — Contenido de fases 1 y 2 + evidencias
+**Última actualización:** 26 de agosto de 2026
+**Sprint activo:** Sprint 5 — Materialidad y matriz de riesgos (sin IA)
 **Estado:** completado
 
 ### Completado
@@ -93,30 +93,53 @@ Nada todavía. Siguiente paso: Sprint 5 — Materialidad y riesgos (matriz de ri
 
 ---
 
-## Próximo sprint: Sprint 5 — Materialidad y riesgos
+## Próximo sprint: Sprint 6 — Muestreo de auditoría (sin IA)
 
-**Objetivo:** formulario de materialidad (fase 4.1, con su cálculo), matriz de riesgos (fase 4.3), mapa de calor, y la primera integración real con el servicio de IA (sugerencias de riesgos). Ver `HANDOFF.md` §7 (el "candado pedagógico" — la IA sugiere, nunca decide), §10 (endpoints de materialidad/riesgos) y §14 puntos 1-2 (fórmulas sin confirmar con el tutor).
+**Objetivo:** el flujo completo de muestreo de la fase 4.2 (carga de población vía Excel, configuración, ejecución, resultado, confirmación) — sin los candidatos sugeridos por IA (mismo resecuenciamiento del 2026-08-25 que ya sacó la IA del Sprint 5). Ver `HANDOFF.md` §10 ("Muestreo") y §14 punto 1 (fórmula del intervalo de muestreo, todavía sin confirmar con el Dr. Mendoza — bloquea el cálculo real, no solo la IA).
 
-### Definition of done (sugerido, confirmar al iniciar el sprint)
+### Punto abierto a resolver antes de planificar
 
-- [ ] `GET/PUT /fases/{id}/materialidad` — igual patrón que los formularios de Sprint 4 (`validarNoAprobada`, `@Version` si aplica)
-- [ ] `GET/POST /fases/{id}/riesgos`, `PUT/DELETE /riesgos/{id}` — CRUD normal, con `puntuacion` como columna generada de Postgres (`impacto * probabilidad`), nunca escrita desde Java
-- [ ] `GET /fases/{id}/riesgos/mapa-calor` — se calcula en consulta a partir de `impacto`/`probabilidad`, sin tabla nueva
-- [ ] `POST /fases/{id}/riesgos/sugerencias-ia` — primer contacto con el microservicio Python (contrato HTTP ya definido en `HANDOFF.md` §7); usar `RestClient` con timeout y degradación elegante si el servicio de IA está caído (la IA es opcional, nunca bloqueante)
-- [ ] Riesgos sugeridos se insertan con `sugerido_por_ia = TRUE`; la bandera se mantiene aunque el usuario edite el riesgo después (trazabilidad pedagógica, no de aceptación)
-- [ ] Cada llamada a la IA se registra en `rag_consulta_log` (prompt + respuesta)
-- [ ] **Puntos abiertos a resolver antes de programar el cálculo:** fórmula de redondeo de materialidad (`HANDOFF.md` §14.2) — no hay servicio de IA todavía desplegado, así que probablemente convenga preguntar primero si seguimos sin él (stub/mock) o si ya existe
-- [ ] Commit hecho: `feat: sprint 5 - materialidad, riesgos y primera integracion IA`
+- [ ] Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo (`HANDOFF.md` §14.1). A diferencia de la materialidad, acá no hay todavía un documento real (Excel/plantilla) que la resuelva por análisis directo — puede valer la pena preguntar primero si existe algo así antes de escalar al tutor.
 
 ### Prompt para la siguiente sesión
 
 ```
 Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
 
-Implementa el Sprint 5 (Materialidad y riesgos) según HANDOFF.md secciones 7, 10 y 14.
+Implementa el Sprint 6 (Muestreo de auditoría, SIN candidatos por IA — ver decisión de
+resecuenciamiento del 2026-08-25 en NEXT_STEPS.md) según HANDOFF.md secciones 10 y 14.
+
+Antes de programar el cálculo del muestreo, confirmame si ya se resolvió la fórmula del
+intervalo de muestreo con el Dr. Mendoza, o si hay algún documento de referencia (como el
+Excel que resolvió la materialidad en el Sprint 5) que la defina.
 
 Muéstrame el plan antes de escribir código.
 ```
+
+---
+
+## Sprint 5 — completado (referencia histórica)
+
+**Objetivo:** cálculo de materialidad (fase 4.1, dos pasos: global + desempeño), matriz de riesgos y mapa de calor (fase 4.3). Sin integración de IA (resecuenciada a un sprint final dedicado, ver tabla de decisiones).
+
+### Decisiones confirmadas con el usuario durante este sprint
+
+- Dos documentos reales de auditoría (un Excel de cálculo de materialidad y un `.xlsm` de evaluación de riesgos) resolvieron `HANDOFF.md` §14.2 sin necesidad de esperar al Dr. Mendoza: el "redondeo" de materialidad es criterio manual del auditor, no una fórmula; y las bandas de color del mapa de calor no vienen definidas en ningún lado, así que el backend no las calcula — ver tabla de decisiones.
+- La tabla `materialidad` del esquema solo modelaba el paso 1 (global). Se agregó la migración aditiva `V3__materialidad_desempeno.sql` (3 columnas nuevas) para cubrir también el paso 2 (desempeño), sin tocar `V1__baseline.sql`.
+- Se agregó la migración aditiva `V2__evidencia_contexto_materialidad.sql` (`'materialidad'` al `CHECK` de `evidencia.contexto`) para poder subir el Excel detallado de materialidad como evidencia con contexto propio.
+- `rango_pie_min`/`rango_pie_max` están en puntos porcentuales (`3.00` = 3%) en el Excel real, a diferencia de `porcentaje_seleccionado`/`porcentaje_desempeno` que son fracciones (`0.05` = 5%) — el service divide el rango entre 100 antes de calcular `materialidad_criterio_min/max`, verificado contra el ejemplo numérico real del Excel.
+- `riesgo` no tiene columna de bloqueo optimista en el esquema base (a diferencia de todo lo de Sprint 4) — se aceptó como limitación conocida en vez de agregar otra migración no pedida, ver deuda técnica.
+
+### Definition of done
+
+- [x] `GET/PUT /fases/{id}/materialidad` — calcula materialidad global y de desempeño; los campos de redondeo son entrada manual del auditor, verificado contra el ejemplo numérico real del Excel (`296266.00 × 0.05 = 14813.30`, `15000.00 × 0.75 = 11250.00`)
+- [x] `GET/POST /fases/{id}/riesgos`, `PUT/DELETE /riesgos/{id}` — primer CRUD real del proyecto (no upsert de fila única); `puntuacion` es columna generada de Postgres, mapeada con `@Generated` de Hibernate y verificada con un test dedicado (nunca se escribe desde Java)
+- [x] `GET /fases/{id}/riesgos/mapa-calor` — 25 celdas (grilla 5×5 completa, con conteo 0 donde no hay riesgos), sin bandas de color calculadas en el backend
+- [x] `sugerido_por_ia` sigue sin usarse — ningún endpoint la escribe todavía, queda para el sprint final de IA
+- [x] Migraciones `V2__evidencia_contexto_materialidad.sql` y `V3__materialidad_desempeno.sql` — primeras migraciones después de `V1__baseline.sql`, ambas aditivas
+- [x] Tests de integración: 13 nuevos (5 materialidad + 8 riesgo), incluida la verificación de la columna generada y del bloqueo de fase `APROBADO` (61/61 pasando en total)
+- [x] Verificación manual con `curl` contra la app real: ejemplo numérico completo de materialidad de punta a punta, CRUD de riesgos + mapa de calor, subida de evidencia con `contexto=MATERIALIDAD`, 409 sobre fase aprobada
+- [ ] Commit hecho: `feat: sprint 5 - materialidad, matriz de riesgos y mapa de calor` — **pendiente, a confirmar con el usuario**
 
 ---
 
@@ -137,7 +160,7 @@ Muéstrame el plan antes de escribir código.
 - [x] `@Version` (bloqueo optimista) en las 4 entidades de contenido, sobre `actualizado_en` sin agregar columna — `OptimisticLockingFailureException` → 409
 - [x] Tests de integración sobre el bloqueo de fase aprobada y sobre el reemplazo de listas hijas (14/14 pasando, 48/48 en total)
 - [x] Documentación OpenAPI de los 12 endpoints nuevos
-- [ ] Commit hecho: `feat: sprint 4 - contenido fases 1-2 y evidencias GCS` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `contenido fases 1-2 y evidencias` (commit `e3e43c5`)
 
 ---
 
@@ -237,10 +260,13 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | 2 | Proyectos, miembros, seeding de las 10 fases, `ProyectoSecurity`, dashboard | ✅ Completado |
 | 3 | Motor de flujo: máquina de estados, historial, notificaciones, auditoría | ✅ Completado |
 | 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | ✅ Completado |
-| 5 | Materialidad, matriz de riesgos, mapa de calor, integración IA | Próximo |
-| 6 | Muestreo completo (Excel, candidatos IA, cálculo, resultado) | Pendiente |
+| 5 | Materialidad, matriz de riesgos, mapa de calor (**sin** integración IA — ver nota abajo) | ✅ Completado |
+| 6 | Muestreo completo (Excel, cálculo, resultado — candidatos por IA quedan afuera, ver nota) | Próximo |
 | 7 | MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación | Pendiente |
 | 8 | Hardening: tests, despliegue a Cloud Run, documentación | Pendiente |
+| 9 (nuevo) | Sprint dedicado a IA: microservicio Python + Gemini API, ambos puntos del candado pedagógico (sugerencia de riesgos y candidatos de muestreo) conectados de una sola vez | Pendiente |
+
+> **Decisión de resecuenciamiento (2026-08-25):** los dos puntos de integración con IA (`HANDOFF.md` §7) se sacan de los Sprints 5 y 6 y se agrupan en un sprint final dedicado, después del Sprint 8. Motivo: el usuario quiere llegar más rápido a un backend+frontend funcional sin IA para que el director (Dr. Javier Mendoza) pueda revisar el avance antes de invertir tiempo en la parte de IA. Además, el plan es usar **Gemini por API** (ya que el despliegue es en Google Cloud) en vez de un LLM propio, pero **el método de pago/facturación de esa API todavía no está definido** — otro motivo para no bloquear los sprints intermedios con esto. Ver fila correspondiente en "Decisiones tomadas" y en "Deuda técnica" más abajo.
 
 ---
 
@@ -275,6 +301,15 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-25 | `@Version` de Hibernate sobre la columna `actualizado_en` existente, en vez de agregar una columna `version` numérica | El SQL baseline (fuente de verdad) no tiene columna de versión en las 4 tablas de contenido; Hibernate soporta timestamps como columna `@Version` directamente. Verificado con un test que fuerza el conflicto real |
 | 2026-08-25 | `ContextoEvidenciaConverter` (`AttributeConverter`) para `evidencia.contexto` | El `CHECK` de esa columna usa valores en minúscula (`cuestionario_ci`...), inconsistente con el resto del esquema (mayúscula). Se resolvió con un converter en vez de romper la convención de nombres de enum del resto del código |
 | 2026-08-25 | `MaxUploadSizeExceededException` mapeada a 400 en `GlobalExceptionHandler` | El límite de tamaño de Spring (`spring.servlet.multipart.max-file-size`) se dispara antes que la validación manual del service cuando ambos coinciden; sin el handler, un archivo muy grande devolvía un error crudo no formateado |
+| 2026-08-25 | Los dos puntos de integración con IA (sugerencia de riesgos en 4.3, candidatos de muestreo en 4.2) se sacan de los Sprints 5 y 6 y se agrupan en un sprint final dedicado (después del Sprint 8, "hardening") | Decisión del usuario: prioriza tener backend+frontend funcional sin IA cuanto antes para que el Dr. Javier Mendoza (director) revise el avance. Además se planea usar Gemini por API (Google Cloud) en vez de un LLM propio, pero el pago/facturación de esa API todavía no está resuelto — no conviene que eso bloquee sprints intermedios |
+| 2026-08-25 | Excel de materialidad analizado (`Hoja de cálculo sin título.xlsx`, provisto por el usuario) — el "redondeo" NO es una fórmula, es un valor tipeado a mano por el auditor (criterio profesional). Cierra `HANDOFF.md` §14.2 sin necesidad de esperar al Dr. Mendoza | Fórmulas reales encontradas: **(1) Materialidad global** = `montoBase × porcentajeSeleccionado` (ej. `296.266 × 5% = 14.813,3`), seguido de un campo de redondeo manual (ej. `→ 15.000`). **(2) Materialidad de desempeño** = `materialidadGlobalRedondeada × porcentajeDesempeno` (rango sugerido 70-80%, ej. `15.000 × 75% = 11.250`), con su propio redondeo manual (ej. `→ 11.300`). El Excel además calcula una "materialidad específica por cuenta" (ej. Activo Fijo) con `errorTolerable = materialidadDesempenoRedondeada × √(saldoCuenta / saldoTotal)`, pero el usuario decidió que ese tercer paso NO se implemente en el sistema — queda solo en el Excel que se sube como evidencia |
+| 2026-08-25 | Sprint 5 calcula materialidad global + materialidad de desempeño (pasos 1 y 2), no la materialidad específica por cuenta (paso 3) | Decisión del usuario tras revisar el Excel real: el paso 3 es detalle que vive en el Excel subido, no necesita replicarse en el sistema |
+| 2026-08-25 | Nueva migración Flyway `V2__evidencia_contexto_materialidad.sql` que agrega `'materialidad'` al `CHECK` de `evidencia.contexto`, en vez de reusar `'otro'` para el Excel detallado de materialidad | Decisión explícita del usuario. Es la primera desviación de la regla "`sad_ucb_postgresql.sql` se usa verbatim" — pero es aditiva (no modifica `V1__baseline.sql`, que sigue intacto) y coincide con lo que el propio `HANDOFF.md` §8 anticipa para un tipo de documento nuevo ("agregar un valor al CHECK, no crear una tabla") |
+| 2026-08-26 | Nueva migración Flyway `V3__materialidad_desempeno.sql` (3 columnas: `porcentaje_desempeno`, `valor_desempeno_calculado`, `valor_desempeno_redondeado`) | La tabla `materialidad` del baseline solo modelaba el paso 1 (materialidad global); el usuario había elegido cubrir también el paso 2 (materialidad de desempeño). Migración aditiva, mismo precedente que la V2, no toca `V1__baseline.sql` |
+| 2026-08-26 | `materialidad_criterio_min/max` se calculan como `valorBase × (rangoPieMin/Max ÷ 100)`, no `valorBase × rangoPieMin/Max` directo | En el Excel real, `rango_pie_min/max` están en puntos porcentuales (`3.00` = 3%), a diferencia de `porcentaje_seleccionado`/`porcentaje_desempeno` que son fracciones (`0.05` = 5%) — mismo nombre de patrón ("porcentaje") pero dos escalas distintas en la fuente real. Verificado contra el ejemplo numérico del Excel (`296266.00 × 0.03 = 8887.98`) |
+| 2026-08-26 | `riesgo.puntuacion` (columna `GENERATED ALWAYS AS (impacto * probabilidad) STORED`) se mapea con `@Generated(event = {INSERT, UPDATE})` de Hibernate + `insertable=false, updatable=false` | Primera columna calculada por Postgres que se mapea en el proyecto. Hibernate 7.4.1 la repuebla sola tras el flush, sin necesidad de `entityManager.refresh()` — verificado con un test dedicado que crea un riesgo sin mandar `puntuacion` y confirma que la respuesta la trae calculada |
+| 2026-08-26 | `riesgo` no tiene bloqueo optimista (`@Version`) — a diferencia de todas las entidades de contenido de Sprint 4 | El esquema base no tiene columna `actualizado_en`/versión en `riesgo`. Se aceptó como limitación conocida en vez de agregar otra migración no solicitada: cada riesgo es una fila chica normalmente editada por un solo auditor a la vez, no un formulario compartido. Documentado en deuda técnica, no silenciado |
+| 2026-08-26 | El mapa de calor (`GET /fases/{id}/riesgos/mapa-calor`) no calcula bandas "bajo/moderado/alto" — el backend solo entrega `{impacto, probabilidad, puntuacion, cantidadRiesgos}` para las 25 celdas | Ni el Excel de materialidad ni el `.xlsm` de riesgos analizados con el usuario definen un umbral numérico para las bandas; es una decisión de presentación visual, no una regla de auditoría. Se deja como decisión del frontend, ver `NEXT_STEPS.md` sesión del 2026-08-26 |
 
 ---
 
@@ -284,12 +319,15 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 
 - [ ] Validar todo el `pom.xml` contra Maven Central (las versiones de terceros fueron estimadas)
 - [ ] Definir la escala de nota en `evaluacion` y agregar el CHECK constraint
-- [ ] Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo (bloquea el Sprint 6)
-- [ ] Confirmar la regla de redondeo de la materialidad (bloquea el Sprint 5)
+- [ ] Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo (bloquea el Sprint 6 igual que antes — es el cálculo de la ejecución del muestreo, no depende de la IA)
+- [x] ~~Confirmar la regla de redondeo de la materialidad~~ — resuelto 2026-08-25 analizando el Excel real del usuario: no es una fórmula, es entrada manual del auditor (ver tabla de decisiones)
+- [ ] Definir cómo se paga/factura la API de Gemini antes del sprint final de IA (Google Cloud, pero el método de pago todavía no está resuelto)
 - [ ] Definir cómo se calcula el "Progreso %" de cada fase padre — implementado como placeholder en Sprint 2 (`% de sub-fases APROBADO`), ver tabla de decisiones arriba
 - [x] ~~Confirmar si un revisor puede "desaprobar" una fase ya aprobada~~ — resuelto por decisión del usuario en Sprint 3: `APROBADO` es terminal, sin endpoint de desaprobar
 - [ ] El desbloqueo secuencial de fases fue eliminado por pedido del usuario (Sprint 3) — esto contradice `HANDOFF.md` §6 regla 5 y probablemente valga la pena mencionarlo explícitamente en la documentación de tesis como una decisión de diseño post-defensa, no un error
 - [ ] No hay proyecto de GCP ni credenciales todavía — `GcsStorageService` existe pero nunca se probó contra un bucket real. Cuando exista el proyecto, cambiar `sad-ucb.storage.tipo=gcs` y probar de verdad las signed URLs (nunca se ejecutó ese código, solo se revisó)
+- [ ] `riesgo` no tiene bloqueo optimista — dos ediciones concurrentes sobre el mismo riesgo se pisan silenciosamente (a diferencia de todo lo de Sprint 4). Aceptado como riesgo bajo por ahora (ver tabla de decisiones, 2026-08-26); si se vuelve un problema real, la solución es otra migración aditiva agregando `actualizado_en` a `riesgo` y un `@Version` igual al resto de las entidades de contenido
+- [ ] El mapa de calor no tiene bandas de color definidas por ninguna norma ni documento — queda como decisión visual del frontend. Si el Dr. Mendoza pide una clasificación formal "bajo/moderado/alto" más adelante, es un cambio aislado del frontend, no del backend
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
 
@@ -299,16 +337,14 @@ Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los t
 
 _(Reemplaza esta sección al final de cada jornada de trabajo)_
 
-**Sesiones 19-20 de agosto (resumen):** Sprint 0 y 1 completados el 19 (commits `c700708`, `1548911`). El 20 se completaron Sprint 2 (Proyectos y RBAC, commit `871fc56` — hecho por el usuario) y Sprint 3 (Motor de flujo, commit `193beeb` — también hecho por el usuario) en la misma sesión, cada uno con su propia ronda de planificación y decisiones confirmadas (ver las secciones históricas de cada sprint arriba y la tabla de decisiones). Detalle completo de esas sesiones disponible en el historial de git de este archivo si hace falta.
+**Sesiones 19-25 de agosto (resumen):** Sprints 0-4 completados y commiteados (`c700708`, `1548911`, `871fc56`, `193beeb`, `e3e43c5`), cada uno con su propia ronda de planificación y decisiones confirmadas (ver las secciones históricas de cada sprint arriba y la tabla de decisiones). El 25 de agosto, antes de arrancar el Sprint 5, se revisaron `HANDOFF.md`/`NEXT_STEPS.md` completos, se corrigieron dos puntos desactualizados de `HANDOFF.md` (§6 y §14), y se decidió resecuenciar el proyecto: los dos puntos de integración de IA se sacan de los Sprints 5 y 6 y se agrupan en un sprint final dedicado (para que el Dr. Javier Mendoza revise el avance sin IA antes), usando Gemini por API — pago todavía sin resolver. Detalle completo en el historial de git de este archivo si hace falta.
 
-**Esta sesión (25 de agosto):** arrancó confirmando que todo lo anterior seguía intacto (Docker apagado, se levantó; 34/34 tests, repo limpio) antes de planificar el Sprint 4.
+**Esta sesión (26 de agosto):** el usuario compartió dos documentos reales de auditoría para destrabar el Sprint 5 — un Excel de cálculo de materialidad y un `.xlsm` de evaluación de riesgos (plantilla genérica). El análisis de ambos (lectura directa de las fórmulas/celdas del `.xlsx`, no solo los valores) resolvió `HANDOFF.md` §14.2 sin esperar al tutor: el redondeo es criterio manual del auditor, y las bandas del mapa de calor no están definidas en ningún lado (se dejaron como decisión del frontend). En el camino se encontró un choque real entre la decisión de alcance del usuario (materialidad global + desempeño) y el esquema base (que solo modelaba el paso 1) — resuelto con una migración aditiva nueva, confirmada explícitamente con el usuario antes de escribirla.
 
-Se planificó e implementó el Sprint 4 completo (Contenido de fases 1-2 + evidencias). Antes de planificar se resolvió con el usuario la única pregunta genuinamente bloqueante: no hay credenciales de GCP todavía, así que `StorageService` se diseñó como interfaz con una implementación local activa y la implementación real de GCS lista pero apagada — decisión ya reflejada en la tabla de decisiones y en el DoD histórico de este sprint.
+Se planificó (`EnterPlanMode`/`ExitPlanMode`, plan aprobado) e implementó el Sprint 5 completo: `materialidad` (fase 4.1, cálculo de dos pasos) y `riesgo` (fase 4.3, matriz + mapa de calor), en el paquete `modules/riesgo/` tal cual lo sugiere `HANDOFF.md` §11. Fue el primer CRUD real del proyecto (`riesgo.fase_id` no es único, a diferencia de todo lo de Sprint 4) y la primera vez que se mapea una columna `GENERATED ALWAYS` de Postgres (`riesgo.puntuacion`) — ambos funcionaron al primer intento real, verificados con tests dedicados. También se encontró y corrigió en el camino una inconsistencia de escala en el Excel real (`rango_pie_min/max` en puntos porcentuales vs. `porcentaje_seleccionado` en fracción) antes de que llegara a producción, gracias a la verificación manual contra el ejemplo numérico exacto del Excel.
 
-Fue el sprint con más mecanismos nuevos probados por primera vez en el proyecto, todos funcionaron al primer intento real: `@Version` de Hibernate sobre una columna `TIMESTAMPTZ` existente (sin agregar columna al esquema), un `AttributeConverter` para el `CHECK` en minúscula de `evidencia.contexto` (inconsistente con el resto del esquema, que usa mayúscula), subida/descarga/borrado de archivos multipart reales, y la validación de tamaño máximo de Spring interactuando con la validación manual del service (tuvo que agregarse un handler para `MaxUploadSizeExceededException`, que se dispara antes que el código propio).
+61/61 tests pasando (13 nuevos), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real: el ejemplo numérico exacto del Excel de materialidad reprodujo los mismos resultados de punta a punta; CRUD de riesgos + mapa de calor (25 celdas, conteos correctos); subida de evidencia con `contexto=MATERIALIDAD` (confirma que la migración V2 funciona); 409 sobre fase `APROBADO` en ambos módulos.
 
-48/48 tests pasando (14 nuevos), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real: se subió un archivo de verdad, se confirmó en el disco local que la ruta coincidía exactamente con el formato de `HANDOFF.md` §13 (`proyecto/{id}/fase/{codigo}/{uuid}-{nombre}`), se descargó y el contenido coincidía byte a byte, se borró y desapareció del disco. También se probó el bloqueo de contenido en una fase `APROBADO` de verdad (con un segundo usuario revisor real, no el mismo operativo intentando aprobar su propia fase, que correctamente da 403).
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Pendiente: el usuario debe hacer el commit del Sprint 5 manualmente (mensaje sugerido: `feat: sprint 5 - materialidad, matriz de riesgos y mapa de calor`).
 
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Falta el commit del Sprint 4 — no se hizo automáticamente, pendiente de confirmación.
-
-Pendiente inmediato: arrancar el Sprint 5 (Materialidad y riesgos) — antes de programar el cálculo de materialidad hay que resolver la fórmula de redondeo con el Dr. Mendoza (`HANDOFF.md` §14.2), y decidir cómo manejar la integración de IA dado que el microservicio Python probablemente no esté desplegado todavía.
+Pendiente inmediato: arrancar el Sprint 6 (Muestreo de auditoría, sin candidatos IA) — sigue bloqueado por la fórmula del intervalo de muestreo (`HANDOFF.md` §14.1), sin resolver todavía y sin un documento de referencia como el que destrabó la materialidad esta sesión.

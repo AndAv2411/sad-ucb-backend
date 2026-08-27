@@ -1,0 +1,185 @@
+package bo.edu.ucb.saducb.modules.riesgo;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class MaterialidadControllerTest {
+
+	private static final String PASSWORD = "clave12345";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private FaseRepository faseRepository;
+
+	@Autowired
+	private MaterialidadRepository materialidadRepository;
+
+	private Usuario crearUsuario() {
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Usuario Materialidad");
+		usuario.setEmail("test-" + UUID.randomUUID() + "@ucb.edu.bo");
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return usuarioRepository.save(usuario);
+	}
+
+	private String token(String email) throws Exception {
+		String loginJson = """
+				{"email":"%s","password":"%s"}""".formatted(email, PASSWORD);
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+
+	/** Crea proyecto + devuelve [token, faseId de la 4.1, proyectoId]. */
+	private record Escenario(String token, Long faseId, Long proyectoId) {
+	}
+
+	private Escenario armarEscenario() throws Exception {
+		Usuario usuario = crearUsuario();
+		String token = token(usuario.getEmail());
+		String crearJson = """
+				{"nombre":"Auditoria %s","razonSocial":"Empresa","fechaInicio":"2026-01-01",\
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","rolCreador":"SENIOR","miembros":[]}"""
+				.formatted(UUID.randomUUID());
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearJson))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		// orden 7 = codigo "4.1" (Cálculo de materialidad), índice 6 de la lista ordenada.
+		return new Escenario(token, fases.get(6).getId(), proyectoId);
+	}
+
+	@Test
+	void materialidadVaciaAntesDeGuardar() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.empresaPie").value(false))
+				.andExpect(jsonPath("$.valorBase").doesNotExist())
+				.andExpect(jsonPath("$.valorCalculado").doesNotExist());
+	}
+
+	@Test
+	void guardarCalculaMaterialidadGlobalYDesempeno() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"empresaPie":false,"puntoReferencia":"Utilidad antes de impuestos","valorBase":296266.00,\
+				"rangoPieMin":3.00,"rangoPieMax":10.00,"porcentajeSeleccionado":0.05,"valorRedondeado":15000.00,\
+				"porcentajeDesempeno":0.75,"valorDesempenoRedondeado":11300.00}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.valorCalculado").value(14813.30))
+				.andExpect(jsonPath("$.materialidadCriterioMin").value(8887.98))
+				.andExpect(jsonPath("$.materialidadCriterioMax").value(29626.60))
+				.andExpect(jsonPath("$.valorRedondeado").value(15000.00))
+				.andExpect(jsonPath("$.valorDesempenoCalculado").value(11250.00))
+				.andExpect(jsonPath("$.valorDesempenoRedondeado").value(11300.00));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.valorDesempenoCalculado").value(11250.00));
+	}
+
+	@Test
+	void noMiembroRecibe403() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario ajeno = crearUsuario();
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + token(ajeno.getEmail())))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void putSobreFaseAprobadaDevuelve409() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario revisor = crearUsuario();
+		String agregarJson = """
+				{"usuarioId":%d,"rol":"GERENTE"}""".formatted(revisor.getId());
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(agregarJson));
+		String tokenRevisor = token(revisor.getEmail());
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor));
+
+		String body = """
+				{"empresaPie":false,"valorBase":100.00,"porcentajeSeleccionado":0.05}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isConflict());
+	}
+
+	@Test
+	void bloqueoOptimistaRechazaLaSegundaEscrituraConcurrente() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"empresaPie":false,"valorBase":100.00,"porcentajeSeleccionado":0.05}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body));
+
+		Materialidad copiaA = materialidadRepository.findByFaseId(e.faseId()).orElseThrow();
+		Materialidad copiaB = materialidadRepository.findByFaseId(e.faseId()).orElseThrow();
+
+		copiaA.setPuntoReferencia("Editado por A");
+		materialidadRepository.save(copiaA);
+
+		copiaB.setPuntoReferencia("Editado por B (stale)");
+		assertThrows(OptimisticLockingFailureException.class, () -> materialidadRepository.save(copiaB));
+	}
+}

@@ -1,0 +1,73 @@
+package bo.edu.ucb.saducb.modules.riesgo.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import java.time.OffsetDateTime;
+import lombok.Getter;
+import lombok.Setter;
+import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
+
+@Entity
+@Table(name = "riesgo")
+@Getter
+@Setter
+public class Riesgo {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
+
+	@Column(name = "fase_id", nullable = false)
+	private Long faseId;
+
+	@Column(name = "descripcion", nullable = false)
+	private String descripcion;
+
+	@Column(name = "categoria", length = 60)
+	private String categoria;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "manejo_riesgo", length = 30)
+	private ManejoRiesgo manejoRiesgo;
+
+	@Column(name = "impacto")
+	private Short impacto;
+
+	@Column(name = "probabilidad")
+	private Short probabilidad;
+
+	/** Columna GENERATED ALWAYS AS (impacto * probabilidad) STORED en Postgres — nunca se escribe desde Java. */
+	@Generated(event = {EventType.INSERT, EventType.UPDATE})
+	@Column(name = "puntuacion", insertable = false, updatable = false)
+	private Short puntuacion;
+
+	@Column(name = "estrategia_control")
+	private String estrategiaControl;
+
+	@Column(name = "comentarios")
+	private String comentarios;
+
+	@Column(name = "sugerido_por_ia", nullable = false)
+	private boolean sugeridoPorIa = false;
+
+	@Column(name = "referencia_nia", length = 50)
+	private String referenciaNia;
+
+	@Column(name = "creado_en", nullable = false, updatable = false)
+	private OffsetDateTime creadoEn;
+
+	@PrePersist
+	void alCrear() {
+		if (creadoEn == null) {
+			creadoEn = OffsetDateTime.now();
+		}
+	}
+}
