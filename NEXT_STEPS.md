@@ -8,8 +8,8 @@
 
 ## Estado actual
 
-**Última actualización:** 26 de agosto de 2026
-**Sprint activo:** Sprint 5 — Materialidad y matriz de riesgos (sin IA)
+**Última actualización:** 28 de agosto de 2026
+**Sprint activo:** Sprint 6 — Muestreo de auditoría (sin IA)
 **Estado:** completado
 
 ### Completado
@@ -86,35 +86,72 @@
   - [x] 14 tests de integración nuevos (`ConocimientoControllerTest`, `AlcanceControllerTest`, `EvidenciaControllerTest`) — formularios vacíos, reemplazo de listas hijas, entregable duplicado→400, bloqueo optimista real, contenido bloqueado en fase aprobada, subida/descarga/borrado de archivos reales (incluido un archivo de ~25MB para el límite de tamaño), MIME no permitido→400, no-miembro→403
   - [x] Documentación OpenAPI de los 12 endpoints nuevos
   - [x] Verificación manual completa con `curl` contra la app real: formulario con competidores, subida/descarga/borrado de un archivo real verificando el disco local directamente, MIME rechazado, y el bloqueo de contenido en fase aprobada probado con un revisor real (no solo con el mismo usuario operativo, que da 403 al intentar aprobar su propia fase)
+- [x] **Sprint 6 completo (Muestreo de auditoría, sin IA):**
+  - [x] Módulo `muestreo` nuevo (`Muestreo` upsert 1:1 con `fase_id`, `PoblacionElemento`, `MuestreoElemento`) — fórmula de muestreo de unidades monetarias (MUM) confirmada con tres Excel reales de la cátedra, ver decisiones
+  - [x] `PoblacionExcelParser` (POI, sin acceso a BD): vista previa cruda de las primeras ~15 filas sin persistir nada, y parseo real con mapeo de fila-encabezado + columnas indicadas por el usuario (los Excel de población reales no tienen layout fijo — visto literalmente en el Excel de BEBA, columnas no contiguas)
+  - [x] `POST /fases/{id}/muestreo/poblacion` guarda también el Excel original como evidencia (`ContextoEvidencia.POBLACION_MUESTREO`, ya existía en el baseline) además de parsear las filas — reutiliza `EvidenciaService` del Sprint 4 tal cual
+  - [x] `ejecutar`: calcula intervalo (`materialidad_ejecucion / factor_confianza`) y tamaño de muestra (`CEILING((valor_monetario_poblacion − Σ partidas específicas) / intervalo)`), y corre la selección sistemática por intervalo monetario (arranque aleatorio + recorrido acumulado de la población) — primer algoritmo de selección aleatoria real del proyecto
+  - [x] `confirmar` — decisión confirmada del usuario: solo valida que `ejecutar` ya corrió, **no** cambia `fase.estado` (para no atarse a la máquina de estados antes de que exista la IA que podría cambiar las partidas específicas más adelante)
+  - [x] `GlobalExceptionHandler` extendido: `MuestreoNoEncontradoException`→404, `MuestreoConfiguracionInvalidaException`→400 (config incompleta, factor no numérico, población vacía, confirmar sin ejecutar)
+  - [x] 14 tests de integración nuevos (`MuestreoControllerTest`) — incluye un `.xlsx` armado en memoria con POI imitando el layout no contiguo real, cálculo determinístico de intervalo/tamaño verificado a mano, y la deduplicación de un elemento cuyo saldo cubre varias posiciones de muestreo (comportamiento correcto de MUM, no un bug) — 75/75 tests pasando en total
+  - [x] Documentación OpenAPI de los 8 endpoints nuevos
+  - [x] Verificación manual completa con `curl` contra la app real: flujo de punta a punta (vista previa → mapeo → importar → marcar partida específica → configurar cuestionario → ejecutar → resultado → confirmar) con un Excel real generado con POI, números confirmados contra el cálculo a mano, evidencia y estado de fase verificados directamente
 
 ### En curso
 
-Nada todavía. Siguiente paso: Sprint 5 — Materialidad y riesgos (matriz de riesgos, mapa de calor, primera integración con el servicio de IA).
+Nada todavía. Siguiente paso: Sprint 7 — MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación.
 
 ---
 
-## Próximo sprint: Sprint 6 — Muestreo de auditoría (sin IA)
+## Próximo sprint: Sprint 7 — MPA y cierre
 
-**Objetivo:** el flujo completo de muestreo de la fase 4.2 (carga de población vía Excel, configuración, ejecución, resultado, confirmación) — sin los candidatos sugeridos por IA (mismo resecuenciamiento del 2026-08-25 que ya sacó la IA del Sprint 5). Ver `HANDOFF.md` §10 ("Muestreo") y §14 punto 1 (fórmula del intervalo de muestreo, todavía sin confirmar con el Dr. Mendoza — bloquea el cálculo real, no solo la IA).
+**Objetivo:** generación del borrador del MPA (.docx, compilando fases previas), subida de la versión final y de programas de auditoría, diccionario de documentos, hallazgos, y evaluación académica. Ver `HANDOFF.md` §10 ("MPA", "Otros") y §12.
 
-### Punto abierto a resolver antes de planificar
-
-- [ ] Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo (`HANDOFF.md` §14.1). A diferencia de la materialidad, acá no hay todavía un documento real (Excel/plantilla) que la resuelva por análisis directo — puede valer la pena preguntar primero si existe algo así antes de escalar al tutor.
+No se investigó todavía en profundidad — a diferencia de materialidad/riesgos/muestreo, no hubo documentos de referencia analizados esta sesión para este sprint. Antes de planificar, conviene confirmar con el usuario: la plantilla exacta del .docx del MPA (qué compila de qué fases), y si hay algún documento de ejemplo de hallazgos/evaluación como los que resolvieron los sprints anteriores.
 
 ### Prompt para la siguiente sesión
 
 ```
 Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
 
-Implementa el Sprint 6 (Muestreo de auditoría, SIN candidatos por IA — ver decisión de
-resecuenciamiento del 2026-08-25 en NEXT_STEPS.md) según HANDOFF.md secciones 10 y 14.
+Implementa el Sprint 7 (MPA y cierre) según HANDOFF.md secciones 10 y 12.
 
-Antes de programar el cálculo del muestreo, confirmame si ya se resolvió la fórmula del
-intervalo de muestreo con el Dr. Mendoza, o si hay algún documento de referencia (como el
-Excel que resolvió la materialidad en el Sprint 5) que la defina.
+Antes de planificar, preguntame si hay algún documento de referencia (plantilla del MPA,
+ejemplos de hallazgos o evaluación) como los que usamos en los Sprints 5 y 6.
 
 Muéstrame el plan antes de escribir código.
 ```
+
+---
+
+## Sprint 6 — completado (referencia histórica)
+
+**Objetivo:** flujo completo de muestreo de auditoría (fase 4.2): carga de población vía Excel, cuestionario de configuración, cálculo de intervalo/tamaño (MUM), selección sistemática, resultado y confirmación. Sin candidatos por IA (resecuenciada a un sprint final dedicado).
+
+### Decisiones confirmadas con el usuario durante este sprint
+
+- Tres Excel reales de auditoría (dos casos prácticos completos de MUM — SOBOCE y BEBA — y un ejemplo genérico de ranking aleatorio) resolvieron `HANDOFF.md` §14.1 sin necesidad de esperar al Dr. Mendoza: `intervalo = materialidad_ejecucion / factor_confianza`, `tamaño = CEILING((valor_monetario_poblacion − Σ partidas específicas) / intervalo)` — confirmado por dos casos independientes, coincide con lo que el propio mockup de `HANDOFF.md` ya sospechaba.
+- Selección de los elementos aleatorios: **sistemático por intervalo monetario** (técnica estándar de MUM), no el "ranking con `RAND()`" que mostraba el tercer Excel (esa es una técnica de muestreo aleatorio simple, de otra parte del curso, no específica a MUM).
+- Los Excel de población reales no tienen layout fijo (visto literalmente en el de BEBA: columnas no contiguas, filas de metadata antes del encabezado real) — se agregó un paso de vista previa (`POST .../poblacion/vista-previa`, sin persistir nada) para que el usuario indique la fila de encabezado y el mapeo de columnas antes de la importación real, en vez de asumir un layout fijo.
+- `POST .../poblacion` también guarda el Excel original como evidencia (`contexto=POBLACION_MUESTREO`, valor que ya existía en el baseline original desde Sprint 0) — reutiliza `EvidenciaService` del Sprint 4 sin cambios.
+- `confirmar` (paso 4.2.3) es **solo validación** — no cambia `fase.estado`. Decisión explícita del usuario: mantiene la puerta abierta para reconfigurar y volver a correr `ejecutar` más adelante (por ejemplo, cuando la IA sugiera partidas específicas distintas) sin quedar atado a la máquina de estados de la fase. El usuario manda la fase a revisión por separado con el endpoint genérico `/fases/{id}/preparar` (Sprint 3).
+- Saldos `≤ 0` se excluyen del recorrido sistemático y de la suma de partidas específicas (no se pueden ubicar en un intervalo monetario de ancho cero o negativo) — se quedan visibles en `poblacion_elemento`, solo no participan del cálculo.
+- Un elemento con saldo mayor al intervalo puede cubrir varias posiciones de muestreo — se deduplica por elemento (aparece una sola vez en `muestreo_elemento`), comportamiento correcto de MUM, no un bug. Verificado con un test dedicado y con la verificación manual.
+- Confirmado con el usuario que todos los endpoints de fase (Sprints 4-6) solo funcionan si el usuario es miembro del proyecto específico de esa fase (`esMiembroDeFase`, resuelve `faseId→proyectoId→proyecto_miembro`), con bypass solo para `SUPERADMIN` — no alcanza con estar logueado ni con ser miembro de otro proyecto.
+
+### Definition of done
+
+- [x] `POST .../poblacion/vista-previa` — primeras ~15 filas crudas, todas las columnas, sin persistir nada
+- [x] `POST .../poblacion` — importación real con mapeo de fila-encabezado y columnas, reemplazo completo, guarda evidencia, resetea intervalo/tamaño/resultado previos
+- [x] `GET .../poblacion` — paginado + totales
+- [x] `POST .../partidas-especificas` — reemplazo completo del set seleccionado (identificación manual, sin IA)
+- [x] `GET/PUT .../muestreo` — cuestionario de configuración (upsert, mismo patrón que `materialidad`)
+- [x] `POST .../ejecutar` — calcula intervalo/tamaño y corre la selección sistemática, con validación completa antes de dividir (config incompleta, factor no numérico, población vacía → 400)
+- [x] `GET .../resultado` — lista `muestreo_elemento`
+- [x] `POST .../confirmar` — solo valida que `ejecutar` ya corrió, sin efecto en `fase.estado`
+- [x] Tests de integración: 14 nuevos, incluido un `.xlsx` armado en memoria con POI imitando el layout no contiguo real, cálculo determinístico verificado a mano, y el dedupe de elementos con saldo grande (75/75 pasando en total)
+- [x] Verificación manual con `curl` contra la app real: flujo completo de punta a punta con un Excel real generado con POI, números confirmados contra el cálculo a mano
+- [x] Commit hecho: `feat: sprint 6 - muestreo de auditoria` — **pendiente, a confirmar con el usuario**
 
 ---
 
@@ -139,7 +176,7 @@ Muéstrame el plan antes de escribir código.
 - [x] Migraciones `V2__evidencia_contexto_materialidad.sql` y `V3__materialidad_desempeno.sql` — primeras migraciones después de `V1__baseline.sql`, ambas aditivas
 - [x] Tests de integración: 13 nuevos (5 materialidad + 8 riesgo), incluida la verificación de la columna generada y del bloqueo de fase `APROBADO` (61/61 pasando en total)
 - [x] Verificación manual con `curl` contra la app real: ejemplo numérico completo de materialidad de punta a punta, CRUD de riesgos + mapa de calor, subida de evidencia con `contexto=MATERIALIDAD`, 409 sobre fase aprobada
-- [ ] Commit hecho: `feat: sprint 5 - materialidad, matriz de riesgos y mapa de calor` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `materialidad, matriz de riesgos y mapa de calor` (commit `87176c9`)
 
 ---
 
@@ -261,12 +298,14 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | 3 | Motor de flujo: máquina de estados, historial, notificaciones, auditoría | ✅ Completado |
 | 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | ✅ Completado |
 | 5 | Materialidad, matriz de riesgos, mapa de calor (**sin** integración IA — ver nota abajo) | ✅ Completado |
-| 6 | Muestreo completo (Excel, cálculo, resultado — candidatos por IA quedan afuera, ver nota) | Próximo |
-| 7 | MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación | Pendiente |
+| 6 | Muestreo completo (Excel, cálculo, resultado — candidatos por IA quedan afuera, ver nota) | ✅ Completado |
+| 7 | MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación | Próximo |
 | 8 | Hardening: tests, despliegue a Cloud Run, documentación | Pendiente |
 | 9 (nuevo) | Sprint dedicado a IA: microservicio Python + Gemini API, ambos puntos del candado pedagógico (sugerencia de riesgos y candidatos de muestreo) conectados de una sola vez | Pendiente |
 
 > **Decisión de resecuenciamiento (2026-08-25):** los dos puntos de integración con IA (`HANDOFF.md` §7) se sacan de los Sprints 5 y 6 y se agrupan en un sprint final dedicado, después del Sprint 8. Motivo: el usuario quiere llegar más rápido a un backend+frontend funcional sin IA para que el director (Dr. Javier Mendoza) pueda revisar el avance antes de invertir tiempo en la parte de IA. Además, el plan es usar **Gemini por API** (ya que el despliegue es en Google Cloud) en vez de un LLM propio, pero **el método de pago/facturación de esa API todavía no está definido** — otro motivo para no bloquear los sprints intermedios con esto. Ver fila correspondiente en "Decisiones tomadas" y en "Deuda técnica" más abajo.
+
+> **Decisión de diseño para el sprint de IA — enmascarado de datos sensibles (2026-08-26, adelantada, no se implementa todavía):** algunos de los datasets de ejemplo que usa la cátedra pueden traer datos sensibles reales (nombres de clientes, códigos, montos). Antes de armar cualquier prompt hacia el microservicio Python/Gemini, **este backend** (no el microservicio Python) debe tokenizar los campos sensibles del dominio (ej. `poblacion_elemento.cliente`, `poblacion_elemento.codigo`, nombre de la empresa en `proyecto`) reemplazándolos por tokens estables (`CLIENTE_001`, `CLIENTE_002`...), con el mapeo token→valor real guardado solo en memoria durante esa request (nunca persistido). El texto tokenizado es lo único que sale hacia Python/Gemini. Cuando vuelve la respuesta de la IA, este backend la recorre y reemplaza los tokens por los valores reales antes de guardarla o mostrarla al usuario. Se decide hacerlo acá y no en el microservicio Python porque este backend es el dueño del modelo de dominio (sabe qué columnas son sensibles porque son tipadas, no texto libre) — ponerlo en Python duplicaría ese conocimiento de dominio entre dos codebases. Implementar cuando arranque el Sprint 9 (IA), en el punto donde se arma el payload para `IaClient`/`RestClient` (contrato de `HANDOFF.md` §7).
 
 ---
 
@@ -310,6 +349,13 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-26 | `riesgo.puntuacion` (columna `GENERATED ALWAYS AS (impacto * probabilidad) STORED`) se mapea con `@Generated(event = {INSERT, UPDATE})` de Hibernate + `insertable=false, updatable=false` | Primera columna calculada por Postgres que se mapea en el proyecto. Hibernate 7.4.1 la repuebla sola tras el flush, sin necesidad de `entityManager.refresh()` — verificado con un test dedicado que crea un riesgo sin mandar `puntuacion` y confirma que la respuesta la trae calculada |
 | 2026-08-26 | `riesgo` no tiene bloqueo optimista (`@Version`) — a diferencia de todas las entidades de contenido de Sprint 4 | El esquema base no tiene columna `actualizado_en`/versión en `riesgo`. Se aceptó como limitación conocida en vez de agregar otra migración no solicitada: cada riesgo es una fila chica normalmente editada por un solo auditor a la vez, no un formulario compartido. Documentado en deuda técnica, no silenciado |
 | 2026-08-26 | El mapa de calor (`GET /fases/{id}/riesgos/mapa-calor`) no calcula bandas "bajo/moderado/alto" — el backend solo entrega `{impacto, probabilidad, puntuacion, cantidadRiesgos}` para las 25 celdas | Ni el Excel de materialidad ni el `.xlsm` de riesgos analizados con el usuario definen un umbral numérico para las bandas; es una decisión de presentación visual, no una regla de auditoría. Se deja como decisión del frontend, ver `NEXT_STEPS.md` sesión del 2026-08-26 |
+| 2026-08-28 | Fórmula del intervalo/tamaño de muestreo confirmada analizando tres Excel reales de la cátedra (SOBOCE, BEBA, y un ejemplo genérico de ranking) | `intervalo = materialidad_ejecucion / factor_confianza`, `tamaño = CEILING((valor_monetario_poblacion − Σ partidas específicas) / intervalo)` — confirmado por dos casos prácticos independientes, coincide con lo que `HANDOFF.md` §14.1 ya sospechaba. Cierra el punto sin necesidad de esperar al Dr. Mendoza |
+| 2026-08-28 | Selección de elementos aleatorios: muestreo sistemático por intervalo monetario, no ranking con `RAND()` | Decisión del usuario. El ranking con `RAND()` que mostraba el tercer Excel es una técnica de muestreo aleatorio simple (no pesada por saldo), de otra parte del curso — no específica a Muestreo de Unidades Monetarias (MUM), que es la técnica que ya implica toda la fórmula de intervalo/tamaño |
+| 2026-08-28 | `POST .../muestreo/poblacion/vista-previa` nuevo (no estaba en `HANDOFF.md` §10) — parsea las primeras ~15 filas crudas sin persistir nada, para que el usuario elija fila de encabezado y mapeo de columnas antes de importar de verdad | Los Excel de población reales no tienen layout fijo — visto literalmente en el Excel de BEBA (número de fila en columna B, código en C, cliente partido entre E y F, saldo en K, con columnas irrelevantes en el medio). Un parser rígido con columnas fijas se rompería con archivos reales |
+| 2026-08-28 | `POST .../muestreo/poblacion` guarda el Excel original como evidencia (`contexto=POBLACION_MUESTREO`) además de parsear las filas, reutilizando `EvidenciaService` del Sprint 4 sin cambios | El valor `'poblacion_muestreo'` ya existía en el `CHECK` de `evidencia.contexto` desde el baseline original (Sprint 0) — no hizo falta ninguna migración nueva para esto, a diferencia de `'materialidad'` en el Sprint 5 |
+| 2026-08-28 | `confirmar` (`POST .../muestreo/confirmar`) es solo validación — no cambia `fase.estado` | Decisión explícita del usuario: mantiene la puerta abierta para reconfigurar y volver a ejecutar el muestreo más adelante (por ejemplo, cuando la IA sugiera partidas específicas distintas) sin quedar atado a la máquina de estados de la fase. El usuario manda la fase a revisión por separado con `/fases/{id}/preparar` (Sprint 3) |
+| 2026-08-28 | Saldos `≤ 0` en `poblacion_elemento` se excluyen del cálculo de muestreo (recorrido sistemático y suma de partidas específicas), pero se quedan visibles en la vista previa de población | No se pueden ubicar en un intervalo monetario de ancho cero o negativo — decisión técnica propia, no viene de ningún documento de referencia, tomada por consistencia matemática del algoritmo |
+| 2026-08-28 | `MuestreoConfiguracionInvalidaException` (400) nueva, separada de `ArchivoInvalidoException` | `ArchivoInvalidoException` ya existía para problemas del archivo Excel en sí (MIME, tamaño, celdas no numéricas); los errores de "falta configurar antes de ejecutar" o "factor de confianza no numérico" no son sobre un archivo, así que se les dio su propia excepción en vez de sobrecargar el significado de la existente |
 
 ---
 
@@ -319,7 +365,7 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 
 - [ ] Validar todo el `pom.xml` contra Maven Central (las versiones de terceros fueron estimadas)
 - [ ] Definir la escala de nota en `evaluacion` y agregar el CHECK constraint
-- [ ] Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo (bloquea el Sprint 6 igual que antes — es el cálculo de la ejecución del muestreo, no depende de la IA)
+- [x] ~~Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo~~ — resuelto 2026-08-26 analizando tres Excel reales de la cátedra (dos casos prácticos de MUM + un ejemplo de ranking aleatorio); ver detalle en la sección del Sprint 6 arriba
 - [x] ~~Confirmar la regla de redondeo de la materialidad~~ — resuelto 2026-08-25 analizando el Excel real del usuario: no es una fórmula, es entrada manual del auditor (ver tabla de decisiones)
 - [ ] Definir cómo se paga/factura la API de Gemini antes del sprint final de IA (Google Cloud, pero el método de pago todavía no está resuelto)
 - [ ] Definir cómo se calcula el "Progreso %" de cada fase padre — implementado como placeholder en Sprint 2 (`% de sub-fases APROBADO`), ver tabla de decisiones arriba
@@ -328,6 +374,8 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [ ] No hay proyecto de GCP ni credenciales todavía — `GcsStorageService` existe pero nunca se probó contra un bucket real. Cuando exista el proyecto, cambiar `sad-ucb.storage.tipo=gcs` y probar de verdad las signed URLs (nunca se ejecutó ese código, solo se revisó)
 - [ ] `riesgo` no tiene bloqueo optimista — dos ediciones concurrentes sobre el mismo riesgo se pisan silenciosamente (a diferencia de todo lo de Sprint 4). Aceptado como riesgo bajo por ahora (ver tabla de decisiones, 2026-08-26); si se vuelve un problema real, la solución es otra migración aditiva agregando `actualizado_en` a `riesgo` y un `@Version` igual al resto de las entidades de contenido
 - [ ] El mapa de calor no tiene bandas de color definidas por ninguna norma ni documento — queda como decisión visual del frontend. Si el Dr. Mendoza pide una clasificación formal "bajo/moderado/alto" más adelante, es un cambio aislado del frontend, no del backend
+- [ ] `MultipartFile.getBytes()` se llama dos veces en `MuestreoService.subirPoblacion` (una para parsear, otra dentro de `EvidenciaService.subir`) — seguro en la práctica con las implementaciones de multipart de Spring (bufferizadas), pero no es una única lectura garantizada. Si se vuelve un problema real, la solución es un overload de `EvidenciaService.subir` que reciba `byte[]` en vez de `MultipartFile`
+- [ ] Sprint 7 (MPA y cierre) todavía no tiene ningún documento de referencia analizado — a diferencia de los Sprints 5 y 6, hay que preguntarle al usuario si existe una plantilla real del MPA o ejemplos de hallazgos/evaluación antes de planificar el cálculo/generación del `.docx`
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
 
@@ -337,14 +385,19 @@ Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los t
 
 _(Reemplaza esta sección al final de cada jornada de trabajo)_
 
-**Sesiones 19-25 de agosto (resumen):** Sprints 0-4 completados y commiteados (`c700708`, `1548911`, `871fc56`, `193beeb`, `e3e43c5`), cada uno con su propia ronda de planificación y decisiones confirmadas (ver las secciones históricas de cada sprint arriba y la tabla de decisiones). El 25 de agosto, antes de arrancar el Sprint 5, se revisaron `HANDOFF.md`/`NEXT_STEPS.md` completos, se corrigieron dos puntos desactualizados de `HANDOFF.md` (§6 y §14), y se decidió resecuenciar el proyecto: los dos puntos de integración de IA se sacan de los Sprints 5 y 6 y se agrupan en un sprint final dedicado (para que el Dr. Javier Mendoza revise el avance sin IA antes), usando Gemini por API — pago todavía sin resolver. Detalle completo en el historial de git de este archivo si hace falta.
+**Sesiones 19-26 de agosto (resumen):** Sprints 0-5 completados y commiteados (`c700708`, `1548911`, `871fc56`, `193beeb`, `e3e43c5`, `87176c9`), cada uno con su propia ronda de planificación y decisiones confirmadas (ver las secciones históricas de cada sprint arriba y la tabla de decisiones). El 25 de agosto se resecuenció el proyecto (IA agrupada en un sprint final dedicado). El 26 de agosto, dos Excel reales de auditoría resolvieron `HANDOFF.md` §14.2 (materialidad) y se implementó el Sprint 5 completo (`materialidad` + `riesgo`, primer CRUD real del proyecto y primera columna `GENERATED ALWAYS` mapeada). Ese mismo día, ya cerrado el Sprint 5, se analizaron tres Excel más de la cátedra (SOBOCE, BEBA, y un ejemplo de ranking aleatorio) que resolvieron por completo `HANDOFF.md` §14.1 (fórmula del muestreo), dejando el Sprint 6 listo para planificar sin bloqueos. Detalle completo en el historial de git de este archivo si hace falta.
 
-**Esta sesión (26 de agosto):** el usuario compartió dos documentos reales de auditoría para destrabar el Sprint 5 — un Excel de cálculo de materialidad y un `.xlsm` de evaluación de riesgos (plantilla genérica). El análisis de ambos (lectura directa de las fórmulas/celdas del `.xlsx`, no solo los valores) resolvió `HANDOFF.md` §14.2 sin esperar al tutor: el redondeo es criterio manual del auditor, y las bandas del mapa de calor no están definidas en ningún lado (se dejaron como decisión del frontend). En el camino se encontró un choque real entre la decisión de alcance del usuario (materialidad global + desempeño) y el esquema base (que solo modelaba el paso 1) — resuelto con una migración aditiva nueva, confirmada explícitamente con el usuario antes de escribirla.
+**Esta sesión (28 de agosto):** se retomó directamente en la planificación del Sprint 6 con la fórmula ya resuelta. Antes de entrar a `EnterPlanMode`, dos intercambios importantes con el usuario:
+- Aclaró cómo funcionan las "partidas específicas" (saldos identificados como irregulares/anómalos por el auditor, examinados al 100% en vez de entrar al sorteo aleatorio) y confirmó que sin IA esa identificación es 100% manual — el usuario marca los elementos a mano vía `POST .../partidas-especificas`.
+- Preguntó cómo maneja el sistema el dataset de población — confirmó que se importa vía Excel, y en el camino se detectó (mirando solo los encabezados del Excel real de BEBA, sin procesar las ~990 filas de datos) que los archivos reales no tienen layout fijo: hay filas de metadata antes del encabezado y columnas no contiguas. Esto se incorporó al diseño desde el inicio como un paso de vista previa (`POST .../poblacion/vista-previa`) para que el usuario indique fila de encabezado y mapeo de columnas antes de importar.
+- Consultó (para dejar anotado, no para implementar todavía) cómo enmascarar datos sensibles antes de mandarlos a la IA/Gemini más adelante — se documentó como decisión de diseño para el futuro sprint de IA (tokenización reversible en este backend, no en el microservicio Python), ver tabla de decisiones y memoria persistente.
 
-Se planificó (`EnterPlanMode`/`ExitPlanMode`, plan aprobado) e implementó el Sprint 5 completo: `materialidad` (fase 4.1, cálculo de dos pasos) y `riesgo` (fase 4.3, matriz + mapa de calor), en el paquete `modules/riesgo/` tal cual lo sugiere `HANDOFF.md` §11. Fue el primer CRUD real del proyecto (`riesgo.fase_id` no es único, a diferencia de todo lo de Sprint 4) y la primera vez que se mapea una columna `GENERATED ALWAYS` de Postgres (`riesgo.puntuacion`) — ambos funcionaron al primer intento real, verificados con tests dedicados. También se encontró y corrigió en el camino una inconsistencia de escala en el Excel real (`rango_pie_min/max` en puntos porcentuales vs. `porcentaje_seleccionado` en fracción) antes de que llegara a producción, gracias a la verificación manual contra el ejemplo numérico exacto del Excel.
+Se planificó (`EnterPlanMode`/`ExitPlanMode`) e implementó el Sprint 6 completo: módulo `muestreo` nuevo (`Muestreo` upsert + `PoblacionElemento` + `MuestreoElemento`), parser de Excel con POI (`PoblacionExcelParser`, vista previa + parseo con mapeo), y el algoritmo de selección sistemática por intervalo monetario (primera selección aleatoria real del proyecto). Durante la revisión del plan, el usuario aclaró su razón para que `confirmar` sea solo validación (dejar la puerta abierta a reconfigurar tras la futura IA) y confirmó que todos los endpoints de fase (Sprints 4-6) están protegidos por membresía específica del proyecto (`esMiembroDeFase`), no solo por estar logueado.
 
-61/61 tests pasando (13 nuevos), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real: el ejemplo numérico exacto del Excel de materialidad reprodujo los mismos resultados de punta a punta; CRUD de riesgos + mapa de calor (25 celdas, conteos correctos); subida de evidencia con `contexto=MATERIALIDAD` (confirma que la migración V2 funciona); 409 sobre fase `APROBADO` en ambos módulos.
+75/75 tests pasando (14 nuevos), verificados con `mvn clean test` desde cero — incluye un `.xlsx` armado en memoria con POI imitando el layout no contiguo real, y un test que prueba la deduplicación de un elemento cuyo saldo cubre varias posiciones de muestreo (comportamiento correcto de MUM). Verificación manual completa con `curl` contra la app real: se generó un Excel real con un script POI standalone (compilado contra el classpath de Maven), y se corrió el flujo completo de punta a punta (vista previa → importar con mapeo → marcar partida específica → configurar cuestionario → ejecutar → resultado → confirmar), confirmando intervalo=500.00 y tamaño=20 contra el cálculo a mano, la evidencia guardada (`contexto=POBLACION_MUESTREO`), y que `confirmar` efectivamente no tocó `fase.estado`.
 
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Pendiente: el usuario debe hacer el commit del Sprint 5 manualmente (mensaje sugerido: `feat: sprint 5 - materialidad, matriz de riesgos y mapa de calor`).
+Docker Desktop se cayó entre turnos de esta sesión (patrón ya conocido, documentado en memoria) — se reinició sin problemas antes de correr los tests.
 
-Pendiente inmediato: arrancar el Sprint 6 (Muestreo de auditoría, sin candidatos IA) — sigue bloqueado por la fórmula del intervalo de muestreo (`HANDOFF.md` §14.1), sin resolver todavía y sin un documento de referencia como el que destrabó la materialidad esta sesión.
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Pendiente: el usuario debe hacer el commit del Sprint 6 manualmente (mensaje sugerido: `feat: sprint 6 - muestreo de auditoria`).
+
+Pendiente inmediato: arrancar el Sprint 7 (MPA y cierre) — sin documentos de referencia analizados todavía, a diferencia de los Sprints 5 y 6.

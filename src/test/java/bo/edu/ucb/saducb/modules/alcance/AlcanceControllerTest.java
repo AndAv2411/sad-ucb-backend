@@ -91,6 +91,7 @@ class AlcanceControllerTest {
 		return new Escenario(token, faseAlcanceObjetivo, faseTiempoRecurso);
 	}
 
+	// El PUT de alcance-objetivo reemplaza la lista completa del equipo del encargo (mismo patrón que competidores en Sprint 4).
 	@Test
 	void alcanceObjetivoGuardaYReemplazaEquipo() throws Exception {
 		Escenario e = armarEscenario();
@@ -115,6 +116,8 @@ class AlcanceControllerTest {
 				.andExpect(jsonPath("$.equipo.length()").value(0));
 	}
 
+	// tiempo_recurso_entregable tiene UNIQUE(tiempo_recurso_id, tipo_entregable) — mandar el mismo tipo dos veces
+	// en el mismo request se valida en el service y rechaza con 400, en vez de dejar que el UNIQUE de Postgres tire un error crudo.
 	@Test
 	void tiempoRecursoConEntregableDuplicadoDevuelve400() throws Exception {
 		Escenario e = armarEscenario();
@@ -131,6 +134,7 @@ class AlcanceControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// Guardar tiempo-recurso con sucursales y entregables (tipos distintos, sin duplicados) funciona y persiste ambas listas hijas.
 	@Test
 	void tiempoRecursoGuardaSucursalesYEntregables() throws Exception {
 		Escenario e = armarEscenario();
@@ -150,6 +154,7 @@ class AlcanceControllerTest {
 				.andExpect(jsonPath("$.entregables.length()").value(2));
 	}
 
+	// Un usuario ajeno al proyecto no puede ver alcance-objetivo — 403.
 	@Test
 	void noMiembroRecibe403() throws Exception {
 		Escenario e = armarEscenario();

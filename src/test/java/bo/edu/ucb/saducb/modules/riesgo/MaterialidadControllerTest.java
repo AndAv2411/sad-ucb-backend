@@ -98,6 +98,7 @@ class MaterialidadControllerTest {
 		return new Escenario(token, fases.get(6).getId(), proyectoId);
 	}
 
+	// GET antes del primer PUT devuelve 200 con campos en null (no 404) — mismo criterio que el resto de los formularios.
 	@Test
 	void materialidadVaciaAntesDeGuardar() throws Exception {
 		Escenario e = armarEscenario();
@@ -108,6 +109,9 @@ class MaterialidadControllerTest {
 				.andExpect(jsonPath("$.valorCalculado").doesNotExist());
 	}
 
+	// Contra el ejemplo numérico real del Excel de la cátedra: valorCalculado/materialidadCriterioMin-Max/
+	// valorDesempenoCalculado se calculan en el server; valorRedondeado/valorDesempenoRedondeado son
+	// entrada manual del auditor y se guardan tal cual se mandan.
 	@Test
 	void guardarCalculaMaterialidadGlobalYDesempeno() throws Exception {
 		Escenario e = armarEscenario();
@@ -131,6 +135,7 @@ class MaterialidadControllerTest {
 				.andExpect(jsonPath("$.valorDesempenoCalculado").value(11250.00));
 	}
 
+	// Un usuario ajeno al proyecto no puede ver el cálculo de materialidad — 403.
 	@Test
 	void noMiembroRecibe403() throws Exception {
 		Escenario e = armarEscenario();
@@ -139,6 +144,7 @@ class MaterialidadControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// Con la fase 4.1 ya APROBADO por un revisor real, el PUT de materialidad queda bloqueado — 409.
 	@Test
 	void putSobreFaseAprobadaDevuelve409() throws Exception {
 		Escenario e = armarEscenario();
@@ -163,6 +169,7 @@ class MaterialidadControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// @Version sobre actualizado_en detecta ediciones concurrentes de materialidad, igual que en los formularios de Sprint 4.
 	@Test
 	void bloqueoOptimistaRechazaLaSegundaEscrituraConcurrente() throws Exception {
 		Escenario e = armarEscenario();

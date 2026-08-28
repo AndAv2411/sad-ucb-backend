@@ -98,6 +98,7 @@ class ConocimientoControllerTest {
 		return new Escenario(token, fases.get(0).getId(), proyectoId);
 	}
 
+	// El formulario de entorno externo no se siembra junto con la fase — GET antes del primer PUT devuelve 200 con campos vacíos, no 404.
 	@Test
 	void entornoExternoVacioAntesDeGuardar() throws Exception {
 		Escenario e = armarEscenario();
@@ -107,6 +108,8 @@ class ConocimientoControllerTest {
 				.andExpect(jsonPath("$.competidores.length()").value(0));
 	}
 
+	// El PUT reemplaza la lista completa de competidores (borra e inserta), no la mezcla con la anterior —
+	// un segundo PUT con una lista más chica hace desaparecer los competidores que no vinieron esta vez.
 	@Test
 	void guardarYReemplazarCompetidores() throws Exception {
 		Escenario e = armarEscenario();
@@ -136,6 +139,7 @@ class ConocimientoControllerTest {
 				.andExpect(jsonPath("$.competidores.length()").value(1));
 	}
 
+	// Caso simple sin lista hija: guardar naturaleza de la entidad y releerla devuelve los mismos datos.
 	@Test
 	void naturalezaEntidadGuardaYLee() throws Exception {
 		Escenario e = armarEscenario();
@@ -153,6 +157,7 @@ class ConocimientoControllerTest {
 				.andExpect(jsonPath("$.estructuraPropiedad").value("Sociedad Anonima"));
 	}
 
+	// Un usuario ajeno al proyecto no puede ver el contenido de sus fases — 403.
 	@Test
 	void noMiembroRecibe403() throws Exception {
 		Escenario e = armarEscenario();
@@ -161,6 +166,7 @@ class ConocimientoControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// Una vez que un revisor real aprueba la fase, el contenido queda bloqueado — PUT devuelve 409 (regla 4 de HANDOFF.md §6).
 	@Test
 	void putSobreFaseAprobadaDevuelve409() throws Exception {
 		Escenario e = armarEscenario();
@@ -185,6 +191,8 @@ class ConocimientoControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// @Version sobre actualizado_en detecta ediciones concurrentes: si dos copias cargadas antes de guardar
+	// se guardan una tras otra, la segunda (con datos ya obsoletos) explota con OptimisticLockingFailureException.
 	@Test
 	void bloqueoOptimistaRechazaLaSegundaEscrituraConcurrente() throws Exception {
 		Escenario e = armarEscenario();

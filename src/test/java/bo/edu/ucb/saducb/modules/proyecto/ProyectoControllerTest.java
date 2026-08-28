@@ -78,6 +78,7 @@ class ProyectoControllerTest {
 		return ((Number) JsonPath.read(response, "$.id")).longValue();
 	}
 
+	// Crear un proyecto siembra automáticamente las 10 sub-fases (5 grupos padre) y agrega al creador como miembro con el rol elegido.
 	@Test
 	void crearProyectoSiembraFasesYAgregaCreadorComoMiembro() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -100,6 +101,7 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$[0].rol").value("SENIOR"));
 	}
 
+	// Un usuario que no es miembro del proyecto recibe 403 tanto en GET como en PUT — no alcanza con estar logueado.
 	@Test
 	void noMiembroRecibe403EnGetYPut() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -121,6 +123,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// Editar el proyecto y agregar miembros no requiere ser revisor — cualquier miembro (incluido un operativo) puede hacerlo.
 	@Test
 	void miembroOperativoPuedeEditarProyectoYAgregarMiembros() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -147,6 +150,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isCreated());
 	}
 
+	// SUPERADMIN puede ver cualquier proyecto sin ser miembro — bypass total de la membresía por rol de sistema.
 	@Test
 	void superadminAccedeSinSerMiembro() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -157,6 +161,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isOk());
 	}
 
+	// GET /proyectos solo lista los proyectos donde el usuario es miembro; SUPERADMIN ve los de todos.
 	@Test
 	void listarProyectosFiltraPorMembresiaYSuperadminVeTodos() throws Exception {
 		Usuario userA = crearUsuario(RolSistema.USUARIO);
@@ -201,6 +206,8 @@ class ProyectoControllerTest {
 				.andExpect(status().isCreated());
 	}
 
+	// Ciclo completo de gestión de miembros: agregar da 201, agregar el mismo usuario de nuevo da 409,
+	// cambiar el rol de un miembro existente funciona, y quitarlo lo saca de la lista.
 	@Test
 	void agregarMiembroDuplicadoConflicto_cambiarRol_quitarMiembro() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -241,6 +248,7 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.length()").value(1));
 	}
 
+	// Borrar el proyecto (físico) está restringido a un revisor (GERENTE/SUPERVISOR) — el creador operativo solo, no puede.
 	@Test
 	void eliminarProyectoRequiereRevisor() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -263,6 +271,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isNoContent());
 	}
 
+	// fechaFin anterior a fechaInicio rechaza con 400 al crear el proyecto.
 	@Test
 	void crearProyectoConFechasInvalidasDevuelve400() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);

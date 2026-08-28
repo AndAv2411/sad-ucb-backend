@@ -118,6 +118,16 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Riesgo no encontrado", ex.getMessage());
 	}
 
+	@ExceptionHandler(MuestreoNoEncontradoException.class)
+	public ProblemDetail manejarMuestreoNoEncontrado(MuestreoNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Muestreo no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(MuestreoConfiguracionInvalidaException.class)
+	public ProblemDetail manejarMuestreoConfiguracionInvalida(MuestreoConfiguracionInvalidaException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Configuración de muestreo inválida", ex.getMessage());
+	}
+
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
 	public ProblemDetail manejarArchivoDemasiadoGrande(MaxUploadSizeExceededException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", "El archivo supera el tamaño máximo permitido");

@@ -99,6 +99,7 @@ class RiesgoControllerTest {
 				"referenciaNia":"NIA 315"}""".formatted(impacto, probabilidad);
 	}
 
+	// La lista de riesgos de una fase recién creada está vacía — no hay seeding de riesgos como con las fases.
 	@Test
 	void listaVaciaAntesDeCrear() throws Exception {
 		Escenario e = armarEscenario();
@@ -107,6 +108,8 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.length()").value(0));
 	}
 
+	// puntuacion es una columna GENERATED ALWAYS de Postgres (impacto*probabilidad) — nunca se manda en el
+	// request, pero Hibernate la repuebla sola tras el flush y la respuesta la trae calculada.
 	@Test
 	void crearRiesgoCalculaPuntuacionGenerada() throws Exception {
 		Escenario e = armarEscenario();
@@ -121,6 +124,7 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.sugeridoPorIa").value(false));
 	}
 
+	// Editar impacto/probabilidad de un riesgo existente recalcula puntuacion también en el PUT, no solo al crear.
 	@Test
 	void actualizarRiesgoRecalculaPuntuacion() throws Exception {
 		Escenario e = armarEscenario();
@@ -142,6 +146,7 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.puntuacion").value(25));
 	}
 
+	// DELETE saca el riesgo de la base de verdad — deja de aparecer en el listado de la fase.
 	@Test
 	void eliminarRiesgo() throws Exception {
 		Escenario e = armarEscenario();
@@ -161,6 +166,8 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.length()").value(0));
 	}
 
+	// El mapa de calor siempre devuelve las 25 celdas de la grilla 5x5 (con conteo 0 donde no hay riesgos),
+	// nunca solo las celdas que tienen datos — así el frontend puede pintar la grilla completa sin huecos.
 	@Test
 	void mapaCalorDevuelve25CeldasConConteos() throws Exception {
 		Escenario e = armarEscenario();
@@ -186,6 +193,7 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$[?(@.impacto==1 && @.probabilidad==1)].cantidadRiesgos").value(0));
 	}
 
+	// Con la fase 4.3 ya APROBADO, crear un riesgo nuevo queda bloqueado — 409, igual que el resto del contenido.
 	@Test
 	void postYPutSobreFaseAprobadaDevuelve409() throws Exception {
 		Escenario e = armarEscenario();
@@ -208,6 +216,8 @@ class RiesgoControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// Un usuario ajeno al proyecto no puede listar riesgos ni editar uno puntual — 403 en ambas rutas
+	// (/fases/{id}/riesgos y /riesgos/{id}, cada una con su propio guard de seguridad).
 	@Test
 	void noMiembroRecibe403() throws Exception {
 		Escenario e = armarEscenario();
@@ -232,11 +242,10 @@ class RiesgoControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// esMiembroDeRiesgo resuelve riesgo->fase->proyecto antes de autorizar: si el riesgo no existe, el chequeo
+	// de seguridad ya da 403 antes de llegar al service (nunca se ve el 404 de RiesgoNoEncontradoException).
 	@Test
 	void riesgoInexistenteRecibe403() throws Exception {
-		// esMiembroDeRiesgo resuelve riesgo->fase->proyecto antes de autorizar: si el riesgo no
-		// existe, el chequeo de seguridad ya devuelve 403 antes de llegar al service (nunca ve el
-		// 404 de RiesgoNoEncontradoException) — mismo comportamiento heredado de esMiembroDeEvidencia.
 		Escenario e = armarEscenario();
 		mockMvc.perform(put("/api/v1/riesgos/999999")
 						.header("Authorization", "Bearer " + e.token())

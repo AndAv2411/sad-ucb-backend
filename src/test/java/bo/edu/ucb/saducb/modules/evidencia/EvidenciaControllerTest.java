@@ -93,6 +93,8 @@ class EvidenciaControllerTest {
 		return new Escenario(token, fases.get(4).getId(), proyectoId); // fase 3.1 = cuestionario_ci
 	}
 
+	// Ciclo de vida completo de un archivo: subir (multipart), aparece en el listado del proyecto, se descarga
+	// byte a byte igual al original (modo local, sin GCS), y se borra (desaparece del listado y del storage).
 	@Test
 	void subirListarDescargarYBorrarEvidencia() throws Exception {
 		Escenario e = armarEscenario();
@@ -129,6 +131,7 @@ class EvidenciaControllerTest {
 				.andExpect(jsonPath("$.length()").value(0));
 	}
 
+	// Un tipo de archivo fuera de la whitelist configurada (ej. un .exe) rechaza con 400 antes de guardarlo.
 	@Test
 	void subirConMimeNoPermitidoDevuelve400() throws Exception {
 		Escenario e = armarEscenario();
@@ -142,6 +145,7 @@ class EvidenciaControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// Un archivo 1 byte más grande que el máximo configurado (25MB) rechaza con 400, no con un error crudo de Spring.
 	@Test
 	void subirArchivoMuyGrandeDevuelve400() throws Exception {
 		Escenario e = armarEscenario();
@@ -155,6 +159,7 @@ class EvidenciaControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// Un usuario ajeno al proyecto no puede subir evidencia a una de sus fases — 403.
 	@Test
 	void noMiembroRecibe403AlSubir() throws Exception {
 		Escenario e = armarEscenario();

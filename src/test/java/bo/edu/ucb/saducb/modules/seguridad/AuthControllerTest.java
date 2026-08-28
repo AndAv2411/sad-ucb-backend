@@ -57,6 +57,7 @@ class AuthControllerTest {
 		return JsonPath.read(body, "$.accessToken");
 	}
 
+	// Registro exitoso devuelve el usuario creado; login inmediato con esas credenciales devuelve access + refresh token.
 	@Test
 	void registroYLoginExitoso() throws Exception {
 		String email = emailUnico();
@@ -75,6 +76,7 @@ class AuthControllerTest {
 				.andExpect(jsonPath("$.refreshToken").isNotEmpty());
 	}
 
+	// Password incorrecta en el login rechaza con 401, sin filtrar si el email existe o no.
 	@Test
 	void loginConPasswordIncorrectaDevuelve401() throws Exception {
 		String email = emailUnico();
@@ -88,11 +90,13 @@ class AuthControllerTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	// /auth/me sin header Authorization rechaza con 401 (ruta protegida por el filtro JWT, no por @PreAuthorize).
 	@Test
 	void meSinTokenDevuelve401() throws Exception {
 		mockMvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized());
 	}
 
+	// Con un access token válido, /auth/me devuelve el perfil del usuario autenticado.
 	@Test
 	void meConTokenValidoDevuelvePerfil() throws Exception {
 		String email = emailUnico();
@@ -103,6 +107,7 @@ class AuthControllerTest {
 				.andExpect(jsonPath("$.email").value(email));
 	}
 
+	// Logout revoca el access token (queda en token_revocado); usarlo después de logout debe rechazar con 401.
 	@Test
 	void logoutRevocaElAccessToken() throws Exception {
 		String email = emailUnico();
@@ -115,6 +120,7 @@ class AuthControllerTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	// Cada /refresh emite un refresh token nuevo distinto del anterior (rotación); reusar el viejo ya consumido rechaza con 401.
 	@Test
 	void refreshRotaElTokenYRechazaReuso() throws Exception {
 		String email = emailUnico();

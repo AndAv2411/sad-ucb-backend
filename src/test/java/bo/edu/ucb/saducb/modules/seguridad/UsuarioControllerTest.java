@@ -59,6 +59,7 @@ class UsuarioControllerTest {
 		return JsonPath.read(body, "$.accessToken");
 	}
 
+	// /usuarios está restringido a SUPERADMIN — un usuario con rolSistema=USUARIO recibe 403.
 	@Test
 	void listarComoUsuarioNormalDevuelve403() throws Exception {
 		String token = crearUsuarioYObtenerToken(RolSistema.USUARIO);
@@ -67,6 +68,7 @@ class UsuarioControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// Con rolSistema=SUPERADMIN, /usuarios responde 200 (el mismo endpoint que el test anterior rechazó).
 	@Test
 	void listarComoSuperadminDevuelve200() throws Exception {
 		String token = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
@@ -75,6 +77,7 @@ class UsuarioControllerTest {
 				.andExpect(status().isOk());
 	}
 
+	// SUPERADMIN puede crear usuarios directamente vía POST /usuarios (no solo por auto-registro).
 	@Test
 	void crearUsuarioComoSuperadmin() throws Exception {
 		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
@@ -92,6 +95,7 @@ class UsuarioControllerTest {
 				.andExpect(jsonPath("$.email").value(nuevoEmail));
 	}
 
+	// DELETE /usuarios/{id} es borrado lógico (activo=false), no físico — el usuario ya no puede loguearse después.
 	@Test
 	void eliminarUsuarioLoDesactivaYNoPuedeLoguearseMas() throws Exception {
 		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);

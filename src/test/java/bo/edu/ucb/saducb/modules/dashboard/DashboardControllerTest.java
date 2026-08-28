@@ -71,6 +71,7 @@ class DashboardControllerTest {
 				.andExpect(status().isCreated());
 	}
 
+	// El dashboard agrega en un solo endpoint proyectos recientes, contadores por estado y notificaciones no leídas, autoscoped al usuario.
 	@Test
 	void dashboardDevuelveContadoresYProyectosRecientesDelUsuario() throws Exception {
 		Usuario usuario = crearUsuario();
@@ -86,6 +87,7 @@ class DashboardControllerTest {
 				.andExpect(jsonPath("$.notificacionesNoLeidas").value(0));
 	}
 
+	// /dashboard sin token rechaza con 401.
 	@Test
 	void dashboardSinTokenDevuelve401() throws Exception {
 		mockMvc.perform(get("/api/v1/dashboard")).andExpect(status().isUnauthorized());

@@ -108,6 +108,7 @@ class FaseControllerTest {
 		return new Escenario(proyectoId, faseId, tokenOperativo, tokenRevisor, revisor.getId());
 	}
 
+	// Un operativo puede preparar una fase que está en NULL (por iniciar) → pasa a PREPARADO.
 	@Test
 	void prepararTransicionValida() throws Exception {
 		Escenario e = armarEscenario();
@@ -117,6 +118,7 @@ class FaseControllerTest {
 				.andExpect(jsonPath("$.estado").value("PREPARADO"));
 	}
 
+	// Un usuario que no es miembro del proyecto no puede preparar la fase — 403.
 	@Test
 	void prepararPorNoMiembroDevuelve403() throws Exception {
 		Escenario e = armarEscenario();
@@ -126,6 +128,7 @@ class FaseControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// Preparar una fase que ya está en PREPARADO es una transición inválida — 409, no un no-op silencioso.
 	@Test
 	void prepararFaseYaPreparadaDevuelve409() throws Exception {
 		Escenario e = armarEscenario();
@@ -136,6 +139,7 @@ class FaseControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// Un revisor puede aprobar una fase que está PREPARADO → pasa a APROBADO.
 	@Test
 	void aprobarTransicionValida() throws Exception {
 		Escenario e = armarEscenario();
@@ -148,6 +152,7 @@ class FaseControllerTest {
 				.andExpect(jsonPath("$.estado").value("APROBADO"));
 	}
 
+	// Aprobar/observar son acciones exclusivas de revisor — un operativo que lo intenta recibe 403.
 	@Test
 	void aprobarPorOperativoDevuelve403() throws Exception {
 		Escenario e = armarEscenario();
@@ -159,6 +164,7 @@ class FaseControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// No se puede aprobar una fase que nunca pasó por PREPARADO (sigue en NULL) — 409.
 	@Test
 	void aprobarFaseNoPreparadaDevuelve409() throws Exception {
 		Escenario e = armarEscenario();
@@ -167,6 +173,7 @@ class FaseControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// Observar exige comentario obligatorio — sin él, 400 antes de tocar el estado de la fase.
 	@Test
 	void observarSinComentarioDevuelve400() throws Exception {
 		Escenario e = armarEscenario();
@@ -180,6 +187,7 @@ class FaseControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// Observar con comentario pasa la fase a OBSERVADO (rollback); desde ahí el operativo puede volver a prepararla.
 	@Test
 	void observarYVolverAPreparar() throws Exception {
 		Escenario e = armarEscenario();
@@ -200,6 +208,7 @@ class FaseControllerTest {
 				.andExpect(jsonPath("$.estado").value("PREPARADO"));
 	}
 
+	// APROBADO es un estado terminal — ni preparar ni aprobar de nuevo funcionan después, ambos dan 409 (no hay "desaprobar").
 	@Test
 	void aprobadaEsTerminal() throws Exception {
 		Escenario e = armarEscenario();
@@ -216,6 +225,8 @@ class FaseControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// No hay desbloqueo secuencial (decisión de Sprint 3, se aparta de HANDOFF.md §6): la última sub-fase (5)
+	// se puede preparar directamente aunque ninguna de las anteriores esté aprobada.
 	@Test
 	void sinDesbloqueoSecuencialSePuedePrepararUltimaFaseDirectamente() throws Exception {
 		Escenario e = armarEscenario();
@@ -228,6 +239,7 @@ class FaseControllerTest {
 				.andExpect(jsonPath("$.estado").value("PREPARADO"));
 	}
 
+	// Cada transición (preparar, aprobar) queda registrada en fase_historial (append-only) y en auditoria_log (vía AOP).
 	@Test
 	void historialRegistraTransicionesYAuditoriaLog() throws Exception {
 		Escenario e = armarEscenario();
@@ -247,6 +259,8 @@ class FaseControllerTest {
 		assertThat(totalAuditoria).isGreaterThanOrEqualTo(2);
 	}
 
+	// proyecto.estado se recalcula tras cada transición de fase: POR_INICIAR → EN_REVISION al preparar la primera,
+	// → TERMINADO recién cuando las 10 sub-fases quedan APROBADO.
 	@Test
 	void proyectoEstadoSeRecalculaAlPrepararYAlAprobarTodas() throws Exception {
 		Escenario e = armarEscenario();
@@ -277,6 +291,7 @@ class FaseControllerTest {
 				.andExpect(jsonPath("$.estado").value("TERMINADO"));
 	}
 
+	// Preparar una fase notifica a los revisores del proyecto; la notificación se puede listar y marcar como leída.
 	@Test
 	void notificacionesSeGeneranAlPrepararYSePuedenMarcarLeidas() throws Exception {
 		Escenario e = armarEscenario();
