@@ -57,7 +57,7 @@ public class ProyectoController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@Operation(
 			summary = "Crear un proyecto",
-			description = "Siembra automáticamente las 10 sub-fases y agrega al creador como miembro con el rol "
+			description = "Siembra automáticamente las 11 sub-fases y agrega al creador como miembro con el rol "
 					+ "que elija (rolCreador). Los miembros adicionales del equipo van en la lista miembros.")
 	public ProyectoResponse crear(
 			@Valid @RequestBody ProyectoCreateRequest request, @AuthenticationPrincipal CustomUserDetails principal) {
@@ -91,7 +91,7 @@ public class ProyectoController {
 
 	@GetMapping("/{id}/fases")
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Índice de fases", description = "Las 10 sub-fases agrupadas por fase padre, con progreso %.")
+	@Operation(summary = "Índice de fases", description = "Las 11 sub-fases agrupadas por fase padre, con progreso %.")
 	public List<FaseIndiceResponse> obtenerFases(@PathVariable Long id) {
 		return proyectoService.obtenerFasesIndice(id);
 	}

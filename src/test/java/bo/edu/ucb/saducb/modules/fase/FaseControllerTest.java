@@ -225,7 +225,7 @@ class FaseControllerTest {
 				.andExpect(status().isConflict());
 	}
 
-	// No hay desbloqueo secuencial (decisión de Sprint 3, se aparta de HANDOFF.md §6): la última sub-fase (5)
+	// No hay desbloqueo secuencial (decisión de Sprint 3, se aparta de HANDOFF.md §6): la última sub-fase (5.2)
 	// se puede preparar directamente aunque ninguna de las anteriores esté aprobada.
 	@Test
 	void sinDesbloqueoSecuencialSePuedePrepararUltimaFaseDirectamente() throws Exception {
@@ -260,7 +260,7 @@ class FaseControllerTest {
 	}
 
 	// proyecto.estado se recalcula tras cada transición de fase: POR_INICIAR → EN_REVISION al preparar la primera,
-	// → TERMINADO recién cuando las 10 sub-fases quedan APROBADO.
+	// → TERMINADO recién cuando las 11 sub-fases quedan APROBADO.
 	@Test
 	void proyectoEstadoSeRecalculaAlPrepararYAlAprobarTodas() throws Exception {
 		Escenario e = armarEscenario();

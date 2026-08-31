@@ -131,6 +131,35 @@ class EvidenciaControllerTest {
 				.andExpect(jsonPath("$.length()").value(0));
 	}
 
+	// contexto=FLUJOGRAMA (fase 3.2) es el mismo código genérico que cuestionario_ci — se prueba
+	// explícitamente porque el CHECK de la base y el enum ya lo soportaban desde el baseline, pero
+	// hasta ahora ningún test lo había ejercitado con ese valor puntual.
+	@Test
+	void subirFlujogramaConContextoEspecifico() throws Exception {
+		Escenario e = armarEscenario();
+		Long faseFlujograma = faseRepository.findByProyectoIdOrderByOrden(e.proyectoId()).stream()
+				.filter(f -> f.getCodigo().equals("3.2"))
+				.findFirst()
+				.orElseThrow()
+				.getId();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "flujograma.pdf", "application/pdf", "diagrama de flujo".getBytes());
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", faseFlujograma.toString())
+						.param("contexto", "FLUJOGRAMA")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.contexto").value("FLUJOGRAMA"))
+				.andExpect(jsonPath("$.faseId").value(faseFlujograma));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?contexto=FLUJOGRAMA")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].nombreArchivo").value("flujograma.pdf"));
+	}
+
 	// Un tipo de archivo fuera de la whitelist configurada (ej. un .exe) rechaza con 400 antes de guardarlo.
 	@Test
 	void subirConMimeNoPermitidoDevuelve400() throws Exception {

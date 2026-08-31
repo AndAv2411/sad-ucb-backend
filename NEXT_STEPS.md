@@ -8,8 +8,8 @@
 
 ## Estado actual
 
-**Última actualización:** 28 de agosto de 2026
-**Sprint activo:** Sprint 6 — Muestreo de auditoría (sin IA)
+**Última actualización:** 31 de agosto de 2026
+**Sprint activo:** Sprint 7A — Hallazgos, diccionario, evaluación y MPA (sin generación de .docx)
 **Estado:** completado
 
 ### Completado
@@ -96,31 +96,71 @@
   - [x] 14 tests de integración nuevos (`MuestreoControllerTest`) — incluye un `.xlsx` armado en memoria con POI imitando el layout no contiguo real, cálculo determinístico de intervalo/tamaño verificado a mano, y la deduplicación de un elemento cuyo saldo cubre varias posiciones de muestreo (comportamiento correcto de MUM, no un bug) — 75/75 tests pasando en total
   - [x] Documentación OpenAPI de los 8 endpoints nuevos
   - [x] Verificación manual completa con `curl` contra la app real: flujo de punta a punta (vista previa → mapeo → importar → marcar partida específica → configurar cuestionario → ejecutar → resultado → confirmar) con un Excel real generado con POI, números confirmados contra el cálculo a mano, evidencia y estado de fase verificados directamente
+- [x] **Sprint 7A completo (Hallazgos, diccionario, evaluación y MPA sin .docx):**
+  - [x] División del Sprint 7 en 7A (todo lo que no depende de la plantilla del MPA) y 7B (generación real del `.docx`, pendiente de esa plantilla) — decisión del usuario para no perder tiempo de desarrollo esperando un solo documento
+  - [x] `hallazgo`: CRUD real proyecto-scoped (`esMiembro` para crear/editar/borrar), mismo molde que `riesgo` pero un hop más corto (FK directa a `proyecto_id`, sin fase de por medio) — `ProyectoSecurity.esMiembroDeHallazgo` nuevo
+  - [x] `diccionario`: `categoria` rediseñada de 3 valores a 2 (`DOCUMENTO`/`VIDEO`, tipo de render en vez de clasificación de contenido) + columna `descripcion` nueva. `VIDEO` es siempre un enlace externo (YouTube/Drive/Vimeo, nunca se sube el archivo — evita el problema de tamaño); `DOCUMENTO` sí sube el archivo real vía `StorageService` directo (sin pasar por `evidencia`, que no admite filas sin proyecto). Lectura abierta a cualquier autenticado, escritura solo SUPERADMIN (`@PreAuthorize("hasRole('SUPERADMIN')")` por endpoint, no un matcher de `SecurityConfig`, porque el GET debe quedar abierto)
+  - [x] `evaluacion`: nota de un revisor del proyecto (`esRevisor`) sobre un miembro, escala 0-100, upsert por `(proyecto_id, usuario_id)` — recalificar actualiza en vez de duplicar
+  - [x] `mpa`: estado (`GET`) + subida de versión final (marca `bloqueado=true` automático) + subida de programas de auditoría (no toca `bloqueado`) — reutilizan `EvidenciaService` del Sprint 4. La generación del borrador `.docx` (`GET /fases/{id}/mpa/borrador`) queda explícitamente **fuera** de este sprint, para 7B
+  - [x] Migraciones nuevas: `V4__diccionario_documento_simplificado.sql` (categoría 3→2 valores + columna `descripcion`), `V5__evaluacion_nota_check.sql` (amplía `nota` de `NUMERIC(4,2)` a `NUMERIC(5,2)` — el tipo original no llegaba a representar 100.00 exacto — y agrega el `CHECK (nota BETWEEN 0 AND 100)`)
+  - [x] `GlobalExceptionHandler` extendido: `HallazgoNoEncontradoException`→404, `DiccionarioDocumentoNoEncontradoException`→404
+  - [x] 22 tests de integración nuevos (`HallazgoControllerTest`, `DiccionarioControllerTest`, `EvaluacionControllerTest`, `MpaControllerTest`) — 97/97 pasando en total
+  - [x] Documentación OpenAPI de los 12 endpoints nuevos
+  - [x] Verificación manual completa con `curl` contra la app real: documento real subido y descargado byte a byte, video con enlace externo, usuario normal no puede escribir en el diccionario, hallazgo creado por un miembro cualquiera, evaluación con nota 100 exacta aceptada y 150 rechazada, MPA final bloquea automático mientras que el programa de auditoría no
 
 ### En curso
 
-Nada todavía. Siguiente paso: Sprint 7 — MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación.
+Nada todavía. Siguiente paso: Sprint 7B — generación real del borrador del MPA en `.docx`, bloqueado hasta que llegue la plantilla con marcadores.
 
 ---
 
-## Próximo sprint: Sprint 7 — MPA y cierre
+## Próximo sprint: Sprint 7B — Generación del borrador del MPA (.docx)
 
-**Objetivo:** generación del borrador del MPA (.docx, compilando fases previas), subida de la versión final y de programas de auditoría, diccionario de documentos, hallazgos, y evaluación académica. Ver `HANDOFF.md` §10 ("MPA", "Otros") y §12.
+**Objetivo:** `GET /fases/{id}/mpa/borrador` — la única pieza que quedó fuera del Sprint 7A. Genera el `.docx` compilando información de fases anteriores sobre una plantilla con marcadores (`HANDOFF.md` §13: "un `.docx` base con placeholders que el backend rellena").
 
-No se investigó todavía en profundidad — a diferencia de materialidad/riesgos/muestreo, no hubo documentos de referencia analizados esta sesión para este sprint. Antes de planificar, conviene confirmar con el usuario: la plantilla exacta del .docx del MPA (qué compila de qué fases), y si hay algún documento de ejemplo de hallazgos/evaluación como los que resolvieron los sprints anteriores.
+**Bloqueado por un solo punto, sin resolver todavía:** la plantilla real del `.docx` (o al menos el mockup de esa pantalla), con los nombres exactos de los marcadores — y, si es posible, un ejemplo de un MPA ya compilado, para saber qué dato de qué fase va en qué sección exacta. Sin esto no se puede planificar en serio; inventar la estructura sería el mismo riesgo que se evitó yendo a los Excel reales en los Sprints 5 y 6.
 
 ### Prompt para la siguiente sesión
 
 ```
 Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
 
-Implementa el Sprint 7 (MPA y cierre) según HANDOFF.md secciones 10 y 12.
+Implementa el Sprint 7B (generación del borrador del MPA en .docx) según HANDOFF.md
+sección 13 ("Generación del .docx del MPA").
 
-Antes de planificar, preguntame si hay algún documento de referencia (plantilla del MPA,
-ejemplos de hallazgos o evaluación) como los que usamos en los Sprints 5 y 6.
+Antes de planificar, preguntame si ya llegó la plantilla real del .docx con marcadores,
+o un ejemplo de un MPA ya compilado — es el único bloqueo de este sprint.
 
 Muéstrame el plan antes de escribir código.
 ```
+
+---
+
+## Sprint 7A — completado (referencia histórica)
+
+**Objetivo:** todo el Sprint 7 (MPA y cierre) que no depende de la plantilla del `.docx`: `hallazgo`, `diccionario`, `evaluacion`, y la parte de `mpa` que no genera el borrador (estado, subida de final, subida de programas de auditoría).
+
+### Decisiones confirmadas con el usuario durante este sprint
+
+- El Sprint 7 se dividió en 7A (esto) y 7B (generación del `.docx`, después) — la plantilla con marcadores todavía no llegó, y el usuario prefirió no perder tiempo de desarrollo esperando un solo documento.
+- **Evaluación**: puede calificar un revisor del proyecto (`esRevisor`), no un rol de "docente" separado — no existe en el esquema (solo SUPERADMIN/USUARIO a nivel sistema, GERENTE/SUPERVISOR/SENIOR/JUNIOR a nivel proyecto).
+- **Hallazgos**: cualquier miembro del proyecto puede crear/editar/borrar (`esMiembro`), mismo criterio que el resto del contenido desde el Sprint 2.
+- **`mpa.bloqueado`**: se marca automático al subir el MPA final, sin endpoint separado para bloquear.
+- **Diccionario — categoría VIDEO = enlace externo** (YouTube/Drive/Vimeo), nunca se sube el archivo. Evita el problema de tamaño (los videos educativos superan fácil los 25MB del límite global de subida) sin necesitar un límite especial. `DOCUMENTO` sí sube el archivo real.
+- **Diccionario — rediseño de `categoria`**: de 3 valores (`PLANTILLA`/`NORMATIVA`/`VIDEO`) a 2 (`DOCUMENTO`/`VIDEO`, tipo de render en vez de clasificación de contenido), más columna `descripcion` nueva para la nomenclatura específica — evita tener que agregar una categoría nueva cada vez que aparezca un tipo de documento distinto.
+- **Conflicto real encontrado en el esquema**: `evaluacion.nota` era `NUMERIC(4,2)` (máximo 99.99) pero la escala acordada es 0-100. Se amplió a `NUMERIC(5,2)` vía migración para poder representar el 100 exacto — confirmado con el usuario antes de escribirla, mismo precedente que los cambios de `CHECK` de sprints anteriores.
+
+### Definition of done
+
+- [x] `GET/POST /proyectos/{id}/hallazgos`, `PUT/DELETE /hallazgos/{id}` — CRUD real, `esMiembro`/`esMiembroDeHallazgo`
+- [x] `GET /diccionario` (abierto), `POST/DELETE /diccionario` (solo SUPERADMIN), `GET /diccionario/{id}/download` (solo DOCUMENTO)
+- [x] `GET/POST /proyectos/{id}/evaluaciones` — `esMiembro`/`esRevisor`, upsert por `(proyecto_id, usuario_id)`, escala 0-100
+- [x] `GET /fases/{id}/mpa`, `POST /fases/{id}/mpa/final` (bloquea automático)
+- [x] Migraciones `V4__diccionario_documento_simplificado.sql` y `V5__evaluacion_nota_check.sql`, ambas aditivas
+- [x] **Adenda:** fase padre 5 dividida en `5.1` (Programas de auditoría, solo subida vía `POST /evidencias` genérico, sin envoltorio) y `5.2` (Elaboración del MPA) — se sacó `POST /fases/{id}/programas-auditoria` de `mpa` por quedar redundante. `FaseCatalogo.java` pasa de 10 a 11 sub-fases, sin migración (catálogo en Java, no en el esquema)
+- [x] 22 tests de integración nuevos (96/96 tras sacar el test del endpoint eliminado en la adenda, sin sumar tests nuevos ahí)
+- [x] Verificación manual con `curl` contra la app real: documento real + video con enlace externo, evaluación con nota 100 exacta, MPA final bloquea automático, y (adenda) programa de auditoría subido directo a 5.1 sin pasar por `mpa`
+- [x] Commit hecho: `feat: sprint 7a - hallazgos, diccionario, evaluacion, mpa y division de la fase 5` — **pendiente, a confirmar con el usuario**
 
 ---
 
@@ -151,7 +191,7 @@ Muéstrame el plan antes de escribir código.
 - [x] `POST .../confirmar` — solo valida que `ejecutar` ya corrió, sin efecto en `fase.estado`
 - [x] Tests de integración: 14 nuevos, incluido un `.xlsx` armado en memoria con POI imitando el layout no contiguo real, cálculo determinístico verificado a mano, y el dedupe de elementos con saldo grande (75/75 pasando en total)
 - [x] Verificación manual con `curl` contra la app real: flujo completo de punta a punta con un Excel real generado con POI, números confirmados contra el cálculo a mano
-- [x] Commit hecho: `feat: sprint 6 - muestreo de auditoria` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `muestreo de auditoria` (commit `d0018fc`)
 
 ---
 
@@ -299,7 +339,8 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | 4 | Contenido fases 1 y 2 + `StorageService` (GCS) + evidencias | ✅ Completado |
 | 5 | Materialidad, matriz de riesgos, mapa de calor (**sin** integración IA — ver nota abajo) | ✅ Completado |
 | 6 | Muestreo completo (Excel, cálculo, resultado — candidatos por IA quedan afuera, ver nota) | ✅ Completado |
-| 7 | MPA (.docx), programas de auditoría, diccionario, hallazgos, evaluación | Próximo |
+| 7A | Hallazgos, diccionario, evaluación, MPA (estado + subida final/programas, sin `.docx`) | ✅ Completado |
+| 7B | Generación del borrador del MPA en `.docx` | Próximo (bloqueado por la plantilla) |
 | 8 | Hardening: tests, despliegue a Cloud Run, documentación | Pendiente |
 | 9 (nuevo) | Sprint dedicado a IA: microservicio Python + Gemini API, ambos puntos del candado pedagógico (sugerencia de riesgos y candidatos de muestreo) conectados de una sola vez | Pendiente |
 
@@ -356,6 +397,16 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-28 | `confirmar` (`POST .../muestreo/confirmar`) es solo validación — no cambia `fase.estado` | Decisión explícita del usuario: mantiene la puerta abierta para reconfigurar y volver a ejecutar el muestreo más adelante (por ejemplo, cuando la IA sugiera partidas específicas distintas) sin quedar atado a la máquina de estados de la fase. El usuario manda la fase a revisión por separado con `/fases/{id}/preparar` (Sprint 3) |
 | 2026-08-28 | Saldos `≤ 0` en `poblacion_elemento` se excluyen del cálculo de muestreo (recorrido sistemático y suma de partidas específicas), pero se quedan visibles en la vista previa de población | No se pueden ubicar en un intervalo monetario de ancho cero o negativo — decisión técnica propia, no viene de ningún documento de referencia, tomada por consistencia matemática del algoritmo |
 | 2026-08-28 | `MuestreoConfiguracionInvalidaException` (400) nueva, separada de `ArchivoInvalidoException` | `ArchivoInvalidoException` ya existía para problemas del archivo Excel en sí (MIME, tamaño, celdas no numéricas); los errores de "falta configurar antes de ejecutar" o "factor de confianza no numérico" no son sobre un archivo, así que se les dio su propia excepción en vez de sobrecargar el significado de la existente |
+| 2026-08-28 | Escala de nota de `evaluacion`: 0-100 | Decisión del usuario, resuelve `HANDOFF.md` §14.6. Falta agregar el `CHECK (nota BETWEEN 0 AND 100)` cuando se implemente el módulo en el Sprint 7 |
+| 2026-08-28 | `diccionario_documento.categoria` se reduce de 3 valores (`PLANTILLA`/`NORMATIVA`/`VIDEO`) a 2 (`DOCUMENTO`/`VIDEO`), y se agrega una columna `descripcion` (texto libre) | Decisión del usuario: `categoria` deja de ser una clasificación de contenido y pasa a ser el tipo de render en el frontend (archivo descargable vs. reproductor de video) — evita tener que agregar una categoría nueva cada vez que aparezca un tipo de documento distinto (plantilla, norma, guía...); `descripcion` es donde va esa nomenclatura específica. Como el módulo diccionario todavía no existe en el backend, no hay datos que migrar — se implementa así desde el arranque del Sprint 7, sin pasar primero por los 3 valores originales |
+| 2026-08-31 | Sprint 7 dividido en 7A (todo lo que no depende de la plantilla del MPA) y 7B (generación del `.docx`, pendiente de esa plantilla) | Decisión del usuario, mismo espíritu que el resecuenciamiento de la IA (2026-08-25) — no perder tiempo de desarrollo esperando un solo documento que todavía no llegó |
+| 2026-08-31 | `diccionario` categoría `VIDEO` es siempre un enlace externo (YouTube/Drive/Vimeo) — nunca se sube el archivo de video, ni siquiera con un límite de tamaño más grande | Decisión del usuario: los videos educativos superan fácil los 25MB del límite global de subida; un enlace evita el problema de raíz sin necesitar infraestructura de streaming ni un límite especial. `categoria=DOCUMENTO` sí sube el archivo real vía `StorageService` |
+| 2026-08-31 | `diccionario` no reutiliza la tabla `evidencia` para los archivos subidos — llama `StorageService` directo | `evidencia.proyecto_id` es `NOT NULL` en el esquema; los documentos del diccionario no pertenecen a ningún proyecto específico, así que no pueden vivir en `evidencia`. Confirmado en el código que `StorageService` ya era genérico (no sabe nada de proyecto/fase), solo `EvidenciaService` construye la ruta con esa convención |
+| 2026-08-31 | `evaluacion`: puede calificar un revisor del proyecto (`esRevisor`), no un rol de "docente" separado | Decisión del usuario — el esquema no tiene un rol de docente (solo SUPERADMIN/USUARIO a nivel sistema, GERENTE/SUPERVISOR/SENIOR/JUNIOR a nivel proyecto); calificar queda como una atribución más del revisor dentro de su propio proyecto |
+| 2026-08-31 | `hallazgo`: cualquier miembro del proyecto puede crear/editar/borrar (`esMiembro`) | Decisión del usuario, mismo criterio que el resto del contenido desde el Sprint 2 (no se restringe a revisor) |
+| 2026-08-31 | `mpa.bloqueado` se marca automático al subir el MPA final (`POST /fases/{id}/mpa/final`), sin endpoint separado para bloquear | Decisión del usuario — subir la versión final se considera el cierre del MPA en el mismo paso |
+| 2026-08-31 | Conflicto real encontrado en el esquema: `evaluacion.nota` era `NUMERIC(4,2)` (máximo 99.99), pero la escala acordada es 0-100 — se amplió a `NUMERIC(5,2)` vía la migración `V5` para poder representar el 100 exacto | Sin la ampliación, un estudiante con nota perfecta rompía el `CHECK (nota BETWEEN 0 AND 100)` que se estaba por escribir. Confirmado con el usuario antes de escribir la migración (mismo precedente que las migraciones aditivas de sprints anteriores) — verificado con un test que confirma que 100.00 exacto es aceptado |
+| 2026-08-31 | Fase padre 5 dividida de 1 sub-fase (`"5"`, Elaboración del MPA) a 2 (`"5.1"` Programas de auditoría, `"5.2"` Elaboración del MPA) — 11 sub-fases en total | Pedido de la cátedra, confirmado por el usuario. Como "Programas de auditoría" es solo subida de archivos (mismo criterio que cuestionarios/flujogramas, 3.1/3.2), no necesitó módulo nuevo — se sube directo con `POST /evidencias` (`contexto=PROGRAMA_AUDITORIA`), sin envoltorio. Se sacó `POST /fases/{id}/programas-auditoria` de `mpa` por quedar redundante. Cambio solo en `FaseCatalogo.java` (catálogo Java, no la tabla `fase` del esquema) — sin migración |
 
 ---
 
@@ -364,7 +415,7 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 Anota aquí lo que se dejó a medias para no olvidarlo.
 
 - [ ] Validar todo el `pom.xml` contra Maven Central (las versiones de terceros fueron estimadas)
-- [ ] Definir la escala de nota en `evaluacion` y agregar el CHECK constraint
+- [x] ~~Definir la escala de nota en `evaluacion`~~ — resuelto 2026-08-28 (escala 0-100) e implementado en el Sprint 7A: migración `V5` amplía `nota` a `NUMERIC(5,2)` y agrega el `CHECK`
 - [x] ~~Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo~~ — resuelto 2026-08-26 analizando tres Excel reales de la cátedra (dos casos prácticos de MUM + un ejemplo de ranking aleatorio); ver detalle en la sección del Sprint 6 arriba
 - [x] ~~Confirmar la regla de redondeo de la materialidad~~ — resuelto 2026-08-25 analizando el Excel real del usuario: no es una fórmula, es entrada manual del auditor (ver tabla de decisiones)
 - [ ] Definir cómo se paga/factura la API de Gemini antes del sprint final de IA (Google Cloud, pero el método de pago todavía no está resuelto)
@@ -375,7 +426,8 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [ ] `riesgo` no tiene bloqueo optimista — dos ediciones concurrentes sobre el mismo riesgo se pisan silenciosamente (a diferencia de todo lo de Sprint 4). Aceptado como riesgo bajo por ahora (ver tabla de decisiones, 2026-08-26); si se vuelve un problema real, la solución es otra migración aditiva agregando `actualizado_en` a `riesgo` y un `@Version` igual al resto de las entidades de contenido
 - [ ] El mapa de calor no tiene bandas de color definidas por ninguna norma ni documento — queda como decisión visual del frontend. Si el Dr. Mendoza pide una clasificación formal "bajo/moderado/alto" más adelante, es un cambio aislado del frontend, no del backend
 - [ ] `MultipartFile.getBytes()` se llama dos veces en `MuestreoService.subirPoblacion` (una para parsear, otra dentro de `EvidenciaService.subir`) — seguro en la práctica con las implementaciones de multipart de Spring (bufferizadas), pero no es una única lectura garantizada. Si se vuelve un problema real, la solución es un overload de `EvidenciaService.subir` que reciba `byte[]` en vez de `MultipartFile`
-- [ ] Sprint 7 (MPA y cierre) todavía no tiene ningún documento de referencia analizado — a diferencia de los Sprints 5 y 6, hay que preguntarle al usuario si existe una plantilla real del MPA o ejemplos de hallazgos/evaluación antes de planificar el cálculo/generación del `.docx`
+- [ ] Sprint 7B (generación del borrador del MPA en `.docx`) bloqueado — falta la plantilla real con marcadores (o al menos el mockup de esa pantalla) y, si es posible, un ejemplo de un MPA ya compilado. Sin esto no conviene planificar el mapeo campo→sección a ciegas
+- [ ] `diccionario_documento` no tiene columna de tipo MIME (a diferencia de `evidencia`) — la descarga de un `DOCUMENTO` deriva el MIME de la extensión del nombre del archivo vía una tabla chica hardcodeada en `DiccionarioDocumentoService` (pdf/doc/docx/xls/xlsx). Funciona para la whitelist actual, pero si se permiten más tipos de archivo hay que actualizar esa tabla a mano
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
 
@@ -398,6 +450,24 @@ Se planificó (`EnterPlanMode`/`ExitPlanMode`) e implementó el Sprint 6 complet
 
 Docker Desktop se cayó entre turnos de esta sesión (patrón ya conocido, documentado en memoria) — se reinició sin problemas antes de correr los tests.
 
-La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. Pendiente: el usuario debe hacer el commit del Sprint 6 manualmente (mensaje sugerido: `feat: sprint 6 - muestreo de auditoria`).
+La base de Docker Compose queda corriendo (`docker compose up -d`) para la siguiente sesión; la app quedó detenida. El usuario hizo el commit del Sprint 6 manualmente (`d0018fc`, mensaje `muestreo de auditoria`), incluidos los tres Excel de referencia y la documentación de tests de todos los sprints.
+
+**Esta sesión (31 de agosto):** antes de planificar el Sprint 7 completo, se detectó que solo una pieza dependía de un documento externo todavía sin llegar (la plantilla del `.docx` del MPA) — el resto (hallazgos, diccionario, evaluación, estado/subida del MPA) no tenía ningún bloqueo real. El usuario decidió dividir el sprint en 7A (esto) y 7B (generación del `.docx`, después), mismo espíritu que el resecuenciamiento de la IA.
+
+Durante la conversación de diseño del diccionario (antes de planificar formalmente), el usuario pidió que el frontend pudiera separar el contenido en secciones — eso llevó a rediseñar `categoria` de 3 valores (`PLANTILLA`/`NORMATIVA`/`VIDEO`) a un esquema más simple de 2 (`DOCUMENTO`/`VIDEO`, tipo de render) más una columna `descripcion` libre, y después a la decisión de que los videos sean siempre un enlace externo (nunca se sube el archivo, por el problema real de tamaño).
+
+Se planificó (`EnterPlanMode`/`ExitPlanMode`) e implementó el Sprint 7A completo: `hallazgo` (CRUD real, un hop más corto que `riesgo`), `diccionario` (con el diseño DOCUMENTO/VIDEO ya acordado, subiendo directo por `StorageService` en vez de por `evidencia`, que no admite filas sin proyecto), `evaluacion` (upsert por proyecto+usuario, `esRevisor`), y `mpa` (estado + subida de final/programas, sin el `.docx`). En el camino se encontró y resolvió con el usuario un conflicto real de esquema: `evaluacion.nota` era `NUMERIC(4,2)` (máximo 99.99) pero la escala acordada es 0-100 — se amplió a `NUMERIC(5,2)` vía migración antes de escribir el `CHECK`, evitando que una nota perfecta rompiera la validación.
+
+97/97 tests pasando (22 nuevos), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real: documento real subido y descargado byte a byte, video con enlace externo, un usuario normal confirmado que no puede escribir en el diccionario (solo SUPERADMIN), hallazgo creado por un miembro cualquiera, evaluación con nota 100 exacta aceptada y 150 rechazada, MPA final bloqueando automático mientras que el programa de auditoría no toca ese estado.
+
+Docker Desktop se cayó de nuevo entre turnos de esta sesión (mismo patrón conocido) — se reinició sin problemas.
+
+**Adenda (misma sesión, después del cierre del Sprint 7A, antes del commit):** la cátedra pidió que "Programas de auditoría" sea su propia sub-fase, separada del MPA — fase padre 5 pasó de 1 sub-fase (código `"5"`) a 2: `"5.1"` (Programas de auditoría) y `"5.2"` (Elaboración del MPA), 11 sub-fases en total. Como es "solo subida de archivos" (mismo criterio que cuestionarios/flujogramas, 3.1/3.2), no hizo falta ningún módulo nuevo: se sube directo con `POST /evidencias` (`contexto=PROGRAMA_AUDITORIA`) contra la fase 5.1. Esto dejó redundante el endpoint `POST /fases/{id}/programas-auditoria` que se había armado en el Sprint 7A como envoltorio de `mpa` — se sacó, junto con `MpaService.subirProgramaAuditoria`. Cambio solo en `FaseCatalogo.java` (catálogo hardcodeado en Java, no la tabla `fase` del esquema — sin migración). Se planificó (`EnterPlanMode`/`ExitPlanMode`) igual que cualquier otro cambio de esta envergadura. 96/96 tests (97 del Sprint 7A menos el test del endpoint eliminado, sin tests nuevos porque no hay módulo nuevo), verificado manual con `curl`: la fase padre 5 devuelve las dos sub-fases, el programa de auditoría se sube directo a 5.1 sin pasar por `mpa`, el endpoint viejo da 404, y `mpa/final` sigue funcionando igual en 5.2.
+
+Al repasar en voz alta cómo funciona la subida de evidencias en todo el flujo, el usuario preguntó puntualmente si `flujograma` (fase 3.2) ya estaba soportado. Estaba (el enum `ContextoEvidencia.FLUJOGRAMA` y el valor `'flujograma'` del `CHECK` ya existían desde `V1__baseline.sql`, mismo código genérico que `CUESTIONARIO_CI`), pero ningún test lo ejercitaba con ese valor puntual — se agregó `EvidenciaControllerTest.subirFlujogramaConContextoEspecifico` para cerrar ese hueco de cobertura. 97/97 tests en total.
+
+La base de Docker Compose queda corriendo para la siguiente sesión; la app quedó detenida. Pendiente: el usuario debe hacer el commit del Sprint 7A (con este ajuste incluido) manualmente (mensaje sugerido: `feat: sprint 7a - hallazgos, diccionario, evaluacion, mpa y division de la fase 5`).
+
+Pendiente inmediato: Sprint 7B (generación del `.docx` del MPA) — bloqueado hasta que llegue la plantilla real con marcadores.
 
 Pendiente inmediato: arrancar el Sprint 7 (MPA y cierre) — sin documentos de referencia analizados todavía, a diferencia de los Sprints 5 y 6.

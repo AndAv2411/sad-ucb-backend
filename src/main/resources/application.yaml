@@ -27,3 +27,5 @@ sad-ucb:
       directorio: ${SAD_UCB_STORAGE_DIR:./data/evidencias}
     gcs:
       bucket: ${GCS_BUCKET:sad-ucb-dev}
+  diccionario:
+    tipos-mime-permitidos: application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet

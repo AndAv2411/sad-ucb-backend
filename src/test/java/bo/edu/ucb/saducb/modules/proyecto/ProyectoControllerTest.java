@@ -78,7 +78,7 @@ class ProyectoControllerTest {
 		return ((Number) JsonPath.read(response, "$.id")).longValue();
 	}
 
-	// Crear un proyecto siembra automáticamente las 10 sub-fases (5 grupos padre) y agrega al creador como miembro con el rol elegido.
+	// Crear un proyecto siembra automáticamente las 11 sub-fases (5 grupos padre) y agrega al creador como miembro con el rol elegido.
 	@Test
 	void crearProyectoSiembraFasesYAgregaCreadorComoMiembro() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -90,7 +90,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(5))
 				.andExpect(jsonPath("$[0].fases.length()").value(2))
-				.andExpect(jsonPath("$[4].fases.length()").value(1))
+				.andExpect(jsonPath("$[4].fases.length()").value(2))
 				.andExpect(jsonPath("$[0].fases[0].estado").doesNotExist());
 
 		mockMvc.perform(

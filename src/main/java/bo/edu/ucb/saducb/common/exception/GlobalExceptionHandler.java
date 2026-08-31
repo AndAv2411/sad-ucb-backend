@@ -118,6 +118,16 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Riesgo no encontrado", ex.getMessage());
 	}
 
+	@ExceptionHandler(DiccionarioDocumentoNoEncontradoException.class)
+	public ProblemDetail manejarDiccionarioDocumentoNoEncontrado(DiccionarioDocumentoNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Documento no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(HallazgoNoEncontradoException.class)
+	public ProblemDetail manejarHallazgoNoEncontrado(HallazgoNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Hallazgo no encontrado", ex.getMessage());
+	}
+
 	@ExceptionHandler(MuestreoNoEncontradoException.class)
 	public ProblemDetail manejarMuestreoNoEncontrado(MuestreoNoEncontradoException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Muestreo no encontrado", ex.getMessage());

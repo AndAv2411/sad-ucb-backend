@@ -4,6 +4,8 @@ import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
+import bo.edu.ucb.saducb.modules.hallazgo.repository.HallazgoRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
@@ -19,16 +21,19 @@ public class ProyectoSecurity {
 	private final FaseRepository faseRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final RiesgoRepository riesgoRepository;
+	private final HallazgoRepository hallazgoRepository;
 
 	public ProyectoSecurity(
 			ProyectoMembresiaCache proyectoMembresiaCache,
 			FaseRepository faseRepository,
 			EvidenciaRepository evidenciaRepository,
-			RiesgoRepository riesgoRepository) {
+			RiesgoRepository riesgoRepository,
+			HallazgoRepository hallazgoRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
 		this.riesgoRepository = riesgoRepository;
+		this.hallazgoRepository = hallazgoRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -69,6 +74,14 @@ public class ProyectoSecurity {
 				.findById(riesgoId)
 				.map(Riesgo::getFaseId)
 				.flatMap(this::proyectoIdDeFase)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
+	}
+
+	public boolean esMiembroDeHallazgo(Long hallazgoId, Authentication authentication) {
+		return hallazgoRepository
+				.findById(hallazgoId)
+				.map(Hallazgo::getProyectoId)
 				.map(proyectoId -> esMiembro(proyectoId, authentication))
 				.orElse(false);
 	}
