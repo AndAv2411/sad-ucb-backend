@@ -4,10 +4,13 @@ import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface EvidenciaRepository extends JpaRepository<Evidencia, Long> {
 
-	List<Evidencia> findByProyectoIdOrderBySubidoEnDesc(Long proyectoId);
-
-	List<Evidencia> findByProyectoIdAndContextoOrderBySubidoEnDesc(Long proyectoId, ContextoEvidencia contexto);
+	@Query("SELECT e FROM Evidencia e WHERE e.proyectoId = :proyectoId "
+			+ "AND (:contexto IS NULL OR e.contexto = :contexto) "
+			+ "AND (:cicloId IS NULL OR e.cicloId = :cicloId) "
+			+ "ORDER BY e.subidoEn DESC")
+	List<Evidencia> buscar(Long proyectoId, ContextoEvidencia contexto, Long cicloId);
 }

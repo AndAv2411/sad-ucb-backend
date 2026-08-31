@@ -432,10 +432,18 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 ### Evidencias (archivos)
 | Método | Endpoint |
 |---|---|
-| POST | `/evidencias` (multipart: archivo + faseId + contexto) |
-| GET | `/proyectos/{id}/evidencias?contexto=...` |
+| POST | `/evidencias` (multipart: archivo + faseId + contexto + cicloId opcional) |
+| GET | `/proyectos/{id}/evidencias?contexto=...&cicloId=...` (ambos filtros opcionales) |
 | GET | `/evidencias/{id}/download` (devuelve signed URL de GCS) |
 | DELETE | `/evidencias/{id}` |
+
+**[ACTUALIZACIÓN — 2026-08-31]** `evidencia.ciclo_id` (nullable, `ON DELETE SET NULL`) referencia un catálogo nuevo `ciclo_auditoria` (por proyecto), para emparejar cuestionarios (3.1) y flujogramas (3.2) del mismo ciclo de negocio sin obligar a que ambos existan. Aplica a cualquier contexto de `evidencia`, no solo esos dos. Ver `NEXT_STEPS.md` para el detalle de la migración `V6` y el módulo `ciclo`.
+
+### Ciclos de auditoría (catálogo por proyecto)
+| Método | Endpoint |
+|---|---|
+| GET / POST | `/proyectos/{id}/ciclos` |
+| PUT / DELETE | `/ciclos/{id}` |
 
 ### Riesgos (fase 4.3)
 | Método | Endpoint |

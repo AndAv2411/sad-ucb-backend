@@ -86,6 +86,14 @@
   - [x] 14 tests de integración nuevos (`ConocimientoControllerTest`, `AlcanceControllerTest`, `EvidenciaControllerTest`) — formularios vacíos, reemplazo de listas hijas, entregable duplicado→400, bloqueo optimista real, contenido bloqueado en fase aprobada, subida/descarga/borrado de archivos reales (incluido un archivo de ~25MB para el límite de tamaño), MIME no permitido→400, no-miembro→403
   - [x] Documentación OpenAPI de los 12 endpoints nuevos
   - [x] Verificación manual completa con `curl` contra la app real: formulario con competidores, subida/descarga/borrado de un archivo real verificando el disco local directamente, MIME rechazado, y el bloqueo de contenido en fase aprobada probado con un revisor real (no solo con el mismo usuario operativo, que da 403 al intentar aprobar su propia fase)
+- [x] **Sprint 5 completo (Materialidad, matriz de riesgos y mapa de calor, sin IA):**
+  - [x] Módulo `riesgo` (`materialidad` upsert 1:1 con `fase_id`, dos pasos global+desempeño; `riesgo` primer CRUD real del proyecto) — fórmulas confirmadas con dos documentos reales de la cátedra (un Excel de materialidad y un `.xlsm` de evaluación de riesgos)
+  - [x] `riesgo.puntuacion` — primera columna `GENERATED ALWAYS` de Postgres mapeada en el proyecto, con `@Generated` de Hibernate; verificada con un test dedicado
+  - [x] `GET /fases/{id}/riesgos/mapa-calor` — 25 celdas (grilla 5×5), sin bandas de color calculadas en el backend (decisión del usuario, no hay norma que las defina)
+  - [x] Migraciones nuevas `V2__evidencia_contexto_materialidad.sql` y `V3__materialidad_desempeno.sql`, ambas aditivas — primeras después de `V1__baseline.sql`
+  - [x] `riesgo` sin `@Version` (el esquema base no tiene columna de versión ahí) — aceptado como limitación conocida, ver deuda técnica
+  - [x] 13 tests de integración nuevos, 61/61 pasando en total
+  - [x] Verificación manual completa con `curl` contra la app real: ejemplo numérico del Excel reproducido de punta a punta, CRUD de riesgos + mapa de calor, 409 sobre fase aprobada
 - [x] **Sprint 6 completo (Muestreo de auditoría, sin IA):**
   - [x] Módulo `muestreo` nuevo (`Muestreo` upsert 1:1 con `fase_id`, `PoblacionElemento`, `MuestreoElemento`) — fórmula de muestreo de unidades monetarias (MUM) confirmada con tres Excel reales de la cátedra, ver decisiones
   - [x] `PoblacionExcelParser` (POI, sin acceso a BD): vista previa cruda de las primeras ~15 filas sin persistir nada, y parseo real con mapeo de fila-encabezado + columnas indicadas por el usuario (los Excel de población reales no tienen layout fijo — visto literalmente en el Excel de BEBA, columnas no contiguas)
@@ -107,6 +115,7 @@
   - [x] 22 tests de integración nuevos (`HallazgoControllerTest`, `DiccionarioControllerTest`, `EvaluacionControllerTest`, `MpaControllerTest`) — 97/97 pasando en total
   - [x] Documentación OpenAPI de los 12 endpoints nuevos
   - [x] Verificación manual completa con `curl` contra la app real: documento real subido y descargado byte a byte, video con enlace externo, usuario normal no puede escribir en el diccionario, hallazgo creado por un miembro cualquiera, evaluación con nota 100 exacta aceptada y 150 rechazada, MPA final bloquea automático mientras que el programa de auditoría no
+- [x] **Adenda post-7A: Ciclos de auditoría** — catálogo `ciclo_auditoria` por proyecto (módulo nuevo `ciclo`) + `evidencia.ciclo_id` opcional (`ON DELETE SET NULL`), para emparejar cuestionarios (3.1) y flujogramas (3.2) del mismo ciclo de negocio sin obligar a que ambos existan. Migración `V6__ciclo_auditoria.sql`. Detalle completo abajo en "Notas de la última sesión"
 
 ### En curso
 
@@ -160,7 +169,7 @@ Muéstrame el plan antes de escribir código.
 - [x] **Adenda:** fase padre 5 dividida en `5.1` (Programas de auditoría, solo subida vía `POST /evidencias` genérico, sin envoltorio) y `5.2` (Elaboración del MPA) — se sacó `POST /fases/{id}/programas-auditoria` de `mpa` por quedar redundante. `FaseCatalogo.java` pasa de 10 a 11 sub-fases, sin migración (catálogo en Java, no en el esquema)
 - [x] 22 tests de integración nuevos (96/96 tras sacar el test del endpoint eliminado en la adenda, sin sumar tests nuevos ahí)
 - [x] Verificación manual con `curl` contra la app real: documento real + video con enlace externo, evaluación con nota 100 exacta, MPA final bloquea automático, y (adenda) programa de auditoría subido directo a 5.1 sin pasar por `mpa`
-- [x] Commit hecho: `feat: sprint 7a - hallazgos, diccionario, evaluacion, mpa y division de la fase 5` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `hallazgos, diccionario, evaluacion, mpa y division de la fase 5` (commit `9b71290`)
 
 ---
 
@@ -260,7 +269,7 @@ Muéstrame el plan antes de escribir código.
 - [x] Recalcular `proyecto.estado` (agregado) cuando cambia el estado de alguna fase, con la fórmula sugerida de `HANDOFF.md` §6
 - [x] Tests de integración sobre la máquina de estados y sobre la ausencia de desbloqueo secuencial (13/13 pasando, 34/34 en total)
 - [x] `GET /notificaciones` + `PATCH /notificaciones/{id}/leer` (agregado, no estaba en el DoD original — contraparte necesaria de las notificaciones que este sprint empieza a escribir)
-- [ ] Commit hecho: `feat: sprint 3 - motor de flujo, historial y notificaciones` — **pendiente, a confirmar con el usuario**
+- [x] Commit hecho: `motor de flujo, historial y notificaciones` (commit `193beeb`)
 
 ---
 
@@ -466,8 +475,16 @@ Docker Desktop se cayó de nuevo entre turnos de esta sesión (mismo patrón con
 
 Al repasar en voz alta cómo funciona la subida de evidencias en todo el flujo, el usuario preguntó puntualmente si `flujograma` (fase 3.2) ya estaba soportado. Estaba (el enum `ContextoEvidencia.FLUJOGRAMA` y el valor `'flujograma'` del `CHECK` ya existían desde `V1__baseline.sql`, mismo código genérico que `CUESTIONARIO_CI`), pero ningún test lo ejercitaba con ese valor puntual — se agregó `EvidenciaControllerTest.subirFlujogramaConContextoEspecifico` para cerrar ese hueco de cobertura. 97/97 tests en total.
 
-La base de Docker Compose queda corriendo para la siguiente sesión; la app quedó detenida. Pendiente: el usuario debe hacer el commit del Sprint 7A (con este ajuste incluido) manualmente (mensaje sugerido: `feat: sprint 7a - hallazgos, diccionario, evaluacion, mpa y division de la fase 5`).
+La base de Docker Compose queda corriendo para la siguiente sesión; la app quedó detenida. El usuario hizo el commit del Sprint 7A completo (incluida la división de la fase 5 y el test de flujograma) manualmente (`9b71290`, mensaje `hallazgos, diccionario, evaluacion, mpa y division de la fase 5`).
 
-Pendiente inmediato: Sprint 7B (generación del `.docx` del MPA) — bloqueado hasta que llegue la plantilla real con marcadores.
+**Sesión nueva (31 de agosto, después del commit `9b71290`):** conversación exploratoria sobre el flujo del MPA (confirmó que el diseño ya contemplado — generar borrador, descargar, editar fuera del sistema, subir versión final — coincide con lo que pide el usuario) derivó en una pregunta sobre flujogramas: en una auditoría real se sube más de un flujograma y más de un cuestionario de control interno (uno por cada ciclo de negocio de la organización auditada — compras, ventas, nómina...), y hoy `evidencia` no tenía forma de distinguirlos más allá del nombre del archivo.
 
-Pendiente inmediato: arrancar el Sprint 7 (MPA y cierre) — sin documentos de referencia analizados todavía, a diferencia de los Sprints 5 y 6.
+Se evaluaron dos diseños: título/descripción como texto libre en `evidencia`, vs. un catálogo de ciclos. Se descartó el texto libre porque no garantiza que el cuestionario y el flujograma del mismo ciclo usen exactamente el mismo nombre (p. ej. "Compras" vs. "Ciclo de Compras y Pagos") — sin eso, emparejarlos en la UI no es confiable. El usuario confirmó que quería el emparejamiento, pero **no obligatorio** (puede haber ciclos con solo cuestionario, solo flujograma, o ninguno todavía), y que el mismo problema aplica a cualquier otra fase con subida múltiple (EEFF, programas de auditoría), no solo cuestionarios/flujogramas.
+
+Se planificó (`EnterPlanMode`/`ExitPlanMode`) e implementó: módulo nuevo `ciclo` (`CicloAuditoria` — CRUD real proyecto-scoped, mismo molde que `hallazgo`: `GET/POST /proyectos/{id}/ciclos`, `PUT/DELETE /ciclos/{id}`, `esMiembro`/`esMiembroDeCiclo` nuevo en `ProyectoSecurity`, nombre único por proyecto vía `existsByProyectoIdAndNombre` → 409 si se repite); columna `evidencia.ciclo_id` (nullable, `ON DELETE SET NULL` — la opcionalidad en ambos sentidos sale gratis de ese constraint: borrar un ciclo no borra evidencia, solo la desetiqueta); `POST /evidencias` y `GET /proyectos/{id}/evidencias` ganaron un parámetro `cicloId` opcional (el segundo lo usa como filtro adicional, vía una query JPQL con `:param IS NULL OR campo = :param` que reemplazó los dos métodos de repositorio con/sin contexto). Migración `V6__ciclo_auditoria.sql`, aditiva.
+
+105/105 tests pasando (8 nuevos: 6 de `CicloAuditoriaControllerTest` + 2 en `EvidenciaControllerTest` para el emparejamiento y el caso sin `cicloId`), verificados con `mvn clean test` desde cero. Verificación manual completa con `curl` contra la app real: se creó un ciclo "Compras", se subió un cuestionario (3.1) y un flujograma (3.2) con el mismo `cicloId`, `GET .../evidencias?cicloId=` devolvió ambos sin importar el contexto, se subió un tercer archivo sin `cicloId` (funcionó igual que siempre), se borró el ciclo y se confirmó que los tres archivos siguen existiendo (el par emparejado quedó con `cicloId=null`, exactamente el comportamiento no-obligatorio pedido).
+
+`HANDOFF.md` actualizado (tabla de endpoints de evidencia + tabla nueva de ciclos, con nota `[ACTUALIZACIÓN — 2026-08-31]`).
+
+Pendiente inmediato: el usuario todavía no hizo el commit de este cambio (ciclos de auditoría) — avisar cuando lo pida. Después de eso, sigue Sprint 7B (generación del `.docx` del MPA), bloqueado hasta que llegue la plantilla real con marcadores.

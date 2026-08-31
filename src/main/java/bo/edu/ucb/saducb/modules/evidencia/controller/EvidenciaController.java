@@ -38,21 +38,26 @@ public class EvidenciaController {
 	@PostMapping(value = "/api/v1/evidencias", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#faseId, authentication)")
-	@Operation(summary = "Subir una evidencia", description = "Multipart: archivo + faseId + contexto.")
+	@Operation(
+			summary = "Subir una evidencia",
+			description = "Multipart: archivo + faseId + contexto + cicloId opcional (para emparejar con otra evidencia del mismo ciclo de negocio).")
 	public EvidenciaResponse subir(
 			@RequestParam("archivo") MultipartFile archivo,
 			@RequestParam Long faseId,
 			@RequestParam ContextoEvidencia contexto,
+			@RequestParam(required = false) Long cicloId,
 			@AuthenticationPrincipal CustomUserDetails principal) {
-		return evidenciaService.subir(archivo, faseId, contexto, principal.getUsuario().getId());
+		return evidenciaService.subir(archivo, faseId, contexto, cicloId, principal.getUsuario().getId());
 	}
 
 	@GetMapping("/api/v1/proyectos/{id}/evidencias")
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Listar evidencias de un proyecto", description = "Filtro opcional por contexto.")
+	@Operation(summary = "Listar evidencias de un proyecto", description = "Filtros opcionales por contexto y por ciclo de auditoría.")
 	public List<EvidenciaResponse> listarPorProyecto(
-			@PathVariable Long id, @RequestParam(required = false) ContextoEvidencia contexto) {
-		return evidenciaService.listarPorProyecto(id, contexto);
+			@PathVariable Long id,
+			@RequestParam(required = false) ContextoEvidencia contexto,
+			@RequestParam(required = false) Long cicloId) {
+		return evidenciaService.listarPorProyecto(id, contexto, cicloId);
 	}
 
 	@GetMapping("/api/v1/evidencias/{id}/download")

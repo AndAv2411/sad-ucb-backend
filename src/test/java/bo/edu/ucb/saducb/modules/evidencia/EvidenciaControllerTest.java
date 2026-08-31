@@ -160,6 +160,69 @@ class EvidenciaControllerTest {
 				.andExpect(jsonPath("$[0].nombreArchivo").value("flujograma.pdf"));
 	}
 
+	// Un cuestionario (3.1) y un flujograma (3.2) subidos con el mismo cicloId se pueden recuperar
+	// juntos vía el filtro ?cicloId=, sin importar que tengan contextos distintos.
+	@Test
+	void emparejaEvidenciaDelMismoCicloEntreContextosDistintos() throws Exception {
+		Escenario e = armarEscenario();
+		Long faseFlujograma = faseRepository.findByProyectoIdOrderByOrden(e.proyectoId()).stream()
+				.filter(f -> f.getCodigo().equals("3.2"))
+				.findFirst()
+				.orElseThrow()
+				.getId();
+
+		String cicloCreado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"nombre":"Compras","descripcion":"Ciclo de compras y pagos"}"""))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(cicloCreado, "$.id")).longValue();
+
+		MockMultipartFile cuestionario =
+				new MockMultipartFile("archivo", "cuestionario-compras.pdf", "application/pdf", "cuestionario".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(cuestionario)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "CUESTIONARIO_CI")
+						.param("cicloId", cicloId.toString())
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.cicloId").value(cicloId));
+
+		MockMultipartFile flujograma =
+				new MockMultipartFile("archivo", "flujograma-compras.pdf", "application/pdf", "flujograma".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(flujograma)
+						.param("faseId", faseFlujograma.toString())
+						.param("contexto", "FLUJOGRAMA")
+						.param("cicloId", cicloId.toString())
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.cicloId").value(cicloId));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?cicloId=" + cicloId)
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(2));
+	}
+
+	// cicloId es opcional: subir sin especificarlo sigue funcionando igual que antes (evidencia.ciclo_id queda null).
+	@Test
+	void subirSinCicloIdSigueFuncionando() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "sin-ciclo.pdf", "application/pdf", "x".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "CUESTIONARIO_CI")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.cicloId").doesNotExist());
+	}
+
 	// Un tipo de archivo fuera de la whitelist configurada (ej. un .exe) rechaza con 400 antes de guardarlo.
 	@Test
 	void subirConMimeNoPermitidoDevuelve400() throws Exception {

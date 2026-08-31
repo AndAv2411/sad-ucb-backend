@@ -1,8 +1,10 @@
 package bo.edu.ucb.saducb.modules.evidencia.service;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
+import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.EvidenciaNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
+import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.evidencia.dto.EvidenciaResponse;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
@@ -29,6 +31,7 @@ public class EvidenciaService {
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
 	private final StorageService storageService;
+	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final long maxTamanoBytes;
 	private final Set<String> tiposMimePermitidos;
 
@@ -37,18 +40,21 @@ public class EvidenciaService {
 			FaseRepository faseRepository,
 			FaseService faseService,
 			StorageService storageService,
+			CicloAuditoriaRepository cicloAuditoriaRepository,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes,
 			@Value("${sad-ucb.storage.tipos-mime-permitidos}") String tiposMimePermitidosCsv) {
 		this.evidenciaRepository = evidenciaRepository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.storageService = storageService;
+		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.maxTamanoBytes = maxTamanoBytes;
 		this.tiposMimePermitidos = Set.of(tiposMimePermitidosCsv.split(","));
 	}
 
 	@Transactional
-	public EvidenciaResponse subir(MultipartFile archivo, Long faseId, ContextoEvidencia contexto, Long usuarioId) {
+	public EvidenciaResponse subir(
+			MultipartFile archivo, Long faseId, ContextoEvidencia contexto, Long cicloId, Long usuarioId) {
 		faseService.validarNoAprobada(faseId);
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		validarArchivo(archivo);
@@ -66,6 +72,7 @@ public class EvidenciaService {
 		Evidencia evidencia = new Evidencia();
 		evidencia.setProyectoId(fase.getProyectoId());
 		evidencia.setFaseId(faseId);
+		evidencia.setCicloId(resolverCicloId(cicloId, fase.getProyectoId()));
 		evidencia.setContexto(contexto);
 		evidencia.setNombreArchivo(archivo.getOriginalFilename());
 		evidencia.setUrlStorage(urlStorage);
@@ -75,11 +82,21 @@ public class EvidenciaService {
 		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
 	}
 
-	public List<EvidenciaResponse> listarPorProyecto(Long proyectoId, ContextoEvidencia contexto) {
-		List<Evidencia> evidencias = contexto == null
-				? evidenciaRepository.findByProyectoIdOrderBySubidoEnDesc(proyectoId)
-				: evidenciaRepository.findByProyectoIdAndContextoOrderBySubidoEnDesc(proyectoId, contexto);
-		return evidencias.stream().map(EvidenciaResponse::desde).toList();
+	public List<EvidenciaResponse> listarPorProyecto(Long proyectoId, ContextoEvidencia contexto, Long cicloId) {
+		return evidenciaRepository.buscar(proyectoId, contexto, cicloId).stream()
+				.map(EvidenciaResponse::desde)
+				.toList();
+	}
+
+	private Long resolverCicloId(Long cicloId, Long proyectoId) {
+		if (cicloId == null) {
+			return null;
+		}
+		return cicloAuditoriaRepository
+				.findById(cicloId)
+				.filter(ciclo -> ciclo.getProyectoId().equals(proyectoId))
+				.orElseThrow(() -> new CicloAuditoriaNoEncontradoException(cicloId))
+				.getId();
 	}
 
 	public DescargaEvidencia descargar(Long id) {

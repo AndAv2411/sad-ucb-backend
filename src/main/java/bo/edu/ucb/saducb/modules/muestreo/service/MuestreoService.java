@@ -97,7 +97,7 @@ public class MuestreoService {
 			throw new ArchivoInvalidoException("El archivo no contiene filas de datos válidas");
 		}
 
-		evidenciaService.subir(archivo, faseId, ContextoEvidencia.POBLACION_MUESTREO, usuarioId);
+		evidenciaService.subir(archivo, faseId, ContextoEvidencia.POBLACION_MUESTREO, null, usuarioId);
 
 		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseGet(() -> {
 			Muestreo nuevo = new Muestreo();

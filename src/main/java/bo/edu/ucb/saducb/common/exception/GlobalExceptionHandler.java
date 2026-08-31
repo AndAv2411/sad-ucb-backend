@@ -138,6 +138,16 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.BAD_REQUEST, "Configuración de muestreo inválida", ex.getMessage());
 	}
 
+	@ExceptionHandler(CicloAuditoriaNoEncontradoException.class)
+	public ProblemDetail manejarCicloAuditoriaNoEncontrado(CicloAuditoriaNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Ciclo de auditoría no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(CicloAuditoriaYaExisteException.class)
+	public ProblemDetail manejarCicloAuditoriaYaExiste(CicloAuditoriaYaExisteException ex) {
+		return problema(HttpStatus.CONFLICT, "Ciclo de auditoría duplicado", ex.getMessage());
+	}
+
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
 	public ProblemDetail manejarArchivoDemasiadoGrande(MaxUploadSizeExceededException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", "El archivo supera el tamaño máximo permitido");

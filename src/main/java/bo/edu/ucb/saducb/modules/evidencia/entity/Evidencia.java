@@ -27,6 +27,9 @@ public class Evidencia {
 	@Column(name = "fase_id")
 	private Long faseId;
 
+	@Column(name = "ciclo_id")
+	private Long cicloId;
+
 	@Column(name = "contexto", nullable = false, length = 40)
 	private ContextoEvidencia contexto;
 
