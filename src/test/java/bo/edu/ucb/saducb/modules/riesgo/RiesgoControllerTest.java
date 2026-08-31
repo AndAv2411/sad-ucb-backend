@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.riesgo;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
+import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
@@ -21,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,6 +47,9 @@ class RiesgoControllerTest {
 
 	@Autowired
 	private FaseRepository faseRepository;
+
+	@Autowired
+	private RiesgoRepository riesgoRepository;
 
 	private Usuario crearUsuario() {
 		Usuario usuario = new Usuario();
@@ -240,6 +247,29 @@ class RiesgoControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(crearRiesgoJson(2, 2)))
 				.andExpect(status().isForbidden());
+	}
+
+	// @Version sobre actualizado_en detecta ediciones concurrentes de un riesgo, igual que en materialidad.
+	@Test
+	void bloqueoOptimistaRechazaLaSegundaEscrituraConcurrente() throws Exception {
+		Escenario e = armarEscenario();
+		String response = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(1, 1)))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+
+		Riesgo copiaA = riesgoRepository.findById(riesgoId).orElseThrow();
+		Riesgo copiaB = riesgoRepository.findById(riesgoId).orElseThrow();
+
+		copiaA.setComentarios("Editado por A");
+		riesgoRepository.save(copiaA);
+
+		copiaB.setComentarios("Editado por B (stale)");
+		assertThrows(OptimisticLockingFailureException.class, () -> riesgoRepository.save(copiaB));
 	}
 
 	// esMiembroDeRiesgo resuelve riesgo->fase->proyecto antes de autorizar: si el riesgo no existe, el chequeo

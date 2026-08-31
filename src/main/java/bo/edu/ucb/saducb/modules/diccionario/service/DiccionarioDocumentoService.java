@@ -70,6 +70,7 @@ public class DiccionarioDocumentoService {
 			validarArchivo(archivo);
 			String rutaObjeto = "diccionario/%s-%s".formatted(UUID.randomUUID(), archivo.getOriginalFilename());
 			documento.setUrlStorage(storageService.subir(rutaObjeto, leerBytes(archivo), archivo.getContentType()));
+			documento.setTipoMime(archivo.getContentType());
 		}
 
 		diccionarioDocumentoRepository.save(documento);
@@ -81,7 +82,9 @@ public class DiccionarioDocumentoService {
 		if (documento.getCategoria() == CategoriaDiccionario.VIDEO) {
 			throw new ArchivoInvalidoException("Este documento es un enlace externo, no tiene descarga");
 		}
-		String tipoMime = MIME_POR_EXTENSION.getOrDefault(extension(documento.getNombre()), "application/octet-stream");
+		String tipoMime = documento.getTipoMime() != null
+				? documento.getTipoMime()
+				: MIME_POR_EXTENSION.getOrDefault(extension(documento.getNombre()), "application/octet-stream");
 		return storageService
 				.generarUrlFirmada(documento.getUrlStorage())
 				.map(urlFirmada -> new DescargaDiccionario(Optional.of(urlFirmada), null, tipoMime, documento.getNombre()))

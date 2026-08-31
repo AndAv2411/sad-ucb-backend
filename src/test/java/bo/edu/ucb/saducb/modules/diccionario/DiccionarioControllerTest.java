@@ -93,6 +93,30 @@ class DiccionarioControllerTest {
 		assertThat(new String(descargado, StandardCharsets.UTF_8)).isEqualTo("contenido de la plantilla");
 	}
 
+	// La descarga usa el MIME real guardado al subir, no uno adivinado por la extensión del nombre:
+	// se sube "plantilla.docx" con contentType application/pdf (nombre y contenido real no coinciden
+	// a propósito) y el Content-Type de la descarga debe ser el real (application/pdf), no el que
+	// adivinaría la tabla de fallback por extensión (el de .docx).
+	@Test
+	void descargaUsaElMimeRealNoElAdivinadoPorExtension() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "plantilla.docx", "application/pdf", "x".getBytes());
+
+		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
+						.file(archivo)
+						.param("categoria", "DOCUMENTO")
+						.param("nombre", "Plantilla con extension enganosa")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long id = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		mockMvc.perform(get("/api/v1/diccionario/" + id + "/download").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().contentType("application/pdf"));
+	}
+
 	// categoria=VIDEO no sube ningun archivo — url_storage guarda el enlace externo tal cual.
 	@Test
 	void subirVideoConUrlExterna() throws Exception {

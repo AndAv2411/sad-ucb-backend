@@ -36,6 +36,9 @@ public class DiccionarioDocumento {
 	@Column(name = "url_storage", length = 500, nullable = false)
 	private String urlStorage;
 
+	@Column(name = "tipo_mime", length = 100)
+	private String tipoMime;
+
 	@Column(name = "subido_por", nullable = false)
 	private Long subidoPor;
 

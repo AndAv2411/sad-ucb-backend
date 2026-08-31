@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.OffsetDateTime;
 import lombok.Getter;
 import lombok.Setter;
@@ -64,10 +65,17 @@ public class Riesgo {
 	@Column(name = "creado_en", nullable = false, updatable = false)
 	private OffsetDateTime creadoEn;
 
+	@Version
+	@Column(name = "actualizado_en", nullable = false)
+	private OffsetDateTime actualizadoEn;
+
 	@PrePersist
 	void alCrear() {
 		if (creadoEn == null) {
 			creadoEn = OffsetDateTime.now();
+		}
+		if (actualizadoEn == null) {
+			actualizadoEn = OffsetDateTime.now();
 		}
 	}
 }
