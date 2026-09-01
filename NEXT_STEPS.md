@@ -8,8 +8,8 @@
 
 ## Estado actual
 
-**Última actualización:** 31 de agosto de 2026
-**Sprint activo:** Sprint 7A — Hallazgos, diccionario, evaluación y MPA (sin generación de .docx)
+**Última actualización:** 1 de septiembre de 2026
+**Sprint activo:** Sprint 7B — Generación del borrador del MPA en `.docx`
 **Estado:** completado
 
 ### Completado
@@ -115,33 +115,36 @@
   - [x] 22 tests de integración nuevos (`HallazgoControllerTest`, `DiccionarioControllerTest`, `EvaluacionControllerTest`, `MpaControllerTest`) — 97/97 pasando en total
   - [x] Documentación OpenAPI de los 12 endpoints nuevos
   - [x] Verificación manual completa con `curl` contra la app real: documento real subido y descargado byte a byte, video con enlace externo, usuario normal no puede escribir en el diccionario, hallazgo creado por un miembro cualquiera, evaluación con nota 100 exacta aceptada y 150 rechazada, MPA final bloquea automático mientras que el programa de auditoría no
-- [x] **Adenda post-7A: Ciclos de auditoría** — catálogo `ciclo_auditoria` por proyecto (módulo nuevo `ciclo`) + `evidencia.ciclo_id` opcional (`ON DELETE SET NULL`), para emparejar cuestionarios (3.1) y flujogramas (3.2) del mismo ciclo de negocio sin obligar a que ambos existan. Migración `V6__ciclo_auditoria.sql`. Detalle completo abajo en "Notas de la última sesión"
+- [x] **Adenda post-7A: Ciclos de auditoría** — catálogo `ciclo_auditoria` por proyecto (módulo nuevo `ciclo`) + `evidencia.ciclo_id` opcional (`ON DELETE SET NULL`), para emparejar cuestionarios (3.1) y flujogramas (3.2) del mismo ciclo de negocio sin obligar a que ambos existan. Migración `V6__ciclo_auditoria.sql`
+- [x] **Deuda técnica cerrada (misma sesión, sin bloqueo externo)**: bloqueo optimista en `riesgo` (migración `V7`), columna de MIME real en `diccionario_documento` (migración `V8`), validación de `pom.xml` contra Maven Central (sin cambios de código, solo confirmación)
+- [x] **Sprint 7B completo (Generación del borrador del MPA en `.docx`):** `GET /fases/{id}/mpa/borrador` compila datos de fases anteriores en un `.docx` generado con Apache POI XWPF (sin plantilla subida — se construye programáticamente). Detalle completo abajo en "Notas de la última sesión"
 
 ### En curso
 
-Nada todavía. Siguiente paso: Sprint 7B — generación real del borrador del MPA en `.docx`, bloqueado hasta que llegue la plantilla con marcadores.
+Nada todavía. Con el Sprint 7B cerrado, no queda ningún sprint planificado pendiente — solo el sprint final de IA (sin fecha, a definir cuando se resuelva el pago de la API de Gemini).
 
 ---
 
-## Próximo sprint: Sprint 7B — Generación del borrador del MPA (.docx)
+## Sprint 7B — completado (referencia histórica)
 
-**Objetivo:** `GET /fases/{id}/mpa/borrador` — la única pieza que quedó fuera del Sprint 7A. Genera el `.docx` compilando información de fases anteriores sobre una plantilla con marcadores (`HANDOFF.md` §13: "un `.docx` base con placeholders que el backend rellena").
+**Objetivo:** `GET /fases/{id}/mpa/borrador` — la única pieza que quedó fuera del Sprint 7A. El bloqueo original ("falta la plantilla real del `.docx`") se resolvió analizando dos MPA reales que el usuario proporcionó, en vez de esperar una plantilla en blanco con marcadores.
 
-**Bloqueado por un solo punto, sin resolver todavía:** la plantilla real del `.docx` (o al menos el mockup de esa pantalla), con los nombres exactos de los marcadores — y, si es posible, un ejemplo de un MPA ya compilado, para saber qué dato de qué fase va en qué sección exacta. Sin esto no se puede planificar en serio; inventar la estructura sería el mismo riesgo que se evitó yendo a los Excel reales en los Sprints 5 y 6.
+### Decisiones confirmadas con el usuario durante este sprint
 
-### Prompt para la siguiente sesión
+- **No hace falta una plantilla subida con marcadores**: Apache POI XWPF (ya elegido desde el 19 de agosto) construye el `.docx` programáticamente en Java, sección por sección — la estructura que salió de analizar los dos ejemplos reales *es* el diseño, no un archivo aparte.
+- **Estructura del documento**: mapeada sección por sección contra los ejemplos — antecedentes, objetivos, alcance, equipo, presupuesto de tiempo, informes a emitir, materialidad y valoración del riesgo se compilan automático desde datos ya cargados; origen de la auditoría, metodología, normas aplicables y honorarios quedan como subtítulo sugerido vacío (`[Completar]`) para llenar en Word.
+- **Equipo de trabajo**: se compila de `equipo_encargo` (fase 2.1, texto libre) + una nota fija de revisión — se descartó comparar automáticamente contra `proyecto_miembro` (el roster real de RBAC) porque no hay una clave confiable para emparejar nombres libres contra usuarios del sistema. Sí se sugirió como mejora de frontend (no de este sprint) precargar `equipo_encargo` con los datos de `proyecto_miembro` como valores iniciales editables.
+- **Sin persistencia**: cada `GET` genera el `.docx` al vuelo con los datos más recientes, no se guarda como `evidencia` (aunque el `CHECK` de `evidencia.contexto` ya tenía `'mpa_borrador'` reservado desde el baseline) — evita acumular archivos viejos cada vez que el usuario lo descarga para revisar avances.
+- **Placeholders, no errores**: donde falte un dato de una fase que aún no se llenó, se imprime `(pendiente)` en itálica gris en vez de fallar — confirmado con un test dedicado que genera el borrador sobre un proyecto recién creado, sin nada cargado.
 
-```
-Lee HANDOFF.md y NEXT_STEPS.md en la raíz del proyecto.
+### Definition of done
 
-Implementa el Sprint 7B (generación del borrador del MPA en .docx) según HANDOFF.md
-sección 13 ("Generación del .docx del MPA").
-
-Antes de planificar, preguntame si ya llegó la plantilla real del .docx con marcadores,
-o un ejemplo de un MPA ya compilado — es el único bloqueo de este sprint.
-
-Muéstrame el plan antes de escribir código.
-```
+- [x] `MpaBorradorGenerator` (`@Component`, sin acceso a BD, mismo espíritu que `PoblacionExcelParser`): arma el `.docx` con `XWPFDocument`/`XWPFTable` a partir de un record `MpaBorradorDatos`
+- [x] `MpaBorradorService`: junta los datos de cada fase (`entorno_externo`, `naturaleza_entidad`, `alcance_objetivo`+`equipo_encargo`, `tiempo_recurso`+sucursales+entregables, `materialidad`, `riesgo`, conteo de evidencia de cuestionarios/flujogramas) resolviendo el `faseId` de cada una vía `FaseCatalogo`
+- [x] `GET /fases/{id}/mpa/borrador` en `MpaController`, mismo guard (`esMiembroDeFase`) que el resto del módulo — devuelve el `.docx` con los headers correctos (`Content-Type` de Word, `Content-Disposition: attachment`)
+- [x] 2 tests de integración nuevos (`MpaControllerTest`) — con datos previos reales (parsea el `.docx` de vuelta con `XWPFWordExtractor` y verifica que los valores compilados aparecen) y sin ningún dato previo (confirma que no explota, solo placeholders) — 109/109 pasando en total
+- [x] Verificación manual con `curl` contra la app real: proyecto sin datos → `.docx` válido con placeholders en todas las secciones; mismo proyecto con antecedentes/equipo/materialidad/riesgo cargados → los valores reales aparecen compilados en las secciones correspondientes, con un ajuste hecho en el camino (la fila de materialidad con rango no llenado mostraba texto vacío en vez de `(pendiente)`, corregido y reverificado)
+- [x] Commit hecho: *(pendiente — el usuario todavía no lo hizo)*
 
 ---
 
@@ -435,7 +438,7 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [x] ~~`riesgo` no tiene bloqueo optimista~~ — resuelto 2026-08-31: migración `V7__riesgo_actualizado_en.sql` agrega `actualizado_en`, `@Version` en `Riesgo.java` igual al resto de las entidades de contenido
 - [ ] El mapa de calor no tiene bandas de color definidas por ninguna norma ni documento — queda como decisión visual del frontend. Si el Dr. Mendoza pide una clasificación formal "bajo/moderado/alto" más adelante, es un cambio aislado del frontend, no del backend
 - [ ] `MultipartFile.getBytes()` se llama dos veces en `MuestreoService.subirPoblacion` (una para parsear, otra dentro de `EvidenciaService.subir`) — seguro en la práctica con las implementaciones de multipart de Spring (bufferizadas), pero no es una única lectura garantizada. Si se vuelve un problema real, la solución es un overload de `EvidenciaService.subir` que reciba `byte[]` en vez de `MultipartFile`
-- [ ] Sprint 7B (generación del borrador del MPA en `.docx`) bloqueado — falta la plantilla real con marcadores (o al menos el mockup de esa pantalla) y, si es posible, un ejemplo de un MPA ya compilado. Sin esto no conviene planificar el mapeo campo→sección a ciegas
+- [x] ~~Sprint 7B (generación del borrador del MPA en `.docx`) bloqueado~~ — resuelto 2026-09-01: no hacía falta una plantilla en blanco con marcadores, se construye programáticamente con POI XWPF a partir de la estructura de dos MPA reales que el usuario proporcionó (ver la sección histórica del Sprint 7B)
 - [x] ~~`diccionario_documento` no tiene columna de tipo MIME~~ — resuelto 2026-08-31: migración `V8__diccionario_documento_tipo_mime.sql` agrega `tipo_mime` (nullable, sin backfill); `DiccionarioDocumentoService` lo guarda al subir un `DOCUMENTO` y lo prefiere sobre `MIME_POR_EXTENSION`, que se mantiene solo como fallback para filas legacy
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
@@ -503,4 +506,12 @@ Se planificó (`EnterPlanMode`/`ExitPlanMode`) e implementó: migración `V8__di
 
 **Misma sesión, después del fix del diccionario:** se cerró el último ítem de deuda técnica sin bloqueo externo — validar `pom.xml` contra Maven Central. No fue una tarea de código: se confirmó contra `repo1.maven.org` que las 5 dependencias con versión fijada a mano (`springdoc-openapi-starter-webmvc-ui`, `jjwt-api/impl/jackson`, `google-cloud-storage`, `poi-ooxml`, `caffeine`) existen de verdad y son resolubles (lo cual ya estaba implícitamente probado por cada `mvn clean test` exitoso de la sesión, pero no confirmado explícitamente contra el índice). Se documentaron los gaps de versión frente a la última disponible (`google-cloud-storage` es la más atrasada, 2.42.0 vs 2.72.0) y se decidió no actualizar nada sin una razón concreta — todo funciona y está probado, y subir versiones cerca del deadline de noviembre es riesgo sin beneficio claro. Sin tests nuevos (no hubo cambio de código).
 
-Pendiente inmediato: el usuario todavía no hizo el commit de los dos cambios anteriores (columna de MIME en `diccionario_documento`, bloqueo optimista en `riesgo`) ni este (documentación de la validación del `pom.xml`, que no toca código). Con esto se agota la lista de deuda técnica sin bloqueo externo — lo único que queda pendiente es Sprint 7B (generación del `.docx` del MPA), bloqueado hasta que llegue la plantilla real con marcadores.
+**Misma sesión, después de agotar la deuda técnica:** el usuario preguntó si le faltaba algo más para el Sprint 7B. En vez de esperar más, proporcionó dos MPA reales (`0203_5-plan-de-auditoria-financiera.docx`, un plan corto y directo, y `0202_2021_estrategia_global_plan.pdf`, una tesis de 65 páginas cuyo tramo aplicado —págs. 38-60— es un "Memorando de Planeación" mucho más completo). Se extrajo el texto de ambos (`pdftotext` para el PDF, zipfile+XML del `document.xml` interno para el `.docx`, ya que no hay `python-docx`/`pdfplumber` instalados) y se analizó la estructura real.
+
+De ahí salieron, en conversación con el usuario, las decisiones que resolvieron el bloqueo original del Sprint 7B (no hacía falta una plantilla en blanco con marcadores — ver la sección histórica del Sprint 7B arriba para el detalle completo): estructura del documento sección por sección, fuente de la tabla de equipo (`equipo_encargo` + nota fija, no comparación automática contra `proyecto_miembro`), y decisión de no persistir el borrador como evidencia.
+
+Se planificó (`EnterPlanMode`/`ExitPlanMode`, con exploración directa de las entidades/repositorios de cada fase en vez de agentes — ya se conocía el terreno) e implementó el Sprint 7B completo. 109/109 tests pasando (2 nuevos). Verificación manual con `curl` contra la app real, incluida la descarga del `.docx` real y su inspección con la misma técnica de extracción usada para analizar los ejemplos — encontró y corrigió en el camino el detalle de la fila de materialidad con placeholder faltante (ver Definition of Done del Sprint 7B).
+
+Docker Desktop se cayó de nuevo entre turnos de esta sesión (mismo patrón conocido, ya documentado en memoria) — se reinició sin problemas antes de cada ronda de tests/verificación.
+
+Pendiente inmediato: el usuario todavía no hizo el commit de ninguno de los cuatro cambios de esta sesión (ciclos de auditoría ya sí se commiteó — `2d6ddf6` — pero bloqueo optimista en `riesgo`, columna de MIME en `diccionario_documento`, documentación de `pom.xml`, y el Sprint 7B completo siguen sin commitear). Con el Sprint 7B cerrado, no queda ningún trabajo planificado pendiente — lo único que sigue abierto es el sprint final de IA, sin fecha, a la espera de que se resuelva el método de pago de la API de Gemini.

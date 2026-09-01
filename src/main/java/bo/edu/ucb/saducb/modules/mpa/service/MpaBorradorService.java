@@ -1,0 +1,148 @@
+package bo.edu.ucb.saducb.modules.mpa.service;
+
+import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
+import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
+import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
+import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
+import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
+import bo.edu.ucb.saducb.modules.alcance.repository.AlcanceObjetivoRepository;
+import bo.edu.ucb.saducb.modules.alcance.repository.EquipoEncargoRepository;
+import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoEntregableRepository;
+import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoRepository;
+import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoSucursalRepository;
+import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
+import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
+import bo.edu.ucb.saducb.modules.conocimiento.repository.EntornoExternoCompetidorRepository;
+import bo.edu.ucb.saducb.modules.conocimiento.repository.EntornoExternoRepository;
+import bo.edu.ucb.saducb.modules.conocimiento.repository.NaturalezaEntidadRepository;
+import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
+import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
+import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
+import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class MpaBorradorService {
+
+	private final FaseRepository faseRepository;
+	private final ProyectoRepository proyectoRepository;
+	private final EntornoExternoRepository entornoExternoRepository;
+	private final EntornoExternoCompetidorRepository entornoExternoCompetidorRepository;
+	private final NaturalezaEntidadRepository naturalezaEntidadRepository;
+	private final AlcanceObjetivoRepository alcanceObjetivoRepository;
+	private final EquipoEncargoRepository equipoEncargoRepository;
+	private final TiempoRecursoRepository tiempoRecursoRepository;
+	private final TiempoRecursoSucursalRepository tiempoRecursoSucursalRepository;
+	private final TiempoRecursoEntregableRepository tiempoRecursoEntregableRepository;
+	private final MaterialidadRepository materialidadRepository;
+	private final RiesgoRepository riesgoRepository;
+	private final EvidenciaRepository evidenciaRepository;
+	private final MpaBorradorGenerator mpaBorradorGenerator;
+
+	public MpaBorradorService(
+			FaseRepository faseRepository,
+			ProyectoRepository proyectoRepository,
+			EntornoExternoRepository entornoExternoRepository,
+			EntornoExternoCompetidorRepository entornoExternoCompetidorRepository,
+			NaturalezaEntidadRepository naturalezaEntidadRepository,
+			AlcanceObjetivoRepository alcanceObjetivoRepository,
+			EquipoEncargoRepository equipoEncargoRepository,
+			TiempoRecursoRepository tiempoRecursoRepository,
+			TiempoRecursoSucursalRepository tiempoRecursoSucursalRepository,
+			TiempoRecursoEntregableRepository tiempoRecursoEntregableRepository,
+			MaterialidadRepository materialidadRepository,
+			RiesgoRepository riesgoRepository,
+			EvidenciaRepository evidenciaRepository,
+			MpaBorradorGenerator mpaBorradorGenerator) {
+		this.faseRepository = faseRepository;
+		this.proyectoRepository = proyectoRepository;
+		this.entornoExternoRepository = entornoExternoRepository;
+		this.entornoExternoCompetidorRepository = entornoExternoCompetidorRepository;
+		this.naturalezaEntidadRepository = naturalezaEntidadRepository;
+		this.alcanceObjetivoRepository = alcanceObjetivoRepository;
+		this.equipoEncargoRepository = equipoEncargoRepository;
+		this.tiempoRecursoRepository = tiempoRecursoRepository;
+		this.tiempoRecursoSucursalRepository = tiempoRecursoSucursalRepository;
+		this.tiempoRecursoEntregableRepository = tiempoRecursoEntregableRepository;
+		this.materialidadRepository = materialidadRepository;
+		this.riesgoRepository = riesgoRepository;
+		this.evidenciaRepository = evidenciaRepository;
+		this.mpaBorradorGenerator = mpaBorradorGenerator;
+	}
+
+	@Transactional(readOnly = true)
+	public byte[] generar(Long faseId) {
+		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		Long proyectoId = fase.getProyectoId();
+		Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
+
+		Map<String, Long> faseIdPorCodigo = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
+				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
+
+		EntornoExterno entornoExterno = buscarPorCodigo(faseIdPorCodigo, "1.1", entornoExternoRepository::findByFaseId);
+		List<String> competidores = entornoExterno == null
+				? List.of()
+				: entornoExternoCompetidorRepository.findByEntornoExternoIdOrderByOrden(entornoExterno.getId()).stream()
+						.map(c -> c.getRazonSocial())
+						.toList();
+
+		NaturalezaEntidad naturalezaEntidad = buscarPorCodigo(faseIdPorCodigo, "1.2", naturalezaEntidadRepository::findByFaseId);
+
+		AlcanceObjetivo alcanceObjetivo = buscarPorCodigo(faseIdPorCodigo, "2.1", alcanceObjetivoRepository::findByFaseId);
+		List<EquipoEncargo> equipo = alcanceObjetivo == null
+				? List.of()
+				: equipoEncargoRepository.findByAlcanceObjetivoIdOrderByOrden(alcanceObjetivo.getId());
+
+		TiempoRecurso tiempoRecurso = buscarPorCodigo(faseIdPorCodigo, "2.2", tiempoRecursoRepository::findByFaseId);
+		List<String> sucursales = tiempoRecurso == null
+				? List.of()
+				: tiempoRecursoSucursalRepository.findByTiempoRecursoIdOrderByOrden(tiempoRecurso.getId()).stream()
+						.map(s -> s.getNombreSucursal())
+						.toList();
+		List<TipoEntregable> entregables = tiempoRecurso == null
+				? List.of()
+				: tiempoRecursoEntregableRepository.findByTiempoRecursoId(tiempoRecurso.getId()).stream()
+						.map(e -> e.getTipoEntregable())
+						.toList();
+
+		Materialidad materialidad = buscarPorCodigo(faseIdPorCodigo, "4.1", materialidadRepository::findByFaseId);
+
+		Long fase43 = faseIdPorCodigo.get("4.3");
+		List<bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo> riesgos =
+				fase43 == null ? List.of() : riesgoRepository.findByFaseIdOrderByCreadoEnDesc(fase43);
+
+		long cantidadCuestionarios = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null).size();
+		long cantidadFlujogramas = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.FLUJOGRAMA, null).size();
+
+		MpaBorradorDatos datos = new MpaBorradorDatos(
+				proyecto,
+				entornoExterno,
+				competidores,
+				naturalezaEntidad,
+				alcanceObjetivo,
+				equipo,
+				tiempoRecurso,
+				sucursales,
+				entregables,
+				materialidad,
+				riesgos,
+				cantidadCuestionarios,
+				cantidadFlujogramas);
+		return mpaBorradorGenerator.generar(datos);
+	}
+
+	private <T> T buscarPorCodigo(Map<String, Long> faseIdPorCodigo, String codigo, Function<Long, java.util.Optional<T>> buscador) {
+		Long faseId = faseIdPorCodigo.get(codigo);
+		return faseId == null ? null : buscador.apply(faseId).orElse(null);
+	}
+}

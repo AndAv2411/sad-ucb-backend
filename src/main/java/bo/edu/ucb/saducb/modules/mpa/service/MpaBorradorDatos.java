@@ -1,0 +1,29 @@
+package bo.edu.ucb.saducb.modules.mpa.service;
+
+import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
+import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
+import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
+import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
+import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
+import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
+import java.util.List;
+
+/** Todos los campos que no vienen de una fase con datos cargados llegan null / lista vacía. */
+public record MpaBorradorDatos(
+		Proyecto proyecto,
+		EntornoExterno entornoExterno,
+		List<String> competidores,
+		NaturalezaEntidad naturalezaEntidad,
+		AlcanceObjetivo alcanceObjetivo,
+		List<EquipoEncargo> equipo,
+		TiempoRecurso tiempoRecurso,
+		List<String> sucursales,
+		List<TipoEntregable> entregables,
+		Materialidad materialidad,
+		List<Riesgo> riesgos,
+		long cantidadCuestionarios,
+		long cantidadFlujogramas) {
+}

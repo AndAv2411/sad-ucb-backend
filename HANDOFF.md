@@ -465,13 +465,12 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 | GET | `/fases/{id}/muestreo/resultado` | 4.2.3 |
 | POST | `/fases/{id}/muestreo/confirmar` | 4.2.3 |
 
-### MPA (fase 5)
+### MPA (fase 5.2 — 5.1 "Programas de auditoría" sube directo por `/evidencias`, ver adenda de la fase 5 en `NEXT_STEPS.md`)
 | Método | Endpoint |
 |---|---|
 | GET | `/fases/{id}/mpa` |
-| GET | `/fases/{id}/mpa/borrador` (**genera .docx** compilando fases previas) |
+| GET | `/fases/{id}/mpa/borrador` (**genera .docx** al vuelo compilando fases previas, POI XWPF, sin persistir) |
 | POST | `/fases/{id}/mpa/final` (sube versión final) |
-| POST | `/fases/{id}/programas-auditoria` (sube programas) |
 
 ### Otros
 | Método | Endpoint |
@@ -564,6 +563,8 @@ Usa Apache POI. El mockup muestra 247 registros, pero un estudiante podría subi
 
 ### Generación del .docx del MPA
 Apache POI (XWPF) o docx4j. El enfoque más mantenible es **plantilla con marcadores**: un `.docx` base con placeholders (`{{razon_social}}`, `{{objetivo_principal}}`, etc.) que el backend rellena. Así el docente puede ajustar el formato sin tocar código. El mockup indica que el borrador debe compilar toda la información de fases anteriores y dejar espacios vacíos donde falte.
+
+**[ACTUALIZACIÓN — Sprint 7B, 2026-09-01]:** implementado sin plantilla subida — nunca llegó una plantilla en blanco con marcadores. En su lugar se analizaron dos MPA reales que el usuario proporcionó y se construye el `.docx` **programáticamente** con Apache POI XWPF (`MpaBorradorGenerator`), sección por sección, sin depender de un archivo de plantilla externo. El resultado sí compila fases anteriores y deja placeholders `(pendiente)` donde falte información, tal como pedía este mockup. Se genera al vuelo en cada `GET`, no se persiste como `evidencia`. Ver `NEXT_STEPS.md`, sección histórica del Sprint 7B, para el detalle completo de qué sección sale de qué tabla.
 
 ### Google Cloud Storage
 - Nunca guardes bytes en la BD; solo la ruta del objeto en `evidencia.url_storage`.

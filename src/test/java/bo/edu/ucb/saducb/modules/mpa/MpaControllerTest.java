@@ -1,8 +1,11 @@
 package bo.edu.ucb.saducb.modules.mpa;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,8 +16,11 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.UUID;
+import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -90,6 +96,88 @@ class MpaControllerTest {
 		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
 		// orden 11 = codigo "5.2" (Elaboración del MPA), última de las 11 sub-fases.
 		return new Escenario(token, fases.get(10).getId(), proyectoId);
+	}
+
+	private Long faseId(Long proyectoId, String codigo) {
+		return faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
+				.filter(f -> f.getCodigo().equals(codigo))
+				.findFirst()
+				.orElseThrow()
+				.getId();
+	}
+
+	private String extraerTexto(byte[] docx) throws Exception {
+		try (XWPFDocument documento = new XWPFDocument(new ByteArrayInputStream(docx));
+				XWPFWordExtractor extractor = new XWPFWordExtractor(documento)) {
+			return extractor.getText();
+		}
+	}
+
+	// El borrador compila en el .docx los datos ya cargados en fases anteriores (antecedentes, equipo,
+	// materialidad, riesgos) — cada sección aparece con su valor real, no con el placeholder.
+	@Test
+	void generarBorradorCompilaDatosDeFasesAnteriores() throws Exception {
+		Escenario e = armarEscenario();
+		String nombreUnicoEquipo = "Auditora " + UUID.randomUUID();
+		String descripcionUnicaRiesgo = "Riesgo de sobrevaloracion de inventario " + UUID.randomUUID();
+
+		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "1.1") + "/entorno-externo")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"sectorEconomico":"Comercio de ferreteria","marcoRegulatorioEspecifico":"NIA","factoresEconomicosActuales":"Inflacion","competidores":[]}"""));
+
+		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "2.1") + "/alcance-objetivo")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"objetivoPrincipal":"Emitir opinion sobre razonabilidad","objetivosEspecificos":"Evaluar control interno",\
+						"alcanceTrabajo":"Periodo 2026","equipo":[{"nombre":"%s","cargo":"Auditora Encargada","responsabilidad":"Supervisar","orden":1}]}"""
+						.formatted(nombreUnicoEquipo)));
+
+		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "4.1") + "/materialidad")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"empresaPie":false,"valorBase":100000.00,"porcentajeSeleccionado":0.05,"valorRedondeado":15000.00}"""));
+
+		mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "4.3") + "/riesgos")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"descripcion":"%s","categoria":"Financiero","manejoRiesgo":"MITIGAR","impacto":4,"probabilidad":3,\
+						"estrategiaControl":"Revision periodica","comentarios":null,"referenciaNia":"NIA 315"}"""
+						.formatted(descripcionUnicaRiesgo)));
+
+		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+				.andReturn()
+				.getResponse()
+				.getContentAsByteArray();
+
+		String texto = extraerTexto(docx);
+		assertThat(texto).contains("Comercio de ferreteria");
+		assertThat(texto).contains(nombreUnicoEquipo);
+		assertThat(texto).contains("15000.00");
+		assertThat(texto).contains(descripcionUnicaRiesgo);
+	}
+
+	// Un proyecto recien creado, sin ninguna fase anterior llenada, igual genera un .docx valido —
+	// las secciones sin datos quedan como placeholder en vez de romper la generacion.
+	@Test
+	void generarBorradorSinDatosPreviosNoFalla() throws Exception {
+		Escenario e = armarEscenario();
+
+		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsByteArray();
+
+		String texto = extraerTexto(docx);
+		assertThat(texto).contains("pendiente");
+		assertThat(texto).contains("[Completar]");
 	}
 
 	// El estado del MPA antes de subir nada es 200 con bloqueado=false, no 404.
