@@ -1,0 +1,11 @@
+target/
+data/
+.git/
+.idea/
+.vscode/
+.mvn/wrapper/maven-wrapper.jar
+*.pdf
+*.docx
+*.xlsx
+*.xlsm
+HELP.md

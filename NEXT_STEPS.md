@@ -9,8 +9,8 @@
 ## Estado actual
 
 **Última actualización:** 1 de septiembre de 2026
-**Sprint activo:** Sprint 7B — Generación del borrador del MPA en `.docx`
-**Estado:** completado
+**Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI) completada; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
+**Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01)
 
 ### Completado
 
@@ -121,7 +121,7 @@
 
 ### En curso
 
-Nada todavía. Con el Sprint 7B cerrado, no queda ningún sprint planificado pendiente — solo el sprint final de IA (sin fecha, a definir cuando se resuelva el pago de la API de Gemini).
+Sprint 8 (Hardening) arrancó, dividido en dos tandas por decisión del usuario (2026-09-01, ver tabla de decisiones): la parte que no depende de GCP (`Dockerfile` + CI) ya está resuelta. Falta el despliegue real a Cloud Run + GCS, bloqueado hasta que exista la cuenta de GCP (cotización/pago sin resolver). Mientras tanto, el plan es desarrollar el frontend contra lo que ya existe. El Sprint 9 (IA) sigue pendiente y sin fecha, después del 8 por la decisión de resecuenciamiento del 2026-08-25.
 
 ---
 
@@ -144,7 +144,7 @@ Nada todavía. Con el Sprint 7B cerrado, no queda ningún sprint planificado pen
 - [x] `GET /fases/{id}/mpa/borrador` en `MpaController`, mismo guard (`esMiembroDeFase`) que el resto del módulo — devuelve el `.docx` con los headers correctos (`Content-Type` de Word, `Content-Disposition: attachment`)
 - [x] 2 tests de integración nuevos (`MpaControllerTest`) — con datos previos reales (parsea el `.docx` de vuelta con `XWPFWordExtractor` y verifica que los valores compilados aparecen) y sin ningún dato previo (confirma que no explota, solo placeholders) — 109/109 pasando en total
 - [x] Verificación manual con `curl` contra la app real: proyecto sin datos → `.docx` válido con placeholders en todas las secciones; mismo proyecto con antecedentes/equipo/materialidad/riesgo cargados → los valores reales aparecen compilados en las secciones correspondientes, con un ajuste hecho en el camino (la fila de materialidad con rango no llenado mostraba texto vacío en vez de `(pendiente)`, corregido y reverificado)
-- [x] Commit hecho: *(pendiente — el usuario todavía no lo hizo)*
+- [x] Commit hecho: `MPA` (commit `a48c6d4`) — incluye también los dos MPA reales de referencia (`0202_2021_estrategia_global_plan.pdf`, `0203_5-plan-de-auditoria-financiera.docx`)
 
 ---
 
@@ -352,9 +352,9 @@ Ver `HANDOFF.md` sección 12 para el plan completo con duraciones.
 | 5 | Materialidad, matriz de riesgos, mapa de calor (**sin** integración IA — ver nota abajo) | ✅ Completado |
 | 6 | Muestreo completo (Excel, cálculo, resultado — candidatos por IA quedan afuera, ver nota) | ✅ Completado |
 | 7A | Hallazgos, diccionario, evaluación, MPA (estado + subida final/programas, sin `.docx`) | ✅ Completado |
-| 7B | Generación del borrador del MPA en `.docx` | Próximo (bloqueado por la plantilla) |
-| 8 | Hardening: tests, despliegue a Cloud Run, documentación | Pendiente |
-| 9 (nuevo) | Sprint dedicado a IA: microservicio Python + Gemini API, ambos puntos del candado pedagógico (sugerencia de riesgos y candidatos de muestreo) conectados de una sola vez | Pendiente |
+| 7B | Generación del borrador del MPA en `.docx` | ✅ Completado |
+| 8 | Hardening: tests, despliegue a Cloud Run, documentación | Próximo |
+| 9 (nuevo) | Sprint dedicado a IA: microservicio Python + Gemini API, ambos puntos del candado pedagógico (sugerencia de riesgos y candidatos de muestreo) conectados de una sola vez | Pendiente (después del 8, ver decisión de resecuenciamiento abajo; bloqueado además por el método de pago de Gemini) |
 
 > **Decisión de resecuenciamiento (2026-08-25):** los dos puntos de integración con IA (`HANDOFF.md` §7) se sacan de los Sprints 5 y 6 y se agrupan en un sprint final dedicado, después del Sprint 8. Motivo: el usuario quiere llegar más rápido a un backend+frontend funcional sin IA para que el director (Dr. Javier Mendoza) pueda revisar el avance antes de invertir tiempo en la parte de IA. Además, el plan es usar **Gemini por API** (ya que el despliegue es en Google Cloud) en vez de un LLM propio, pero **el método de pago/facturación de esa API todavía no está definido** — otro motivo para no bloquear los sprints intermedios con esto. Ver fila correspondiente en "Decisiones tomadas" y en "Deuda técnica" más abajo.
 
@@ -419,6 +419,9 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-31 | `mpa.bloqueado` se marca automático al subir el MPA final (`POST /fases/{id}/mpa/final`), sin endpoint separado para bloquear | Decisión del usuario — subir la versión final se considera el cierre del MPA en el mismo paso |
 | 2026-08-31 | Conflicto real encontrado en el esquema: `evaluacion.nota` era `NUMERIC(4,2)` (máximo 99.99), pero la escala acordada es 0-100 — se amplió a `NUMERIC(5,2)` vía la migración `V5` para poder representar el 100 exacto | Sin la ampliación, un estudiante con nota perfecta rompía el `CHECK (nota BETWEEN 0 AND 100)` que se estaba por escribir. Confirmado con el usuario antes de escribir la migración (mismo precedente que las migraciones aditivas de sprints anteriores) — verificado con un test que confirma que 100.00 exacto es aceptado |
 | 2026-08-31 | Fase padre 5 dividida de 1 sub-fase (`"5"`, Elaboración del MPA) a 2 (`"5.1"` Programas de auditoría, `"5.2"` Elaboración del MPA) — 11 sub-fases en total | Pedido de la cátedra, confirmado por el usuario. Como "Programas de auditoría" es solo subida de archivos (mismo criterio que cuestionarios/flujogramas, 3.1/3.2), no necesitó módulo nuevo — se sube directo con `POST /evidencias` (`contexto=PROGRAMA_AUDITORIA`), sin envoltorio. Se sacó `POST /fases/{id}/programas-auditoria` de `mpa` por quedar redundante. Cambio solo en `FaseCatalogo.java` (catálogo Java, no la tabla `fase` del esquema) — sin migración |
+| 2026-09-01 | No hace falta API Gateway | El frontend solo habla con este backend (único punto de entrada público, con su propio JWT/RBAC); el microservicio Python de IA (`HANDOFF.md` §7) es interno, invocado server-to-server por este backend, nunca expuesto directo al frontend. Cuando se despliegue, el control de acceso a Python se resuelve con ingress "internal" de Cloud Run o auth IAM service-to-service, no con un gateway — agregar uno sería sobre-ingeniería para dos servicios (uno público, uno interno) con un solo consumidor (el propio frontend) |
+| 2026-09-01 | Sprint 8 (Hardening) se hace en dos tandas: primero lo que no depende de GCP (`Dockerfile`, CI), después el despliegue real a Cloud Run/GCS cuando exista la cuenta | Decisión del usuario tras análisis de opciones: no bloquear el avance por una cotización/pago todavía sin resolver, mismo espíritu que el resecuenciamiento de la IA. Mientras tanto se desarrolla el frontend contra lo que ya existe — es seguro hacerlo porque `StorageService` abstrae local/GCS detrás del mismo contrato REST, y el contrato de IA (`HANDOFF.md` §7) solo agrega endpoints nuevos, no cambia los existentes |
+| 2026-09-01 | CORS configurado vía `sad-ucb.cors.allowed-origins` (property con default de dev, sobreescribible por `SAD_UCB_CORS_ALLOWED_ORIGINS`) | Gap real encontrado al revisar si el backend ya estaba listo para conectarse con el frontend — no existía ninguna configuración de CORS, lo que habría bloqueado toda llamada del navegador desde un origen distinto. Mismo patrón que `JWT_SECRET` para no hardcodear el valor real de producción |
 
 ---
 
@@ -439,6 +442,8 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [ ] El mapa de calor no tiene bandas de color definidas por ninguna norma ni documento — queda como decisión visual del frontend. Si el Dr. Mendoza pide una clasificación formal "bajo/moderado/alto" más adelante, es un cambio aislado del frontend, no del backend
 - [ ] `MultipartFile.getBytes()` se llama dos veces en `MuestreoService.subirPoblacion` (una para parsear, otra dentro de `EvidenciaService.subir`) — seguro en la práctica con las implementaciones de multipart de Spring (bufferizadas), pero no es una única lectura garantizada. Si se vuelve un problema real, la solución es un overload de `EvidenciaService.subir` que reciba `byte[]` en vez de `MultipartFile`
 - [x] ~~Sprint 7B (generación del borrador del MPA en `.docx`) bloqueado~~ — resuelto 2026-09-01: no hacía falta una plantilla en blanco con marcadores, se construye programáticamente con POI XWPF a partir de la estructura de dos MPA reales que el usuario proporcionó (ver la sección histórica del Sprint 7B)
+- [x] ~~`Dockerfile` y CI~~ — resuelto 2026-09-01 (parte del Sprint 8 sin GCP, ver nota de sesión más abajo): imagen multi-stage + `.github/workflows/ci.yaml` (tests + smoke test de la imagen real). Falta el despliegue real a Cloud Run (ver ítem de GCP abajo, sigue pendiente)
+- [x] ~~`-Duser.timezone=UTC` recomendado en `HANDOFF.md` §13 nunca se configuró~~ — resuelto 2026-09-01: se agregó al `ENTRYPOINT` del `Dockerfile` (único lugar que aplica consistente en cualquier entorno), verificado con los timestamps `Z` de los logs del contenedor
 - [x] ~~`diccionario_documento` no tiene columna de tipo MIME~~ — resuelto 2026-08-31: migración `V8__diccionario_documento_tipo_mime.sql` agrega `tipo_mime` (nullable, sin backfill); `DiccionarioDocumentoService` lo guarda al subir un `DOCUMENTO` y lo prefiere sobre `MIME_POR_EXTENSION`, que se mantiene solo como fallback para filas legacy
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
@@ -514,4 +519,22 @@ Se planificó (`EnterPlanMode`/`ExitPlanMode`, con exploración directa de las e
 
 Docker Desktop se cayó de nuevo entre turnos de esta sesión (mismo patrón conocido, ya documentado en memoria) — se reinició sin problemas antes de cada ronda de tests/verificación.
 
-Pendiente inmediato: el usuario todavía no hizo el commit de ninguno de los cuatro cambios de esta sesión (ciclos de auditoría ya sí se commiteó — `2d6ddf6` — pero bloqueo optimista en `riesgo`, columna de MIME en `diccionario_documento`, documentación de `pom.xml`, y el Sprint 7B completo siguen sin commitear). Con el Sprint 7B cerrado, no queda ningún trabajo planificado pendiente — lo único que sigue abierto es el sprint final de IA, sin fecha, a la espera de que se resuelva el método de pago de la API de Gemini.
+El usuario hizo los commits restantes: `6a5bda5` (`riesgo y diccionario: bloqueo optimista y tipo mime real` — cubre también la documentación de la validación del `pom.xml`) y `a48c6d4` (`MPA` — Sprint 7B completo, con los dos documentos de referencia incluidos).
+
+**Misma sesión, después de cerrar el Sprint 7B:** el usuario preguntó por el Sprint 8 ("Hardening") de `HANDOFF.md` §12, que no se había mencionado. Se le explicó que involucra cuatro frentes (Cloud Run, GCS real, tests, documentación/pruebas con usuarios) y que nada de eso se había tocado — ni siquiera lo básico (`HANDOFF.md` recomendaba desplegar desde el Sprint 1, no se hizo, todo el desarrollo fue local contra Docker Compose).
+
+El usuario explicó que no tiene resuelta la cotización ni el método de pago de GCP (por eso se arrancó sin Google Cloud desde el principio) y planteó una estrategia: avanzar el frontend contra el backend actual mientras tanto, y dejar un sprint grande final que junte IA + Cloud una vez exista la cuenta. Se le dio una opinión considerando varias alternativas: la estrategia general es sólida (mismo patrón que ya funcionó con el resecuenciamiento de la IA y la división 7A/7B — no bloquear por algo externo), reforzada porque el backend está diseñado para que el frontend no tenga que rehacer nada después (`StorageService` abstrae local/GCS bajo el mismo contrato REST, el contrato de IA solo agrega endpoints nuevos). Se sugirieron dos ajustes: adelantar `Dockerfile`/CI ahora mismo (no depende de GCP) para achicar el sprint final, y no tratar "IA + Cloud" como un bloque indivisible sino desplegar primero lo ya construido y recién después construir la IA encima, para no mezclar dos riesgos independientes al final del proyecto. El usuario aceptó y pidió arrancar con la infraestructura.
+
+Se planificó (`EnterPlanMode`/`ExitPlanMode`) e implementó: `Dockerfile` multi-stage (`eclipse-temurin:21-jdk` para build, `eclipse-temurin:21-jre` para runtime, usuario no-root, `-Duser.timezone=UTC` en el `ENTRYPOINT` — recomendación de `HANDOFF.md` §13 que nunca se había configurado en ningún lado), `.dockerignore`, y `.github/workflows/ci.yaml` con dos jobs: `test` (corre los 109 tests con Testcontainers, igual que en local) y `docker-build-smoke-test` (construye la imagen y la corre de verdad contra un Postgres de servicio, sin el perfil `dev`, solo con variables de entorno — prueba el escenario real de producción, no solo que "compila"). Se encontró en el camino que `mvnw` estaba trackeado en git sin el bit ejecutable (`100644`), lo que habría roto el build dentro del contenedor Linux — se agregó `chmod +x mvnw` explícito en el `Dockerfile` como fix.
+
+En medio de la planificación, el usuario preguntó si el proyecto necesitaría un API Gateway. Se confirmó que no: el frontend solo habla con este backend (único punto público), el microservicio Python de IA es interno y se invoca server-to-server — un gateway sería sobre-ingeniería para dos servicios con un solo consumidor. Cuando se despliegue, el control de acceso al servicio interno se resuelve con ingress "internal" de Cloud Run o auth IAM, no con un gateway. Decisión anotada en la tabla de decisiones.
+
+Verificación manual (sin GCP, todo local): `docker build` construyó la imagen sin errores; se corrió el contenedor contra la base de `docker-compose.yml` (misma red Docker, sin perfil `dev`, datasource solo por variables de entorno) y `/actuator/health` respondió `UP`; los logs del contenedor confirmaron el timezone UTC por los timestamps `Z`. El workflow de GitHub Actions no se pudo correr en vivo desde acá (necesita que el usuario haga push) — queda pendiente que lo confirme la primera vez que suba el commit.
+
+**Misma sesión, después de la infra:** el usuario preguntó si con esto el backend ya está listo para conectarse con el frontend que van a empezar a desarrollar. Antes de responder que sí sin más, se revisó el código en busca de bloqueos reales — se encontró que **no había ninguna configuración de CORS** en ningún lado (`grep` de `Cors`/`@CrossOrigin` sin resultados). Sin esto, la primera llamada real desde un navegador (frontend en otro puerto/origen, ej. `localhost:5173`) fallaría aunque el backend respondiera bien — Spring Security no devuelve los headers `Access-Control-Allow-*` necesarios sin configurarlo explícitamente.
+
+Se implementó: `CorsConfigurationSource` en `SecurityConfig.java` (bean `UrlBasedCorsConfigurationSource`, orígenes desde una property nueva `sad-ucb.cors.allowed-origins`, wireado al `SecurityFilterChain` vía `.cors(...)`), y la property en `application.yaml` con default de dev (`http://localhost:5173,http://localhost:3000,http://localhost:4200` — cubre Vite/CRA/Angular, ya que todavía no se sabe qué stack va a usar el frontend) sobreescribible por `SAD_UCB_CORS_ALLOWED_ORIGINS`, mismo patrón que `JWT_SECRET`/`SAD_UCB_STORAGE_TIPO`.
+
+111/111 tests pasando (2 nuevos: `CorsConfigurationTest`, un preflight desde un origen permitido recibe `Access-Control-Allow-Origin`, uno no permitido no lo recibe). Verificado con `mvn clean test` desde cero. Verificación manual con `curl` simulando un preflight real de navegador (`OPTIONS` + headers `Origin`/`Access-Control-Request-Method`) contra la app real: origen permitido → `200` con los headers CORS correctos; origen no autorizado → `403`, sin los headers (el navegador bloquearía la llamada).
+
+Pendiente inmediato: el usuario todavía no hizo el commit de ninguno de los cambios de esta sesión (`Dockerfile`, `.dockerignore`, `.github/workflows/ci.yaml`, y ahora CORS). Cuando suba el commit, conviene que confirme que el workflow de GitHub Actions corre y pasan ambos jobs — no se pudo verificar en vivo desde esta sesión. Cuando el equipo de frontend arranque, va a necesitar agregar su URL real de dev a `SAD_UCB_CORS_ALLOWED_ORIGINS` si no coincide con los tres defaults ya cubiertos. Después de esto, el plan acordado es: frontend contra el backend actual, y dejar el despliegue real a Cloud Run/GCS + el sprint de IA para cuando exista la cuenta de GCP.
