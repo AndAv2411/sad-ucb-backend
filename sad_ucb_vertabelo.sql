@@ -1,7 +1,11 @@
 -- ============================================================================
 -- SAD-UCB - Sistema de Auditoría Digital UCB
 -- Script de creación de base de datos - VERSIÓN COMPATIBLE CON VERTABELO
--- Versión: FINAL - post-revisión de mockups aprobados
+-- Versión: ACTUALIZADA al 1 de septiembre de 2026 - refleja el estado real de la
+-- base tras aplicar las migraciones V1 (baseline) a V8 de Flyway
+-- (src/main/resources/db/migration/). Documentación/referencia de diseño; no lo
+-- lee Docker ni Flyway en tiempo de ejecución. Ver NEXT_STEPS.md para el detalle
+-- de cada migración (V2-V8).
 --
 -- Diferencias respecto a la versión PostgreSQL nativa (sad_ucb_postgresql.sql):
 --   1. PKs con "GENERATED ALWAYS AS IDENTITY" en vez de BIGSERIAL
@@ -112,15 +116,28 @@ CREATE INDEX idx_fase_historial_fase ON fase_historial(fase_id);
 -- MÓDULO 4: CONTENIDO DE FASES
 -- ============================================================================
 
+CREATE TABLE ciclo_auditoria (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    proyecto_id BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+    nombre      VARCHAR(150) NOT NULL,
+    descripcion TEXT,
+    creado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (proyecto_id, nombre)
+);
+CREATE INDEX idx_ciclo_auditoria_proyecto ON ciclo_auditoria(proyecto_id);
+COMMENT ON TABLE ciclo_auditoria IS 'Catálogo de ciclos de negocio por proyecto (compras, ventas, nómina...), para emparejar evidencia del mismo ciclo (ej. cuestionario CI y flujograma) sin obligar a que ambos existan';
+
 CREATE TABLE evidencia (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     proyecto_id     BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
     fase_id         BIGINT REFERENCES fase(id) ON DELETE CASCADE,
+    ciclo_id        BIGINT REFERENCES ciclo_auditoria(id) ON DELETE SET NULL,
     contexto        VARCHAR(40) NOT NULL
                         CHECK (contexto IN (
                             'cuestionario_ci', 'flujograma', 'analisis_riesgo',
                             'estados_financieros', 'poblacion_muestreo',
-                            'mpa_borrador', 'mpa_final', 'programa_auditoria', 'otro'
+                            'mpa_borrador', 'mpa_final', 'programa_auditoria', 'otro',
+                            'materialidad'
                         )),
     nombre_archivo  VARCHAR(255) NOT NULL,
     url_storage     VARCHAR(500) NOT NULL,
@@ -132,6 +149,7 @@ CREATE TABLE evidencia (
 CREATE INDEX idx_evidencia_proyecto ON evidencia(proyecto_id);
 CREATE INDEX idx_evidencia_fase ON evidencia(fase_id);
 CREATE INDEX idx_evidencia_contexto ON evidencia(contexto);
+CREATE INDEX idx_evidencia_ciclo ON evidencia(ciclo_id);
 
 CREATE TABLE entorno_externo (
     id                              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -225,8 +243,12 @@ CREATE TABLE materialidad (
     materialidad_criterio_max       NUMERIC(14,2),
     valor_calculado                 NUMERIC(14,2),
     valor_redondeado                NUMERIC(14,2),
+    porcentaje_desempeno            NUMERIC(5,2),
+    valor_desempeno_calculado       NUMERIC(14,2),
+    valor_desempeno_redondeado      NUMERIC(14,2),
     actualizado_en                  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+COMMENT ON COLUMN materialidad.porcentaje_desempeno IS 'Paso 2 del cálculo: % sobre valor_redondeado (materialidad global ya redondeada), típicamente 70-80%';
 
 CREATE TABLE riesgo (
     id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -242,7 +264,8 @@ CREATE TABLE riesgo (
     comentarios         TEXT,
     sugerido_por_ia     BOOLEAN NOT NULL DEFAULT FALSE,
     referencia_nia      VARCHAR(50),
-    creado_en           TIMESTAMPTZ NOT NULL DEFAULT now()
+    creado_en           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_en      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_riesgo_fase ON riesgo(fase_id);
 COMMENT ON TABLE riesgo IS 'Matriz de riesgos. El "mapa de calor" se calcula en consulta a partir de impacto x probabilidad, no requiere tabla propia';
@@ -332,12 +355,16 @@ COMMENT ON TABLE mpa IS 'Programas de auditoría y borrador/versión final del M
 CREATE TABLE diccionario_documento (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     categoria       VARCHAR(20) NOT NULL
-                        CHECK (categoria IN ('PLANTILLA', 'NORMATIVA', 'VIDEO')),
+                        CHECK (categoria IN ('DOCUMENTO', 'VIDEO')),
     nombre          VARCHAR(200) NOT NULL,
+    descripcion     TEXT,
     url_storage     VARCHAR(500) NOT NULL,
+    tipo_mime       VARCHAR(100),
     subido_por      BIGINT NOT NULL REFERENCES usuario(id),
     subido_en       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+COMMENT ON COLUMN diccionario_documento.categoria IS 'Tipo de render en el frontend (archivo descargable vs. reproductor de video), no clasificación de contenido -- esa nomenclatura específica va en descripcion. VIDEO siempre es un enlace externo, nunca se sube el archivo';
+COMMENT ON COLUMN diccionario_documento.tipo_mime IS 'MIME real del archivo subido (solo DOCUMENTO); si es NULL (filas anteriores a esta columna), se deriva de la extensión del nombre como fallback';
 
 -- ============================================================================
 -- MÓDULO 10: TRAZABILIDAD
@@ -406,7 +433,7 @@ CREATE TABLE evaluacion (
     proyecto_id     BIGINT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
     usuario_id      BIGINT NOT NULL REFERENCES usuario(id),
     evaluado_por    BIGINT NOT NULL REFERENCES usuario(id),
-    nota            NUMERIC(4,2),
+    nota            NUMERIC(5,2) CHECK (nota BETWEEN 0 AND 100),
     comentario      TEXT,
     creado_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (proyecto_id, usuario_id)
