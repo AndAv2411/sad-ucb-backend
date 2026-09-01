@@ -17,6 +17,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Asegurar que mvnw sea ejecutable (por si el bit se pierde en un checkout futuro)
+        run: chmod +x mvnw
+
       - name: Run tests (Testcontainers levanta su propio Postgres)
         run: ./mvnw -B clean test
 
