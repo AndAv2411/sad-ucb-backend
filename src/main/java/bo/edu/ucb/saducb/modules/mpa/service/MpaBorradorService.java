@@ -137,6 +137,10 @@ public class MpaBorradorService {
 						e.getNombreArchivo(), nombrePorCiclo.getOrDefault(e.getCicloId(), "sin ciclo asignado")))
 				.toList();
 
+		List<String> mapasCalorAnexo = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.ANALISIS_RIESGO, null).stream()
+				.map(Evidencia::getNombreArchivo)
+				.toList();
+
 		MpaBorradorDatos datos = new MpaBorradorDatos(
 				proyecto,
 				entornoExterno,
@@ -150,7 +154,8 @@ public class MpaBorradorService {
 				materialidad,
 				riesgos,
 				cantidadCuestionarios,
-				flujogramas);
+				flujogramas,
+				mapasCalorAnexo);
 		return mpaBorradorGenerator.generar(datos);
 	}
 

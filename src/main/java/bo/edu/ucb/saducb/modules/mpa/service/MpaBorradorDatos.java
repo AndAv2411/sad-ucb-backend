@@ -25,7 +25,8 @@ public record MpaBorradorDatos(
 		Materialidad materialidad,
 		List<Riesgo> riesgos,
 		long cantidadCuestionarios,
-		List<FlujogramaAnexo> flujogramas) {
+		List<FlujogramaAnexo> flujogramas,
+		List<String> mapasCalorAnexo) {
 
 	/** Un flujograma subido (3.2), para listarlo en el anexo del MPA — el usuario pega/adjunta la imagen a mano. */
 	public record FlujogramaAnexo(String nombreArchivo, String cicloNombre) {

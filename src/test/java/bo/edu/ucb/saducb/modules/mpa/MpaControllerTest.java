@@ -170,6 +170,15 @@ class MpaControllerTest {
 				.param("cicloId", cicloId.toString())
 				.header("Authorization", "Bearer " + e.token()));
 
+		String nombreUnicoMapaCalor = "mapa-calor-" + UUID.randomUUID() + ".png";
+		MockMultipartFile mapaCalor =
+				new MockMultipartFile("archivo", nombreUnicoMapaCalor, "image/png", "mapa de calor".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+				.file(mapaCalor)
+				.param("faseId", faseId(e.proyectoId(), "4.3").toString())
+				.param("contexto", "ANALISIS_RIESGO")
+				.header("Authorization", "Bearer " + e.token()));
+
 		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
@@ -185,6 +194,8 @@ class MpaControllerTest {
 		assertThat(texto).contains("Anexo: Flujogramas de ciclos de negocio");
 		assertThat(texto).contains(nombreUnicoFlujograma);
 		assertThat(texto).contains(nombreUnicoCiclo);
+		assertThat(texto).contains("Anexo: Mapa de calor de riesgos");
+		assertThat(texto).contains(nombreUnicoMapaCalor);
 	}
 
 	// Un proyecto recien creado, sin ninguna fase anterior llenada, igual genera un .docx valido —
@@ -203,6 +214,7 @@ class MpaControllerTest {
 		assertThat(texto).contains("pendiente");
 		assertThat(texto).contains("[Completar]");
 		assertThat(texto).contains("No se subieron flujogramas todavía");
+		assertThat(texto).contains("No se subió una imagen del mapa de calor todavía");
 	}
 
 	// El estado del MPA antes de subir nada es 200 con bloqueado=false, no 404.

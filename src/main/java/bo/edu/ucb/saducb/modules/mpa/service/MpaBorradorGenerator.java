@@ -158,18 +158,28 @@ public class MpaBorradorGenerator {
 		List<Riesgo> riesgos = datos.riesgos();
 		if (riesgos.isEmpty()) {
 			placeholder(doc, SIN_DATOS);
-			return;
+		} else {
+			XWPFTable tabla = doc.createTable(riesgos.size() + 1, 5);
+			encabezadosTabla(tabla, "Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación");
+			for (int i = 0; i < riesgos.size(); i++) {
+				Riesgo r = riesgos.get(i);
+				filaTabla(tabla, i + 1,
+						textoOVacio(r.getDescripcion()),
+						textoOVacio(r.getCategoria()),
+						r.getManejoRiesgo() == null ? "" : r.getManejoRiesgo().toString(),
+						textoOVacio(r.getImpacto()) + " x " + textoOVacio(r.getProbabilidad()),
+						textoOVacio(r.getPuntuacion()));
+			}
 		}
-		XWPFTable tabla = doc.createTable(riesgos.size() + 1, 5);
-		encabezadosTabla(tabla, "Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación");
-		for (int i = 0; i < riesgos.size(); i++) {
-			Riesgo r = riesgos.get(i);
-			filaTabla(tabla, i + 1,
-					textoOVacio(r.getDescripcion()),
-					textoOVacio(r.getCategoria()),
-					r.getManejoRiesgo() == null ? "" : r.getManejoRiesgo().toString(),
-					textoOVacio(r.getImpacto()) + " x " + textoOVacio(r.getProbabilidad()),
-					textoOVacio(r.getPuntuacion()));
+
+		subtitulo(doc, "Anexo: Mapa de calor de riesgos");
+		if (datos.mapasCalorAnexo().isEmpty()) {
+			placeholder(doc, "No se subió una imagen del mapa de calor todavía. " + SIN_DATOS);
+		} else {
+			placeholder(doc, "Pegar aquí la imagen del mapa de calor exportada desde el sistema.");
+			for (String nombreArchivo : datos.mapasCalorAnexo()) {
+				placeholder(doc, "☐ " + nombreArchivo);
+			}
 		}
 	}
 
