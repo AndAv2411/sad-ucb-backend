@@ -149,6 +149,27 @@ class MpaControllerTest {
 						"estrategiaControl":"Revision periodica","comentarios":null,"referenciaNia":"NIA 315"}"""
 						.formatted(descripcionUnicaRiesgo)));
 
+		String nombreUnicoCiclo = "Ventas " + UUID.randomUUID();
+		String cicloCreado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"nombre":"%s","descripcion":"Ciclo de ventas y cobranzas"}""".formatted(nombreUnicoCiclo)))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(cicloCreado, "$.id")).longValue();
+
+		String nombreUnicoFlujograma = "flujograma-ventas-" + UUID.randomUUID() + ".png";
+		MockMultipartFile flujograma =
+				new MockMultipartFile("archivo", nombreUnicoFlujograma, "image/png", "diagrama".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+				.file(flujograma)
+				.param("faseId", faseId(e.proyectoId(), "3.2").toString())
+				.param("contexto", "FLUJOGRAMA")
+				.param("cicloId", cicloId.toString())
+				.header("Authorization", "Bearer " + e.token()));
+
 		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
@@ -161,6 +182,9 @@ class MpaControllerTest {
 		assertThat(texto).contains(nombreUnicoEquipo);
 		assertThat(texto).contains("15000.00");
 		assertThat(texto).contains(descripcionUnicaRiesgo);
+		assertThat(texto).contains("Anexo: Flujogramas de ciclos de negocio");
+		assertThat(texto).contains(nombreUnicoFlujograma);
+		assertThat(texto).contains(nombreUnicoCiclo);
 	}
 
 	// Un proyecto recien creado, sin ninguna fase anterior llenada, igual genera un .docx valido —
@@ -178,6 +202,7 @@ class MpaControllerTest {
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("pendiente");
 		assertThat(texto).contains("[Completar]");
+		assertThat(texto).contains("No se subieron flujogramas todavía");
 	}
 
 	// El estado del MPA antes de subir nada es 200 con bloqueado=false, no 404.

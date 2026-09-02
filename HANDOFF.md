@@ -445,6 +445,8 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 | GET / POST | `/proyectos/{id}/ciclos` |
 | PUT / DELETE | `/ciclos/{id}` |
 
+**Nota para la UI (3.1 Cuestionarios / 3.2 Flujogramas):** el catálogo de ciclos es **uno solo por proyecto, compartido** entre ambas pantallas — no un selector distinto por cada una. Ambas deben consumir el mismo `GET /proyectos/{id}/ciclos` y ofrecer la misma opción de "+ Nuevo ciclo" (`POST /proyectos/{id}/ciclos`). Un ciclo creado desde Cuestionarios (p. ej. "Ventas") tiene que aparecer tal cual en el selector de Flujogramas, y viceversa — si cada pantalla mantuviera su propio catálogo, los nombres divergirían ("Ventas" vs "Ingresos") y se pierde la razón de ser de `ciclo_id`: emparejar el cuestionario y el flujograma del mismo ciclo de negocio. El orden natural (3.1 antes de 3.2 en el catálogo de fases) ayuda a que el selector no llegue vacío la primera vez, pero no es una dependencia dura — ninguna de las dos pantallas está bloqueada por el estado de la otra (ver "Máquina de estados de fases"), así que el botón "+ Nuevo ciclo" debe estar disponible en las dos.
+
 ### Riesgos (fase 4.3)
 | Método | Endpoint |
 |---|---|
@@ -565,6 +567,8 @@ Usa Apache POI. El mockup muestra 247 registros, pero un estudiante podría subi
 Apache POI (XWPF) o docx4j. El enfoque más mantenible es **plantilla con marcadores**: un `.docx` base con placeholders (`{{razon_social}}`, `{{objetivo_principal}}`, etc.) que el backend rellena. Así el docente puede ajustar el formato sin tocar código. El mockup indica que el borrador debe compilar toda la información de fases anteriores y dejar espacios vacíos donde falte.
 
 **[ACTUALIZACIÓN — Sprint 7B, 2026-09-01]:** implementado sin plantilla subida — nunca llegó una plantilla en blanco con marcadores. En su lugar se analizaron dos MPA reales que el usuario proporcionó y se construye el `.docx` **programáticamente** con Apache POI XWPF (`MpaBorradorGenerator`), sección por sección, sin depender de un archivo de plantilla externo. El resultado sí compila fases anteriores y deja placeholders `(pendiente)` donde falte información, tal como pedía este mockup. Se genera al vuelo en cada `GET`, no se persiste como `evidencia`. Ver `NEXT_STEPS.md`, sección histórica del Sprint 7B, para el detalle completo de qué sección sale de qué tabla.
+
+**[ACTUALIZACIÓN — 2026-09-01]:** se evaluó incrustar automáticamente las imágenes de los flujogramas (3.2) dentro del `.docx` generado — es una práctica real de auditoría (documentan el conocimiento del control interno, NIA 315), y Apache POI sí puede insertar imágenes con `addPicture(...)`. Se descartó: solo funcionaría para los subidos en PNG/JPEG, no para PDF/Word (habría que rasterizar, librería extra) — complejidad no justificada para algo que tampoco estaba formalizado en el documento de tesis. En su lugar, `controlInterno()` en `MpaBorradorGenerator` agrega un apartado sin numerar **"Anexo: Flujogramas de ciclos de negocio"**: lista cada flujograma subido (`nombreArchivo` + nombre del ciclo, o "sin ciclo asignado") como placeholder tipo checklist (`☐ archivo.png (ciclo: Ventas)`), con instrucción de pegar la imagen a mano si es PNG/JPEG o adjuntarla aparte si es PDF/Word, antes de subir la versión final. `MpaBorradorService` arma esa lista resolviendo `evidencia.ciclo_id` contra `CicloAuditoriaRepository`.
 
 ### Google Cloud Storage
 - Nunca guardes bytes en la BD; solo la ruta del objeto en `evidencia.url_storage`.

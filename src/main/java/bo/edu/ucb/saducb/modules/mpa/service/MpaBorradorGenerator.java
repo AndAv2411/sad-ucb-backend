@@ -175,8 +175,19 @@ public class MpaBorradorGenerator {
 
 	private void controlInterno(XWPFDocument doc, MpaBorradorDatos datos) {
 		subtitulo(doc, "7. Análisis de control interno");
-		parrafo(doc, "Se subieron " + datos.cantidadCuestionarios() + " cuestionario(s) de control interno y "
-				+ datos.cantidadFlujogramas() + " flujograma(s) — ver anexos en el sistema.");
+		parrafo(doc, "Se subieron " + datos.cantidadCuestionarios() + " cuestionario(s) de control interno — ver anexos en el sistema.");
+
+		subtitulo(doc, "Anexo: Flujogramas de ciclos de negocio");
+		if (datos.flujogramas().isEmpty()) {
+			placeholder(doc, "No se subieron flujogramas todavía. " + SIN_DATOS);
+		} else {
+			placeholder(doc,
+					"Pegar aquí la imagen de cada flujograma subido en formato PNG/JPEG. Los subidos en PDF o Word no se "
+							+ "pueden pegar como imagen — adjuntarlos aparte al enviar la versión final.");
+			for (MpaBorradorDatos.FlujogramaAnexo f : datos.flujogramas()) {
+				placeholder(doc, "☐ " + f.nombreArchivo() + "  (ciclo: " + f.cicloNombre() + ")");
+			}
+		}
 	}
 
 	private void seccionesSugeridas(XWPFDocument doc) {
