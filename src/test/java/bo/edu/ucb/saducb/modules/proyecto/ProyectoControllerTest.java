@@ -210,9 +210,11 @@ class ProyectoControllerTest {
 	// cambiar el rol de un miembro existente funciona, y quitarlo lo saca de la lista.
 	@Test
 	void agregarMiembroDuplicadoConflicto_cambiarRol_quitarMiembro() throws Exception {
+		// Creador operativo (no revisor) para que la baja final de "otro" no choque con el guard de
+		// balance de roles (ver noSePuedeRomperElBalanceMinimoDeRoles) — acá no interesan los roles.
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
 		String token = token(creador.getEmail());
-		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+		Long proyectoId = crearProyecto(token, "SENIOR", "[]");
 
 		Usuario otro = crearUsuario(RolSistema.USUARIO);
 		String agregarJson = """
@@ -248,6 +250,72 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.length()").value(1));
 	}
 
+	// El "Progreso %" mide sub-fases con contenido cargado (ya pasaron por PREPARADO), no aprobación —
+	// prepara ambas sub-fases de la fase padre 1 sin aprobar ninguna y confirma que el progreso ya está al 100%.
+	@Test
+	void progresoMideContenidoPreparadoNoAprobacion() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "JUNIOR", "[]");
+
+		String fasesJson = mockMvc.perform(
+						get("/api/v1/proyectos/" + proyectoId + "/fases").header("Authorization", "Bearer " + token))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long fase11Id = ((Number) JsonPath.read(fasesJson, "$[0].fases[0].id")).longValue();
+		Long fase12Id = ((Number) JsonPath.read(fasesJson, "$[0].fases[1].id")).longValue();
+
+		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/preparar").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/v1/fases/" + fase12Id + "/preparar").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/proyectos/" + proyectoId + "/fases").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[0].progresoPorcentaje").value(100))
+				.andExpect(jsonPath("$[0].fases[0].estado").value("PREPARADO"))
+				.andExpect(jsonPath("$[1].progresoPorcentaje").value(0));
+	}
+
+	// Si el proyecto ya tiene un revisor y un operativo, no se puede sacar al único operativo (quedaría
+	// sin nadie que pueda preparar fases) ni degradar al único revisor a un rol operativo.
+	@Test
+	void noSePuedeRomperElBalanceMinimoDeRoles() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+
+		Usuario operativo = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SENIOR\"}".formatted(operativo.getId())));
+
+		// Sacar al único operativo (queda un revisor, pero cero operativos) — 409.
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + operativo.getId())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isConflict());
+
+		// Degradar al único revisor a un rol operativo (quedarían dos operativos, cero revisores) — 409.
+		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"rol":"JUNIOR"}"""))
+				.andExpect(status().isConflict());
+
+		// Con un segundo revisor, sacar a uno de los dos sigue funcionando (queda 1 revisor + 1 operativo).
+		Usuario segundoRevisor = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SUPERVISOR\"}".formatted(segundoRevisor.getId())));
+
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+	}
+
 	// No se puede quitar al último miembro de un proyecto — dejaría el proyecto huérfano (nadie podría
 	// volver a agregar a nadie salvo SUPERADMIN). Con 2 miembros, sacar uno sigue funcionando igual que siempre.
 	@Test
@@ -260,11 +328,13 @@ class ProyectoControllerTest {
 						.header("Authorization", "Bearer " + token))
 				.andExpect(status().isConflict());
 
+		// SUPERVISOR (revisor, igual que el creador GERENTE) para no cruzarse con el guard de balance de
+		// roles (ver noSePuedeRomperElBalanceMinimoDeRoles) — acá solo interesa el guard del último miembro.
 		Usuario otro = crearUsuario(RolSistema.USUARIO);
 		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"usuarioId\":%d,\"rol\":\"JUNIOR\"}".formatted(otro.getId())));
+				.content("{\"usuarioId\":%d,\"rol\":\"SUPERVISOR\"}".formatted(otro.getId())));
 
 		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
 						.header("Authorization", "Bearer " + token))

@@ -59,25 +59,58 @@ public class EvidenciaService {
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		validarArchivo(archivo);
 
-		String rutaObjeto = "proyecto/%d/fase/%s/%s-%s"
-				.formatted(fase.getProyectoId(), fase.getCodigo(), UUID.randomUUID(), archivo.getOriginalFilename());
 		byte[] contenido;
 		try {
 			contenido = archivo.getBytes();
 		} catch (IOException ex) {
 			throw new UncheckedIOException("No se pudo leer el archivo subido", ex);
 		}
-		String urlStorage = storageService.subir(rutaObjeto, contenido, archivo.getContentType());
+		return guardar(fase, faseId, contexto, cicloId, usuarioId, contenido, archivo.getOriginalFilename(), archivo.getContentType());
+	}
+
+	/**
+	 * Igual que {@link #subir(MultipartFile, Long, ContextoEvidencia, Long, Long)}, para cuando el
+	 * llamador ya leyó los bytes del archivo por su cuenta (evita leer el mismo {@code MultipartFile}
+	 * dos veces — ver {@code MuestreoService.subirPoblacion}, que necesita los bytes para parsear el
+	 * Excel antes de guardarlo también como evidencia).
+	 */
+	@Transactional
+	public EvidenciaResponse subir(
+			byte[] contenido,
+			String nombreArchivo,
+			String tipoMime,
+			Long faseId,
+			ContextoEvidencia contexto,
+			Long cicloId,
+			Long usuarioId) {
+		faseService.validarNoAprobada(faseId);
+		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		validarArchivo(contenido, tipoMime);
+		return guardar(fase, faseId, contexto, cicloId, usuarioId, contenido, nombreArchivo, tipoMime);
+	}
+
+	private EvidenciaResponse guardar(
+			Fase fase,
+			Long faseId,
+			ContextoEvidencia contexto,
+			Long cicloId,
+			Long usuarioId,
+			byte[] contenido,
+			String nombreArchivo,
+			String tipoMime) {
+		String rutaObjeto =
+				"proyecto/%d/fase/%s/%s-%s".formatted(fase.getProyectoId(), fase.getCodigo(), UUID.randomUUID(), nombreArchivo);
+		String urlStorage = storageService.subir(rutaObjeto, contenido, tipoMime);
 
 		Evidencia evidencia = new Evidencia();
 		evidencia.setProyectoId(fase.getProyectoId());
 		evidencia.setFaseId(faseId);
 		evidencia.setCicloId(resolverCicloId(cicloId, fase.getProyectoId()));
 		evidencia.setContexto(contexto);
-		evidencia.setNombreArchivo(archivo.getOriginalFilename());
+		evidencia.setNombreArchivo(nombreArchivo);
 		evidencia.setUrlStorage(urlStorage);
-		evidencia.setTipoMime(archivo.getContentType());
-		evidencia.setTamanoBytes(archivo.getSize());
+		evidencia.setTipoMime(tipoMime);
+		evidencia.setTamanoBytes((long) contenido.length);
 		evidencia.setSubidoPor(usuarioId);
 		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
 	}
@@ -129,12 +162,23 @@ public class EvidenciaService {
 		if (archivo == null || archivo.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo está vacío");
 		}
-		if (archivo.getSize() > maxTamanoBytes) {
+		validarTamanoYTipo(archivo.getSize(), archivo.getContentType());
+	}
+
+	private void validarArchivo(byte[] contenido, String tipoMime) {
+		if (contenido == null || contenido.length == 0) {
+			throw new ArchivoInvalidoException("El archivo está vacío");
+		}
+		validarTamanoYTipo(contenido.length, tipoMime);
+	}
+
+	private void validarTamanoYTipo(long tamanoBytes, String tipoMime) {
+		if (tamanoBytes > maxTamanoBytes) {
 			throw new ArchivoInvalidoException(
 					"El archivo supera el tamaño máximo permitido (%d bytes)".formatted(maxTamanoBytes));
 		}
-		if (!tiposMimePermitidos.contains(archivo.getContentType())) {
-			throw new ArchivoInvalidoException("Tipo de archivo no permitido: " + archivo.getContentType());
+		if (!tiposMimePermitidos.contains(tipoMime)) {
+			throw new ArchivoInvalidoException("Tipo de archivo no permitido: " + tipoMime);
 		}
 	}
 }

@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.proyecto.service;
 
+import bo.edu.ucb.saducb.common.exception.BalanceMinimoRolException;
 import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
 import bo.edu.ucb.saducb.common.exception.MiembroNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.MiembroYaExisteException;
@@ -150,6 +151,7 @@ public class ProyectoService {
 		ProyectoMiembro miembro = proyectoMiembroRepository
 				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
 				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
+		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), nuevoRol);
 		miembro.setRol(nuevoRol);
 		Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow();
 		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
@@ -163,7 +165,33 @@ public class ProyectoService {
 		if (proyectoMiembroRepository.findByProyectoId(proyectoId).size() <= 1) {
 			throw new UltimoMiembroException(proyectoId);
 		}
+		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), null);
 		proyectoMiembroRepository.delete(miembro);
+	}
+
+	/**
+	 * No deja que se quite/degrade al último revisor o al último operativo del proyecto — sin
+	 * ninguno de los dos, nadie fuera de SUPERADMIN puede preparar ni aprobar fases (ver
+	 * {@code ProyectoSecurity.esOperativoDeFase}/{@code esRevisorDeFase}). No se exige nada de esto
+	 * en la creación del proyecto: un proyecto puede arrancar con un solo miembro y balancearse
+	 * después por invitación (ver módulo {@code invitacion}) — este guard solo protege un balance
+	 * que el proyecto ya llegó a tener.
+	 */
+	private void validarBalanceMinimo(Long proyectoId, Long usuarioIdAfectado, RolProyecto rolAnterior, RolProyecto rolNuevo) {
+		boolean perdiaRevisor = rolAnterior.esRevisor() && (rolNuevo == null || !rolNuevo.esRevisor());
+		boolean perdiaOperativo = rolAnterior.esOperativo() && (rolNuevo == null || !rolNuevo.esOperativo());
+		if (!perdiaRevisor && !perdiaOperativo) {
+			return;
+		}
+		List<ProyectoMiembro> otros = proyectoMiembroRepository.findByProyectoId(proyectoId).stream()
+				.filter(m -> !m.getUsuarioId().equals(usuarioIdAfectado))
+				.toList();
+		if (perdiaRevisor && otros.stream().noneMatch(m -> m.getRol().esRevisor())) {
+			throw new BalanceMinimoRolException(proyectoId, "revisor");
+		}
+		if (perdiaOperativo && otros.stream().noneMatch(m -> m.getRol().esOperativo())) {
+			throw new BalanceMinimoRolException(proyectoId, "operativo");
+		}
 	}
 
 	public List<FaseIndiceResponse> obtenerFasesIndice(Long proyectoId) {
@@ -176,9 +204,10 @@ public class ProyectoService {
 				.map(entry -> {
 					short fasePadre = entry.getKey();
 					List<Fase> fasesDelPadre = entry.getValue();
-					long aprobadas =
-							fasesDelPadre.stream().filter(f -> f.getEstado() == EstadoFase.APROBADO).count();
-					int progreso = (int) Math.round(100.0 * aprobadas / fasesDelPadre.size());
+					// "Progreso" mide contenido cargado (ya pasó por PREPARADO al menos una vez), no aprobación —
+					// un padre puede estar 100% preparado y en revisión sin que ninguna sub-fase esté aprobada todavía.
+					long conContenido = fasesDelPadre.stream().filter(f -> f.getEstado() != null).count();
+					int progreso = (int) Math.round(100.0 * conContenido / fasesDelPadre.size());
 					return new FaseIndiceResponse(
 							fasePadre,
 							FaseCatalogo.NOMBRES_FASE_PADRE.get(fasePadre),

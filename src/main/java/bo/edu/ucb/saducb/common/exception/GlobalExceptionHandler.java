@@ -178,6 +178,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Último miembro", ex.getMessage());
 	}
 
+	@ExceptionHandler(BalanceMinimoRolException.class)
+	public ProblemDetail manejarBalanceMinimoRol(BalanceMinimoRolException ex) {
+		return problema(HttpStatus.CONFLICT, "Balance de roles", ex.getMessage());
+	}
+
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {
 		ProblemDetail problema = ProblemDetail.forStatus(status);
 		problema.setTitle(titulo);
