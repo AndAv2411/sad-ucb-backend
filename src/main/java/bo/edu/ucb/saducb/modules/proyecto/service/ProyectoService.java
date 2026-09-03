@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
 import bo.edu.ucb.saducb.common.exception.MiembroNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.MiembroYaExisteException;
 import bo.edu.ucb.saducb.common.exception.ProyectoNoEncontradoException;
+import bo.edu.ucb.saducb.common.exception.UltimoMiembroException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
 import bo.edu.ucb.saducb.modules.fase.FaseCatalogo;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseIndiceResponse;
@@ -159,6 +160,9 @@ public class ProyectoService {
 		ProyectoMiembro miembro = proyectoMiembroRepository
 				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
 				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
+		if (proyectoMiembroRepository.findByProyectoId(proyectoId).size() <= 1) {
+			throw new UltimoMiembroException(proyectoId);
+		}
 		proyectoMiembroRepository.delete(miembro);
 	}
 

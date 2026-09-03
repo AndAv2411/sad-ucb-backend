@@ -8,6 +8,8 @@ import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.repository.HallazgoRepository;
+import bo.edu.ucb.saducb.modules.invitacion.entity.InvitacionProyecto;
+import bo.edu.ucb.saducb.modules.invitacion.repository.InvitacionProyectoRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
@@ -25,6 +27,7 @@ public class ProyectoSecurity {
 	private final RiesgoRepository riesgoRepository;
 	private final HallazgoRepository hallazgoRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
+	private final InvitacionProyectoRepository invitacionProyectoRepository;
 
 	public ProyectoSecurity(
 			ProyectoMembresiaCache proyectoMembresiaCache,
@@ -32,13 +35,15 @@ public class ProyectoSecurity {
 			EvidenciaRepository evidenciaRepository,
 			RiesgoRepository riesgoRepository,
 			HallazgoRepository hallazgoRepository,
-			CicloAuditoriaRepository cicloAuditoriaRepository) {
+			CicloAuditoriaRepository cicloAuditoriaRepository,
+			InvitacionProyectoRepository invitacionProyectoRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
 		this.riesgoRepository = riesgoRepository;
 		this.hallazgoRepository = hallazgoRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
+		this.invitacionProyectoRepository = invitacionProyectoRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -96,6 +101,20 @@ public class ProyectoSecurity {
 				.findById(cicloId)
 				.map(CicloAuditoria::getProyectoId)
 				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
+	}
+
+	public boolean esInvitado(Long invitacionId, Authentication authentication) {
+		if (esSuperadmin(authentication)) {
+			return true;
+		}
+		if (!(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
+			return false;
+		}
+		return invitacionProyectoRepository
+				.findById(invitacionId)
+				.map(InvitacionProyecto::getUsuarioInvitadoId)
+				.map(usuarioInvitadoId -> usuarioInvitadoId.equals(userDetails.getUsuario().getId()))
 				.orElse(false);
 	}
 

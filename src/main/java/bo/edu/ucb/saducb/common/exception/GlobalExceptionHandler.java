@@ -153,6 +153,31 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", "El archivo supera el tamaño máximo permitido");
 	}
 
+	@ExceptionHandler(UsuarioNoEncontradoPorEmailException.class)
+	public ProblemDetail manejarUsuarioNoEncontradoPorEmail(UsuarioNoEncontradoPorEmailException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Usuario no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(InvitacionNoEncontradaException.class)
+	public ProblemDetail manejarInvitacionNoEncontrada(InvitacionNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Invitación no encontrada", ex.getMessage());
+	}
+
+	@ExceptionHandler(InvitacionYaExisteException.class)
+	public ProblemDetail manejarInvitacionYaExiste(InvitacionYaExisteException ex) {
+		return problema(HttpStatus.CONFLICT, "Invitación duplicada", ex.getMessage());
+	}
+
+	@ExceptionHandler(InvitacionYaRespondidaException.class)
+	public ProblemDetail manejarInvitacionYaRespondida(InvitacionYaRespondidaException ex) {
+		return problema(HttpStatus.CONFLICT, "Invitación ya respondida", ex.getMessage());
+	}
+
+	@ExceptionHandler(UltimoMiembroException.class)
+	public ProblemDetail manejarUltimoMiembro(UltimoMiembroException ex) {
+		return problema(HttpStatus.CONFLICT, "Último miembro", ex.getMessage());
+	}
+
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {
 		ProblemDetail problema = ProblemDetail.forStatus(status);
 		problema.setTitle(titulo);

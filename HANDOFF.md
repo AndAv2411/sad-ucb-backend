@@ -409,6 +409,19 @@ Un solo endpoint agregado para no hacer 3 llamadas desde el frontend.
 | GET | `/proyectos/{id}/fases` (índice con progreso % y estado por fase padre) |
 | GET/POST/DELETE | `/proyectos/{id}/miembros` |
 
+**[ACTUALIZACIÓN — 2026-09-03]** `POST /proyectos/{id}/miembros` (agregado directo por `usuarioId`) sigue existiendo, pero la forma recomendada de sumar gente a un proyecto ya en marcha es por **invitación**, no agregado directo — porque `GET /usuarios` (la única forma de resolver un `usuarioId`) es SUPERADMIN-only, y un miembro normal no tenía cómo buscar a un colega. Módulo nuevo `invitacion`:
+
+| Método | Endpoint | Quién |
+|---|---|---|
+| POST | `/proyectos/{id}/invitaciones` (body: `email`, `rol`) | cualquier miembro del proyecto |
+| GET | `/proyectos/{id}/invitaciones` (todas, cualquier estado) | cualquier miembro del proyecto |
+| GET | `/invitaciones` (propias, solo `PENDIENTE`) | autoscoped al token |
+| POST | `/invitaciones/{id}/aceptar` / `.../rechazar` | solo el invitado |
+
+El email se resuelve contra `usuario.email` — si no existe cuenta, 404 (no se manda invitación a alguien sin cuenta, el registro sigue cerrado). Si el invitado ya es miembro, 409 (`MiembroYaExisteException`, reutilizada). Solo puede haber una invitación `PENDIENTE` por usuario+proyecto a la vez (`UNIQUE` parcial en la migración `V9`, más validación en el service). Aceptar crea el `ProyectoMiembro` con el `rol` propuesto en la invitación (no el que tenía en el request original — no hay forma de cambiarlo después de invitar, hay que rechazar y volver a invitar). Se dispara una `Notificacion` normal al invitado (mismo mecanismo que las notificaciones de fase, no hay un tipo especial de notificación "invitación" — el frontend distingue por el texto del mensaje o correlaciona contra `GET /invitaciones`).
+
+**`DELETE /proyectos/{id}/miembros/{usuarioId}`** ahora rechaza con 409 si es el **último miembro** del proyecto (`UltimoMiembroException`) — evita que un proyecto quede sin nadie que pueda volver a agregar gente. Este mismo endpoint, llamado con el propio `usuarioId`, es "salir del proyecto" — no hay (ni hace falta) un endpoint separado para eso.
+
 ### Fases y flujo de aprobación
 | Método | Endpoint | Rol requerido |
 |---|---|---|

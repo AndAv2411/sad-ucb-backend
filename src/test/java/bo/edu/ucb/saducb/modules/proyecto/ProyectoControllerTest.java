@@ -248,6 +248,29 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.length()").value(1));
 	}
 
+	// No se puede quitar al último miembro de un proyecto — dejaría el proyecto huérfano (nadie podría
+	// volver a agregar a nadie salvo SUPERADMIN). Con 2 miembros, sacar uno sigue funcionando igual que siempre.
+	@Test
+	void noSePuedeQuitarAlUltimoMiembro() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isConflict());
+
+		Usuario otro = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"JUNIOR\"}".formatted(otro.getId())));
+
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+	}
+
 	// Borrar el proyecto (físico) está restringido a un revisor (GERENTE/SUPERVISOR) — el creador operativo solo, no puede.
 	@Test
 	void eliminarProyectoRequiereRevisor() throws Exception {
