@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,9 +35,16 @@ public class UsuarioController {
 	}
 
 	@GetMapping
-	@Operation(summary = "Listar usuarios", description = "Listado paginado de todos los usuarios del sistema.")
-	public PagedModel<UsuarioResponse> listar(Pageable pageable) {
-		return new PagedModel<>(usuarioService.listar(pageable));
+	@Operation(
+			summary = "Listar usuarios",
+			description = "Listado paginado de todos los usuarios del sistema. `q` (opcional) busca texto parcial, "
+					+ "sin distinguir mayúsculas, en nombre o email. `activo` (opcional) filtra por estado "
+					+ "activo/inactivo. Ausentes o vacíos, el listado se comporta igual que sin filtros.")
+	public PagedModel<UsuarioResponse> listar(
+			@RequestParam(required = false) String q,
+			@RequestParam(required = false) Boolean activo,
+			Pageable pageable) {
+		return new PagedModel<>(usuarioService.listar(q, activo, pageable));
 	}
 
 	@PostMapping

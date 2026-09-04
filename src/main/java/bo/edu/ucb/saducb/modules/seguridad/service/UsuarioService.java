@@ -24,8 +24,10 @@ public class UsuarioService {
 		this.passwordEncoder = passwordEncoder;
 	}
 
-	public Page<UsuarioResponse> listar(Pageable pageable) {
-		return usuarioRepository.findAll(pageable).map(UsuarioResponse::desde);
+	public Page<UsuarioResponse> listar(String q, Boolean activo, Pageable pageable) {
+		String qNormalizado = (q == null || q.isBlank()) ? null : q.trim();
+		String patron = (qNormalizado == null) ? null : "%" + qNormalizado.toLowerCase() + "%";
+		return usuarioRepository.buscar(patron, activo, pageable).map(UsuarioResponse::desde);
 	}
 
 	@Transactional

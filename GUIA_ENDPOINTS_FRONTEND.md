@@ -302,7 +302,9 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 ### Figura 27 — Gestión de usuarios (solo SUPERADMIN)
 | Elemento | Endpoint | Notas |
 |---|---|---|
-| Tabla (paginada), al cargar | `GET /usuarios?page=0&size=N` | Exclusivo SUPERADMIN (gateado a nivel de `SecurityConfig`, no por `@PreAuthorize` puntual — 403 para cualquier otro rol). `UsuarioResponse {id, nombre, email, rolSistema, activo}`. |
+| Tabla (paginada), al cargar | `GET /usuarios?page=0&size=N` | Exclusivo SUPERADMIN (gateado a nivel de `SecurityConfig`, no por `@PreAuthorize` puntual — 403 para cualquier otro rol). `UsuarioResponse {id, nombre, email, rolSistema, activo}`. Respuesta con forma `{content: [...], page: {size, number, totalElements, totalPages}}` (`PagedModel` de Spring Data, no HATEOAS). |
+| Buscador (texto libre) | `GET /usuarios?q=texto` | Matchea parcial, sin distinguir mayúsculas, contra `nombre` **o** `email` (un solo campo de búsqueda, no dos). Opcional — ausente o vacío ("" o solo espacios) trae el listado completo, igual que hoy. **No resuelve acentos**: buscar "perez" no encuentra a "Pérez" — asumido a propósito, ver `NEXT_STEPS.md` si hace falta el motivo. Combina con `activo` (AND, no OR): `?q=ana&activo=true` trae solo activos que además matcheen "ana". |
+| Toggle "Mostrar inactivos" | `GET /usuarios?activo=false` (o `activo=true` para solo activos; ausente trae ambos) | Ya estaba previsto en el diseño original de esta pantalla. |
 | Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. `password` tiene la misma regla `@PasswordSegura` que el registro (Figura 14): 8-72 caracteres, letra + número. **Única forma de crear alguien directo con rol `SUPERADMIN`** — el registro público (Figura 14) siempre da `USUARIO`. |
 | "Editar" por fila | `PUT /usuarios/{id}` | Body `UsuarioUpdateRequest {nombre, email, rolSistema, activo}` — actualiza los 4 campos juntos (no hay PATCH parcial). |
 | "Desactivar" / "Reactivar" por fila | `DELETE /usuarios/{id}` para desactivar; `PUT /usuarios/{id}` con `activo:true` para reactivar | `DELETE` es **borrado lógico** (`activo=false`), no elimina la fila. El "Estado" de la tabla es literalmente `activo: true/false` → "Activo"/"Inactivo", **no** un estado de proceso. Un usuario desactivado no puede loguearse; sus tokens vigentes dejan de servir en el siguiente request. |
@@ -331,7 +333,7 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 | POST | `/auth/refresh` | — | público (requiere refresh token válido) |
 | POST | `/auth/logout` | — | autenticado |
 | GET | `/auth/me` | — | autenticado |
-| GET | `/usuarios` | 27 | SUPERADMIN |
+| GET | `/usuarios?q=&activo=` (ambos opcionales) | 27 | SUPERADMIN |
 | POST | `/usuarios` | 27 | SUPERADMIN |
 | PUT | `/usuarios/{id}` | 27 | SUPERADMIN |
 | DELETE | `/usuarios/{id}` | 27 | SUPERADMIN |

@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.seguridad;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -58,6 +59,20 @@ class UsuarioControllerTest {
 				.getResponse()
 				.getContentAsString();
 		return JsonPath.read(body, "$.accessToken");
+	}
+
+	// La base de Testcontainers se comparte entre clases de test dentro de una misma corrida (contexto
+	// de Spring cacheado), así que cada test de búsqueda usa un marcador único (UUID) en nombre o email
+	// para no matchear usuarios creados por otros tests — evita falsos positivos/negativos por datos
+	// ajenos ya presentes en la tabla.
+	private Usuario crearUsuarioPlano(String nombre, String email, boolean activo) {
+		Usuario usuario = new Usuario();
+		usuario.setNombre(nombre);
+		usuario.setEmail(email);
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(activo);
+		return usuarioRepository.save(usuario);
 	}
 
 	// /usuarios está restringido a SUPERADMIN — un usuario con rolSistema=USUARIO recibe 403.
@@ -192,5 +207,122 @@ class UsuarioControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(crearJson72))
 				.andExpect(status().isCreated());
+	}
+
+	// q matchea por nombre, parcial.
+	@Test
+	void buscarPorQMatcheaNombre() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String marcador = UUID.randomUUID().toString();
+		crearUsuarioPlano("Buscable-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		mockMvc.perform(get("/api/v1/usuarios?q=" + marcador).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value(containsString(marcador)));
+	}
+
+	// q matchea por email, parcial — sin que el nombre tenga nada que ver con el marcador buscado.
+	@Test
+	void buscarPorQMatcheaEmail() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String marcador = UUID.randomUUID().toString().replace("-", "");
+		String email = marcador + "@ucb.edu.bo";
+		crearUsuarioPlano("Nombre sin relación", email, true);
+
+		mockMvc.perform(get("/api/v1/usuarios?q=" + marcador).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].email").value(email));
+	}
+
+	// q no distingue mayúsculas: se guarda en mayúsculas, se busca en minúsculas.
+	@Test
+	void busquedaPorQEsCaseInsensitive() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String marcador = UUID.randomUUID().toString().toUpperCase();
+		String nombre = "MAYUSCULA-" + marcador;
+		crearUsuarioPlano(nombre, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		mockMvc.perform(get("/api/v1/usuarios?q=" + ("mayuscula-" + marcador).toLowerCase())
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value(nombre));
+	}
+
+	// q ausente y q en blanco (espacios) deben dar exactamente el mismo total — un usuario que borra
+	// lo que escribió en el buscador espera volver a ver la lista completa, no una lista vacía.
+	@Test
+	void qEnBlancoNoFiltra() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+
+		String sinFiltro = mockMvc.perform(get("/api/v1/usuarios").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long totalSinFiltro = ((Number) JsonPath.read(sinFiltro, "$.page.totalElements")).longValue();
+
+		String conQEnBlanco = mockMvc.perform(get("/api/v1/usuarios")
+						.param("q", "   ")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long totalConQEnBlanco = ((Number) JsonPath.read(conQEnBlanco, "$.page.totalElements")).longValue();
+
+		assertThat(totalConQEnBlanco).isEqualTo(totalSinFiltro);
+	}
+
+	// activo=false trae solo inactivos — combinado con q para aislar del resto de usuarios ya presentes
+	// en la base compartida entre clases de test.
+	@Test
+	void activoFalseTraeSoloInactivos() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String marcador = UUID.randomUUID().toString();
+		crearUsuarioPlano("Activo-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+		crearUsuarioPlano("Inactivo-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", false);
+
+		mockMvc.perform(get("/api/v1/usuarios?q=" + marcador + "&activo=false")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("Inactivo-" + marcador))
+				.andExpect(jsonPath("$.content[0].activo").value(false));
+	}
+
+	// q y activo combinan: con ambos presentes, solo matchea quien cumple los dos a la vez, no la unión.
+	@Test
+	void qYActivoCombinan() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String marcador = UUID.randomUUID().toString();
+		crearUsuarioPlano("ComboActivo-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+		crearUsuarioPlano("ComboInactivo-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", false);
+
+		mockMvc.perform(get("/api/v1/usuarios?q=" + marcador + "&activo=true")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("ComboActivo-" + marcador));
+	}
+
+	// El filtro tiene que ir en la consulta, no recortarse en memoria después de paginar: con size=1 y
+	// 3 usuarios que matchean el marcador, la página trae 1 elemento pero totalElements/totalPages
+	// reflejan las 3 coincidencias reales — no 1 (el tamaño de la página) ni el total de toda la tabla.
+	@Test
+	void totalElementsReflejaElTotalFiltradoNoElTotalDeLaTabla() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String marcador = UUID.randomUUID().toString();
+		crearUsuarioPlano("Filtrado1-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+		crearUsuarioPlano("Filtrado2-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+		crearUsuarioPlano("Filtrado3-" + marcador, "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		mockMvc.perform(get("/api/v1/usuarios?q=" + marcador + "&size=1").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.page.totalElements").value(3))
+				.andExpect(jsonPath("$.page.totalPages").value(3));
 	}
 }
