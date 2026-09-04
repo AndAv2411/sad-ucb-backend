@@ -86,7 +86,7 @@ Guardar `accessToken`/`refreshToken` en el cliente (localStorage/memoria+cookie 
 ### Figura 14 — Registro
 | Campo / acción | Endpoint | Notas |
 |---|---|---|
-| Formulario (nombre, correo, contraseña, confirmar contraseña) → "Registrarse" | `POST /auth/register` — body `{nombre, email, password}` | **"Confirmar contraseña" es solo validación de frontend** — el backend no recibe ese campo, valídalo antes de mandar el request. `password`: 8-100 caracteres (`@Size(min=8, max=100)`). `email` debe ser un email válido y no estar ya registrado (409 `EmailYaRegistradoException` si ya existe). Devuelve `UsuarioResponse` (sin loguear automáticamente — después de registrar, hacé login vos mismo si querés dejarlo logueado directo). |
+| Formulario (nombre, correo, contraseña, confirmar contraseña) → "Registrarse" | `POST /auth/register` — body `{nombre, email, password}` | **"Confirmar contraseña" es solo validación de frontend** — el backend no recibe ese campo, valídalo antes de mandar el request. `password`: **8 a 72 caracteres, con al menos una letra y al menos un número** (`@PasswordSegura`, ahora real en el backend, no solo en el navegador) — sin mayúsculas ni símbolos obligatorios. Si no cumple, 400 con `detail` en formato `"password: La contraseña debe tener entre 8 y 72 caracteres e incluir al menos una letra y un número."` (mismo formato `campo: mensaje` de siempre, asociable al campo). `email` debe ser un email válido y no estar ya registrado (409 `EmailYaRegistradoException` si ya existe). Devuelve `UsuarioResponse` (sin loguear automáticamente — después de registrar, hacé login vos mismo si querés dejarlo logueado directo). |
 | Botón "Iniciar sesión" | navega a Figura 13 | — |
 
 Todo registro público entra con `rolSistema = USUARIO`, fijo — no hay forma de auto-registrarse como SUPERADMIN.
@@ -303,7 +303,7 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 | Elemento | Endpoint | Notas |
 |---|---|---|
 | Tabla (paginada), al cargar | `GET /usuarios?page=0&size=N` | Exclusivo SUPERADMIN (gateado a nivel de `SecurityConfig`, no por `@PreAuthorize` puntual — 403 para cualquier otro rol). `UsuarioResponse {id, nombre, email, rolSistema, activo}`. |
-| Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. **Única forma de crear alguien directo con rol `SUPERADMIN`** — el registro público (Figura 14) siempre da `USUARIO`. |
+| Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. `password` tiene la misma regla `@PasswordSegura` que el registro (Figura 14): 8-72 caracteres, letra + número. **Única forma de crear alguien directo con rol `SUPERADMIN`** — el registro público (Figura 14) siempre da `USUARIO`. |
 | "Editar" por fila | `PUT /usuarios/{id}` | Body `UsuarioUpdateRequest {nombre, email, rolSistema, activo}` — actualiza los 4 campos juntos (no hay PATCH parcial). |
 | "Desactivar" / "Reactivar" por fila | `DELETE /usuarios/{id}` para desactivar; `PUT /usuarios/{id}` con `activo:true` para reactivar | `DELETE` es **borrado lógico** (`activo=false`), no elimina la fila. El "Estado" de la tabla es literalmente `activo: true/false` → "Activo"/"Inactivo", **no** un estado de proceso. Un usuario desactivado no puede loguearse; sus tokens vigentes dejan de servir en el siguiente request. |
 

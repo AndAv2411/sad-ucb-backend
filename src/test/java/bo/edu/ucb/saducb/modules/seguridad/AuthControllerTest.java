@@ -1,12 +1,16 @@
 package bo.edu.ucb.saducb.modules.seguridad;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -15,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 @Import(TestcontainersConfiguration.class)
@@ -26,6 +31,12 @@ class AuthControllerTest {
 
 	@Autowired
 	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
 
 	private String emailUnico() {
 		return "test-" + UUID.randomUUID() + "@ucb.edu.bo";
@@ -152,5 +163,77 @@ class AuthControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(refreshJson))
 				.andExpect(status().isUnauthorized());
+	}
+
+	// @PasswordSegura exige letra + número además del largo — solo letras rechaza con 400, y el error
+	// queda asociado al campo "password" (no como mensaje global), como espera el frontend.
+	@Test
+	void registroConPasswordSoloLetrasDevuelve400() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Usuario de Prueba", emailUnico(), "abcdefgh")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("password:")));
+	}
+
+	// Mismo criterio, solo números.
+	@Test
+	void registroConPasswordSoloNumerosDevuelve400() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Usuario de Prueba", emailUnico(), "12345678")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("password:")));
+	}
+
+	// 7 caracteres (uno menos que el mínimo) rechaza con 400, aunque tenga letra y número.
+	@Test
+	void registroConPasswordDe7CaracteresDevuelve400() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Usuario de Prueba", emailUnico(), "abc1234")))
+				.andExpect(status().isBadRequest());
+	}
+
+	// Los bordes exactos (8 y 72 caracteres) se aceptan — el error clásico de off-by-one sería
+	// rechazar el límite en vez de solo lo que está estrictamente fuera de rango. El máximo es 72,
+	// no 100: es el límite real de BCryptPasswordEncoder (ver PasswordSeguraValidator).
+	@Test
+	void registroConPasswordDeExactamente8Y72CaracteresDevuelve201() throws Exception {
+		String password8 = "abcdefg1"; // 8 caracteres exactos
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Usuario de Prueba", emailUnico(), password8)))
+				.andExpect(status().isCreated());
+
+		String password72 = "a1".repeat(36); // 72 caracteres exactos, letra+número
+		assertThat(password72).hasSize(72);
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Usuario de Prueba", emailUnico(), password72)))
+				.andExpect(status().isCreated());
+	}
+
+	// La regla nueva rige solo donde se fija una contraseña (registro, alta por SUPERADMIN); el login
+	// nunca la valida, porque ya existen cuentas creadas antes de esta regla y ese hash sigue siendo
+	// válido en la base. Se crea el usuario directo por repositorio (sin pasar por el DTO de registro)
+	// con una contraseña que hoy no cumpliría @PasswordSegura, y el login igual funciona.
+	@Test
+	void loginConPasswordQueNoCumpleLaReglaNuevaSigueFuncionando() throws Exception {
+		String passwordVieja = "abcdefgh"; // solo letras, no pasaría @PasswordSegura hoy
+		String email = emailUnico();
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Cuenta anterior a la regla");
+		usuario.setEmail(email);
+		usuario.setPasswordHash(passwordEncoder.encode(passwordVieja));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		usuarioRepository.save(usuario);
+
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(email, passwordVieja)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.accessToken").isNotEmpty());
 	}
 }

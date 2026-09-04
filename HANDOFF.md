@@ -392,6 +392,8 @@ Derivado de los 32 mockups aprobados. Prefijo sugerido: `/api/v1`.
 | PUT | `/usuarios/{id}` |
 | DELETE | `/usuarios/{id}` (borrado lógico → `activo = false`) |
 
+**[ACTUALIZACIÓN — 2026-09-04]** Política de contraseña real en el backend (antes solo existía del lado del frontend, cualquiera que llamara la API directo podía registrarse con `12345678`): `@PasswordSegura` (`modules/seguridad/validation/`), aplicada en `RegisterRequest.password` y `UsuarioCreateRequest.password` — los dos únicos puntos donde se fija una contraseña nueva. Regla: **8 a 72 caracteres, al menos una letra y al menos un número**. Sin mayúsculas ni símbolos obligatorios a propósito (NIST 800-63B, prioriza largo sobre reglas de composición rígidas). El máximo es 72, no 100 como decía el `@Size` original — es el límite real de `BCryptPasswordEncoder` (bcrypt rechaza con `IllegalArgumentException` cualquier contraseña de más de 72 bytes); se descubrió al testear el borde superior de la regla nueva, un caso que ningún test anterior había ejercitado. `LoginRequest` **no** valida esta regla a propósito — solo compara contra el hash guardado, para no dejar afuera cuentas creadas antes de esta regla.
+
 ### Dashboard
 | Método | Endpoint | Devuelve |
 |---|---|---|
