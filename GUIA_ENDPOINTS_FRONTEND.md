@@ -120,7 +120,8 @@ No existe ningún endpoint "global" de estadísticas del sistema completo — si
 ### Figura 16 — Nuevo proyecto
 | Campo / acción | Endpoint | Notas |
 |---|---|---|
-| Datos generales → "Crear" | `POST /proyectos` — body `{nombre, razonSocial, fechaInicio, fechaFin, horasPresupuestadas, moneda, rolCreador, miembros: []}` | Manda **siempre** `miembros: []` — ver nota abajo sobre por qué. `fechaInicio`/`fechaFin` en formato `YYYY-MM-DD`. `moneda`: `"BOB"` \| `"USD"`. `horasPresupuestadas` ≥ 0. `rolCreador`: el rol que el creador va a tener en **este** proyecto (`GERENTE`\|`SUPERVISOR`\|`SENIOR`\|`JUNIOR`) — es independiente de su rol en otros proyectos. Si `fechaFin < fechaInicio` → 400. Devuelve `ProyectoResponse {id, nombre, razonSocial, fechaInicio, fechaFin, horasPresupuestadas, moneda, estado, creadoPor}`; también siembra automáticamente las 11 sub-fases del proyecto, en la misma transacción. |
+| Campo "Período" (ej. selector año + radio 1°/2° semestre, o texto libre validado) | — | **Obligatorio, formato `AAAA-N`** (`N` = `1` o `2`, ej. `"2026-1"`) — cualquier otro formato rechaza con 400. No lo calcules a partir de `fechaInicio`: es un dato explícito que el usuario elige, justamente porque el semestre académico no coincide con la mitad del calendario. |
+| Datos generales → "Crear" | `POST /proyectos` — body `{nombre, razonSocial, fechaInicio, fechaFin, horasPresupuestadas, moneda, periodo, rolCreador, miembros: []}` | Manda **siempre** `miembros: []` — ver nota abajo sobre por qué. `fechaInicio`/`fechaFin` en formato `YYYY-MM-DD`. `moneda`: `"BOB"` \| `"USD"`. `horasPresupuestadas` ≥ 0. `periodo`: string `"AAAA-N"`, obligatorio (ver fila de arriba). `rolCreador`: el rol que el creador va a tener en **este** proyecto (`GERENTE`\|`SUPERVISOR`\|`SENIOR`\|`JUNIOR`) — es independiente de su rol en otros proyectos. Si `fechaFin < fechaInicio` → 400. Devuelve `ProyectoResponse {id, nombre, razonSocial, fechaInicio, fechaFin, horasPresupuestadas, moneda, estado, periodo, creadoPor}`; también siembra automáticamente las 11 sub-fases del proyecto, en la misma transacción. |
 | Campo "Invitar al equipo" (email + rol) → botón "Invitar" | agrega a una lista **local** en memoria, no llama a la API todavía | — |
 | Tabla "Invitaciones a enviar al crear el proyecto" | — | Solo estado local hasta que se confirma la creación. |
 | Al confirmar "Crear" (ver arriba) | **después** de que `POST /proyectos` responda con el `id` real, un `POST /proyectos/{id}/invitaciones` por cada fila de la tabla | Body de cada uno: `{email, rol}`. Ver detalle completo del módulo de invitaciones en §3.2 más abajo. Si alguna invitación falla (email inexistente, ya es miembro), no deshagas la creación del proyecto — mostrale al usuario cuáles fallaron y por qué, dejá el proyecto creado. |
@@ -154,9 +155,10 @@ Reemplaza el agregado directo como forma recomendada de sumar gente a un proyect
 ### Figura 19 — Lista de proyectos
 | Elemento | Endpoint | Notas |
 |---|---|---|
-| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; SUPERADMIN ve todos, sin excepción — ese scoping no cambia con los filtros de abajo, ni siquiera combinado con `q`. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado}`, mismo shape que en el dashboard. |
-| Buscador (texto libre) | `GET /proyectos?q=texto` | Matchea parcial, sin distinguir mayúsculas, contra `nombre` **o** `razonSocial` — mismo parámetro y semántica que `q` en `GET /usuarios` (Figura 27), a propósito, para no tener dos convenciones de búsqueda distintas. Opcional — ausente o vacío trae el listado completo. **No resuelve acentos** (mismo criterio que en usuarios). Combina con `estado` (AND). |
+| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; SUPERADMIN ve todos, sin excepción — ese scoping no cambia con los filtros de abajo, ni siquiera combinado con `q`/`periodo`. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado, periodo}`, mismo shape que en el dashboard. |
+| Buscador (texto libre) | `GET /proyectos?q=texto` | Matchea parcial, sin distinguir mayúsculas, contra `nombre` **o** `razonSocial` — mismo parámetro y semántica que `q` en `GET /usuarios` (Figura 27), a propósito, para no tener dos convenciones de búsqueda distintas. Opcional — ausente o vacío trae el listado completo. **No resuelve acentos** (mismo criterio que en usuarios). Combina con `estado` y `periodo` (AND). |
 | Filtro por estado | `GET /proyectos?estado=EN_PROCESO` (`POR_INICIAR`\|`EN_PROCESO`\|`EN_REVISION`\|`TERMINADO`) | Opcional, ausente trae todos los estados. |
+| Desplegable "Período" | `GET /proyectos/periodos` para poblar las opciones (array de strings, ej. `["2026-2","2026-1"]`, descendente, sin nulos) → `GET /proyectos?periodo=2026-1` para filtrar | Cada semestre entra una cohorte nueva; este filtro es "mostrar lo de este semestre" sin tener que descargar todo el acumulado. Comparación **exacta**, no parcial (a diferencia de `q`) — `periodo=2026` no matchea `"2026-1"`. `GET /proyectos/periodos` tiene el mismo autoscoping que la tabla: un usuario normal solo ve los períodos de sus propios proyectos. |
 | Botón "Nuevo proyecto" | navega a Figura 16 | — |
 
 ### Figura 18 — Diccionario
@@ -340,7 +342,8 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 | PUT | `/usuarios/{id}` | 27 | SUPERADMIN |
 | DELETE | `/usuarios/{id}` | 27 | SUPERADMIN |
 | GET | `/dashboard` | 15, 20 | autenticado |
-| GET | `/proyectos?q=&estado=` (ambos opcionales) | 19 | autenticado (autoscoped) |
+| GET | `/proyectos?q=&estado=&periodo=` (los tres opcionales) | 19 | autenticado (autoscoped) |
+| GET | `/proyectos/periodos` | 19 | autenticado (autoscoped) |
 | POST | `/proyectos` | 16 | autenticado |
 | GET | `/proyectos/{id}` | 17 | miembro |
 | PUT | `/proyectos/{id}` | — | miembro |

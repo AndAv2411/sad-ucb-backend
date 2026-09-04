@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.proyecto;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,18 +11,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
 import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -71,7 +76,7 @@ class ProyectoControllerTest {
 	private Long crearProyecto(String token, String rolCreador, String miembrosJson) throws Exception {
 		String body = """
 				{"nombre":"Auditoria %s","razonSocial":"Empresa de Prueba S.A.","fechaInicio":"2026-01-01",\
-				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","rolCreador":"%s","miembros":%s}"""
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"%s","miembros":%s}"""
 				.formatted(UUID.randomUUID(), rolCreador, miembrosJson);
 		String response = mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + token)
@@ -203,7 +208,7 @@ class ProyectoControllerTest {
 	private Long crearProyectoConDatos(String token, String nombre, String razonSocial) throws Exception {
 		String body = """
 				{"nombre":"%s","razonSocial":"%s","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
-				"horasPresupuestadas":500,"moneda":"BOB","rolCreador":"GERENTE","miembros":[]}"""
+				"horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"GERENTE","miembros":[]}"""
 				.formatted(nombre, razonSocial);
 		String response = mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + token)
@@ -219,7 +224,7 @@ class ProyectoControllerTest {
 	private void crearProyectoConNombre(String token, String nombre) throws Exception {
 		String body = """
 				{"nombre":"%s","razonSocial":"Empresa","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
-				"horasPresupuestadas":500,"moneda":"BOB","rolCreador":"GERENTE","miembros":[]}"""
+				"horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"GERENTE","miembros":[]}"""
 				.formatted(nombre);
 		mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + token)
@@ -393,7 +398,7 @@ class ProyectoControllerTest {
 		String token = token(creador.getEmail());
 		String body = """
 				{"nombre":"x","razonSocial":"y","fechaInicio":"2026-06-30","fechaFin":"2026-01-01",\
-				"horasPresupuestadas":100,"moneda":"BOB","rolCreador":"GERENTE","miembros":[]}""";
+				"horasPresupuestadas":100,"moneda":"BOB","periodo":"2026-1","rolCreador":"GERENTE","miembros":[]}""";
 		mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -570,5 +575,195 @@ class ProyectoControllerTest {
 		Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
 		proyecto.setEstado(estado);
 		proyectoRepository.save(proyecto);
+	}
+
+	private Long crearProyectoConPeriodo(String token, String nombre, String periodo) throws Exception {
+		String body = """
+				{"nombre":"%s","razonSocial":"Empresa","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"horasPresupuestadas":500,"moneda":"BOB","periodo":"%s","rolCreador":"GERENTE","miembros":[]}"""
+				.formatted(nombre, periodo);
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return ((Number) JsonPath.read(response, "$.id")).longValue();
+	}
+
+	// El CHECK de la base es la defensa real (no solo el @Pattern del DTO): un formato que no sea
+	// "AAAA-N" con N en {1,2} lo rechaza directo en Postgres, sin importar por dónde se haya escrito.
+	@Test
+	void elCheckDeLaBaseRechazaFormatosInvalidos() {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		Proyecto proyecto = new Proyecto();
+		proyecto.setNombre("x");
+		proyecto.setRazonSocial("y");
+		proyecto.setFechaInicio(LocalDate.of(2026, 1, 1));
+		proyecto.setFechaFin(LocalDate.of(2026, 6, 30));
+		proyecto.setMoneda(Moneda.BOB);
+		proyecto.setCreadoPor(creador.getId());
+		proyecto.setPeriodo("2026-3"); // N solo puede ser 1 o 2
+
+		assertThatThrownBy(() -> proyectoRepository.saveAndFlush(proyecto))
+				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	// periodo es obligatorio al crear (@NotBlank @Pattern en ProyectoCreateRequest) — sin él, 400;
+	// con un formato válido, se guarda tal cual y se refleja en la respuesta.
+	@Test
+	void crearProyectoSinPeriodoDevuelve400YConPeriodoValidoFunciona() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+
+		String sinPeriodo = """
+				{"nombre":"x","razonSocial":"y","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"horasPresupuestadas":500,"moneda":"BOB","rolCreador":"GERENTE","miembros":[]}""";
+		mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(sinPeriodo))
+				.andExpect(status().isBadRequest());
+
+		String formatoInvalido = """
+				{"nombre":"x","razonSocial":"y","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"horasPresupuestadas":500,"moneda":"BOB","periodo":"Semestre 1","rolCreador":"GERENTE","miembros":[]}""";
+		mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(formatoInvalido))
+				.andExpect(status().isBadRequest());
+
+		String body = """
+				{"nombre":"x","razonSocial":"y","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"GERENTE","miembros":[]}""";
+		mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.periodo").value("2026-1"));
+	}
+
+	// periodo filtra exactamente esa cohorte — combinado con q para aislar de otros proyectos ya
+	// presentes en la base compartida entre clases de test.
+	@Test
+	void periodoFiltraProyectos() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		crearProyectoConPeriodo(tokenAdmin, "Cohorte2026-1-" + marcador, "2026-1");
+		crearProyectoConPeriodo(tokenAdmin, "Cohorte2026-2-" + marcador, "2026-2");
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&periodo=2026-1")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("Cohorte2026-1-" + marcador))
+				.andExpect(jsonPath("$.content[0].periodo").value("2026-1"));
+	}
+
+	// q, estado y periodo combinan (AND): solo matchea quien cumple los tres a la vez.
+	@Test
+	void qEstadoYPeriodoCombinan() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		Long objetivoId = crearProyectoConPeriodo(tokenAdmin, "Combo-" + marcador, "2026-1");
+		cambiarEstado(objetivoId, EstadoProyecto.EN_PROCESO);
+		// mismo periodo, mismo marcador de q, pero otro estado — no debe matchear el filtro combinado
+		Long otroEstadoId = crearProyectoConPeriodo(tokenAdmin, "Combo-" + marcador + "-b", "2026-1");
+		// mismo estado y marcador, pero otro periodo — tampoco debe matchear
+		Long otroPeriodoId = crearProyectoConPeriodo(tokenAdmin, "Combo-" + marcador + "-c", "2026-2");
+		cambiarEstado(otroPeriodoId, EstadoProyecto.EN_PROCESO);
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&estado=EN_PROCESO&periodo=2026-1")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].id").value(objetivoId));
+
+		assertThat(otroEstadoId).isNotEqualTo(objetivoId);
+		assertThat(otroPeriodoId).isNotEqualTo(objetivoId);
+	}
+
+	// El filtro de periodo va en la consulta, no se recorta en memoria: con size=1 y 3 proyectos del
+	// mismo periodo+marcador, la página trae 1 pero totalElements/totalPages reflejan las 3 reales.
+	@Test
+	void totalElementsConFiltroDePeriodoReflejaElTotalFiltrado() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		crearProyectoConPeriodo(tokenAdmin, "P1-" + marcador, "2026-1");
+		crearProyectoConPeriodo(tokenAdmin, "P2-" + marcador, "2026-1");
+		crearProyectoConPeriodo(tokenAdmin, "P3-" + marcador, "2026-1");
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&periodo=2026-1&size=1")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.page.totalElements").value(3))
+				.andExpect(jsonPath("$.page.totalPages").value(3));
+	}
+
+	// Mismo cuidado de seguridad que con q y estado: un usuario no-superadmin filtrando por periodo
+	// no debe ver un proyecto ajeno del mismo periodo.
+	@Test
+	void usuarioNoSuperadminFiltrandoPorPeriodoNoVeProyectosAjenos() throws Exception {
+		String marcador = UUID.randomUUID().toString();
+
+		Usuario userA = crearUsuario(RolSistema.USUARIO);
+		String tokenA = token(userA.getEmail());
+		crearProyectoConPeriodo(tokenA, "Propio-" + marcador, "2026-1");
+
+		Usuario userB = crearUsuario(RolSistema.USUARIO);
+		crearProyectoConPeriodo(token(userB.getEmail()), "Ajeno-" + marcador, "2026-1"); // userA no es miembro
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&periodo=2026-1")
+						.header("Authorization", "Bearer " + tokenA))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("Propio-" + marcador));
+	}
+
+	// GET /proyectos/periodos: valores distintos, ordenados descendente (más reciente primero), sin
+	// nulos — aunque exista un proyecto con periodo=null (caso legado, no alcanzable vía la API desde
+	// que periodo es obligatorio al crear, forzado acá directo por repositorio).
+	@Test
+	void listarPeriodosOrdenaDescendenteYExcluyeNulos() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		// Periodos fijos, muy en el futuro para no colisionar con los que ya existen en la base
+		// compartida entre clases de test — /periodos no filtra por q, así que se valida el orden
+		// relativo entre estos tres, no la lista completa. El "legado" es un cuarto proyecto aparte
+		// (no uno de los tres que se verifican) para no anular el mismo valor que después se busca.
+		Long legadoId = crearProyectoConPeriodo(tokenAdmin, "Legado-" + marcador, "2098-1");
+		Proyecto proyectoLegado = proyectoRepository.findById(legadoId).orElseThrow();
+		proyectoLegado.setPeriodo(null);
+		proyectoRepository.save(proyectoLegado);
+
+		crearProyectoConPeriodo(tokenAdmin, "A-" + marcador, "2099-1");
+		crearProyectoConPeriodo(tokenAdmin, "B-" + marcador, "2099-2");
+		crearProyectoConPeriodo(tokenAdmin, "C-" + marcador, "2100-1");
+
+		String periodosJson = mockMvc.perform(
+						get("/api/v1/proyectos/periodos").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		List<String> periodos = JsonPath.read(periodosJson, "$");
+
+		assertThat(periodos).doesNotContainNull();
+		assertThat(periodos).doesNotContain("2098-1"); // el que se anuló no debe aparecer
+		assertThat(periodos).contains("2099-1", "2099-2", "2100-1");
+		int idx2100 = periodos.indexOf("2100-1");
+		int idx20992 = periodos.indexOf("2099-2");
+		int idx20991 = periodos.indexOf("2099-1");
+		assertThat(idx2100).isLessThan(idx20992);
+		assertThat(idx20992).isLessThan(idx20991);
 	}
 }

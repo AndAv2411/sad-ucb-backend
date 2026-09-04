@@ -68,6 +68,7 @@ public class ProyectoService {
 		proyecto.setFechaFin(request.fechaFin());
 		proyecto.setHorasPresupuestadas(request.horasPresupuestadas());
 		proyecto.setMoneda(request.moneda());
+		proyecto.setPeriodo(request.periodo());
 		proyecto.setCreadoPor(creadorId);
 		proyecto = proyectoRepository.save(proyecto);
 
@@ -91,17 +92,32 @@ public class ProyectoService {
 	}
 
 	public Page<ProyectoListItemResponse> listar(
-			Long usuarioId, boolean esSuperadmin, String q, EstadoProyecto estado, Pageable pageable) {
+			Long usuarioId,
+			boolean esSuperadmin,
+			String q,
+			EstadoProyecto estado,
+			String periodo,
+			Pageable pageable) {
 		String qNormalizado = (q == null || q.isBlank()) ? null : q.trim();
 		String patron = (qNormalizado == null) ? null : "%" + qNormalizado.toLowerCase() + "%";
+		String periodoNormalizado = (periodo == null || periodo.isBlank()) ? null : periodo.trim();
 		// Dos consultas separadas, cada una con los mismos filtros — nunca una sola query con el
 		// scoping de membresía condicionado a un parámetro que pueda llegar null. Con 2 ramas
 		// distintas, un usuario no-superadmin siempre pasa por buscarPorMiembro (usuarioId fijo desde
 		// el token), sin ninguna forma de que el filtro de texto "se salte" el scoping.
 		Page<Proyecto> proyectos = esSuperadmin
-				? proyectoRepository.buscar(patron, estado, pageable)
-				: proyectoRepository.buscarPorMiembro(usuarioId, patron, estado, pageable);
+				? proyectoRepository.buscar(patron, estado, periodoNormalizado, pageable)
+				: proyectoRepository.buscarPorMiembro(usuarioId, patron, estado, periodoNormalizado, pageable);
 		return proyectos.map(ProyectoListItemResponse::desde);
+	}
+
+	// GET /proyectos/periodos: mismo autoscoping que listar() — SUPERADMIN ve todos los períodos
+	// existentes, cualquier otro solo los de sus propios proyectos. No es que el valor sea sensible;
+	// es para no tener dos criterios de visibilidad conviviendo sobre el mismo recurso (proyecto).
+	public List<String> listarPeriodos(Long usuarioId, boolean esSuperadmin) {
+		return esSuperadmin
+				? proyectoRepository.listarPeriodosDistintos()
+				: proyectoRepository.listarPeriodosDistintosPorMiembro(usuarioId);
 	}
 
 	public ProyectoResponse obtener(Long id) {
@@ -118,6 +134,7 @@ public class ProyectoService {
 		proyecto.setFechaFin(request.fechaFin());
 		proyecto.setHorasPresupuestadas(request.horasPresupuestadas());
 		proyecto.setMoneda(request.moneda());
+		proyecto.setPeriodo(request.periodo());
 		return ProyectoResponse.desde(proyecto);
 	}
 

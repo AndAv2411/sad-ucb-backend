@@ -404,9 +404,19 @@ Derivado de los 32 mockups aprobados. Prefijo sugerido: `/api/v1`.
 Un solo endpoint agregado para no hacer 3 llamadas desde el frontend.
 
 ### Proyectos
+
+**Período académico [ACTUALIZACIÓN — 2026-09-04 (4)] — concepto de dominio, no detalle de implementación.** Cada semestre entra una cohorte nueva de estudiantes y crea sus propios proyectos; con el tiempo, la lista acumulada de proyectos crece indefinidamente y "mostrar lo de este semestre" deja de ser algo que `q`/`estado` puedan resolver por sí solos. Se agregó `proyecto.periodo` (`VARCHAR(10)`, formato fijo `AAAA-N` con `N ∈ {1,2}`, ej. `"2026-1"`) para poder agrupar por cohorte.
+
+Decisiones de diseño, explícitas:
+- **No se deriva de `fechaInicio`.** Un proyecto puede empezar en enero y cruzar el corte del semestre académico (que no coincide con la mitad exacta del calendario), y un valor calculado no se puede corregir a mano cuando queda mal. `periodo` es un campo propio, explícito y editable.
+- **No se resolvió borrando lo viejo.** Los proyectos son trabajos calificados; el historial de fases (`fase_historial`) es la evidencia de lo que hizo cada estudiante. `periodo` es para *filtrar* el acumulado, no para purgarlo.
+- **Formato fijo, no texto libre**, porque todo el valor de la columna es agrupar: con texto libre conviven `"2026-1"`, `"2026-I"`, `"1/2026"` y `"Semestre 1"` como si fueran cohortes distintas, y el filtro deja de servir. El formato `AAAA-N` además ordena bien alfabéticamente (`"2026-1" < "2026-2" < "2027-1"`), sin lógica de ordenamiento especial en el backend.
+- **Nullable en la base, obligatorio al crear.** Los proyectos anteriores a este concepto no pertenecen a ninguna cohorte real — inventarles una sería peor que dejarlos sin dato. `ProyectoCreateRequest.periodo` es `@NotBlank @Pattern`, así que todo proyecto nuevo de acá en adelante lo tiene. Editable en `ProyectoUpdateRequest` (opcional ahí, para no bloquear la edición de un proyecto legado sin periodo) para corregir uno creado en la cohorte equivocada.
+
 | Método | Endpoint |
 |---|---|
-| GET | `/proyectos?q=&estado=` (lista: ID, nombre, razón social, estado; `q` y `estado` opcionales, ver nota `[ACTUALIZACIÓN — 2026-09-04 (3)]`) |
+| GET | `/proyectos?q=&estado=&periodo=` (lista: ID, nombre, razón social, estado, periodo; los tres filtros opcionales y combinables por AND, ver nota `[ACTUALIZACIÓN — 2026-09-04 (3)]` sobre `q`/`estado`) |
+| GET | `/proyectos/periodos` (valores de `periodo` distintos entre los proyectos visibles para el usuario — mismo autoscoping que el listado —, descendente, sin nulos; para poblar el desplegable de filtro) |
 | GET | `/proyectos/{id}` |
 | POST | `/proyectos` (datos generales + miembros; **crea las 10 fases**) |
 | PUT | `/proyectos/{id}` |
@@ -431,6 +441,8 @@ El email se resuelve contra `usuario.email` — si no existe cuenta, 404 (no se 
 Punto de seguridad, no solo de estilo: `ProyectoService.listar` se bifurca por rol (SUPERADMIN ve `findAll`, cualquier otro solo sus proyectos vía membresía). Los filtros se implementaron en **dos consultas separadas** (`ProyectoRepository.buscar` y `buscarPorMiembro`), cada una con los mismos filtros — nunca una sola query con el scoping de membresía condicionado a un parámetro que pudiera llegar `null`, que es lo que dejaría a un usuario normal viendo proyectos ajenos si ese condicional se escribe mal. Verificado con un test dedicado: un usuario no-superadmin que busca con `q` no ve un proyecto ajeno aunque su nombre matchee, mientras que SUPERADMIN sí lo ve.
 
 Mismo cuidado técnico que en `UsuarioRepository.buscar`: el patrón `%texto%` se arma en Java antes de bindearlo, no con `CONCAT()`/`LOWER()` sobre el parámetro en la consulta — esa combinación dispara `function lower(bytea) does not exist` en Postgres cuando el parámetro es `null`.
+
+`periodo` (ver el concepto arriba, nota `[ACTUALIZACIÓN — 2026-09-04 (4)]`) se sumó como tercer filtro con el mismo patrón `AND (:periodo IS NULL OR p.periodo = :periodo)` en las mismas dos consultas — comparación exacta, no parcial como `q`, porque agrupar por cohorte exige matchear `"2026-1"` completo, no "empieza con" o "contiene". `GET /proyectos/periodos` (valores distintos, sin nulos, descendente) sigue el mismo criterio de autoscoping por rol que el listado, con sus propias dos consultas (`listarPeriodosDistintos`/`listarPeriodosDistintosPorMiembro`).
 
 ### Fases y flujo de aprobación
 | Método | Endpoint | Rol requerido |

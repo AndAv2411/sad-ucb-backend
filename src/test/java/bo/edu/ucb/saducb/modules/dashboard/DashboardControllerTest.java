@@ -62,7 +62,7 @@ class DashboardControllerTest {
 	private void crearProyecto(String token, String nombre) throws Exception {
 		String body = """
 				{"nombre":"%s","razonSocial":"Empresa","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
-				"horasPresupuestadas":500,"moneda":"BOB","rolCreador":"GERENTE","miembros":[]}"""
+				"horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"GERENTE","miembros":[]}"""
 				.formatted(nombre);
 		mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + token)

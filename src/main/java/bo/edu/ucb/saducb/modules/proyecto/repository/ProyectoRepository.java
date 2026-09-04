@@ -20,18 +20,36 @@ public interface ProyectoRepository extends JpaRepository<Proyecto, Long> {
 	// ajenos si ese condicional se escribe mal.
 	@Query("SELECT p FROM Proyecto p WHERE "
 			+ "(:patron IS NULL OR LOWER(p.nombre) LIKE :patron OR LOWER(p.razonSocial) LIKE :patron) "
-			+ "AND (:estado IS NULL OR p.estado = :estado)")
-	Page<Proyecto> buscar(@Param("patron") String patron, @Param("estado") EstadoProyecto estado, Pageable pageable);
+			+ "AND (:estado IS NULL OR p.estado = :estado) "
+			+ "AND (:periodo IS NULL OR p.periodo = :periodo)")
+	Page<Proyecto> buscar(
+			@Param("patron") String patron,
+			@Param("estado") EstadoProyecto estado,
+			@Param("periodo") String periodo,
+			Pageable pageable);
 
 	@Query("SELECT p FROM Proyecto p WHERE p.id IN "
 			+ "(SELECT pm.proyectoId FROM ProyectoMiembro pm WHERE pm.usuarioId = :usuarioId) "
 			+ "AND (:patron IS NULL OR LOWER(p.nombre) LIKE :patron OR LOWER(p.razonSocial) LIKE :patron) "
-			+ "AND (:estado IS NULL OR p.estado = :estado)")
+			+ "AND (:estado IS NULL OR p.estado = :estado) "
+			+ "AND (:periodo IS NULL OR p.periodo = :periodo)")
 	Page<Proyecto> buscarPorMiembro(
 			@Param("usuarioId") Long usuarioId,
 			@Param("patron") String patron,
 			@Param("estado") EstadoProyecto estado,
+			@Param("periodo") String periodo,
 			Pageable pageable);
+
+	// Para GET /proyectos/periodos: mismo autoscoping que el listado (una consulta por rama, nunca
+	// una sola condicionada a un parámetro nullable) — excluye NULL (proyectos sin cohorte asignada)
+	// y ordena descendente porque el formato "AAAA-N" ordena bien alfabéticamente sin lógica extra.
+	@Query("SELECT DISTINCT p.periodo FROM Proyecto p WHERE p.periodo IS NOT NULL ORDER BY p.periodo DESC")
+	List<String> listarPeriodosDistintos();
+
+	@Query("SELECT DISTINCT p.periodo FROM Proyecto p WHERE p.periodo IS NOT NULL AND p.id IN "
+			+ "(SELECT pm.proyectoId FROM ProyectoMiembro pm WHERE pm.usuarioId = :usuarioId) "
+			+ "ORDER BY p.periodo DESC")
+	List<String> listarPeriodosDistintosPorMiembro(@Param("usuarioId") Long usuarioId);
 
 	@Query("SELECT p FROM Proyecto p WHERE p.id IN "
 			+ "(SELECT pm.proyectoId FROM ProyectoMiembro pm WHERE pm.usuarioId = :usuarioId) "

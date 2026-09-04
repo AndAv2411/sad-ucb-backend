@@ -51,15 +51,30 @@ public class ProyectoController {
 			description = "SUPERADMIN ve todos los proyectos; cualquier otro usuario solo ve los proyectos donde es "
 					+ "miembro (este scoping por membresía nunca se ve afectado por los filtros). `q` (opcional) "
 					+ "busca texto parcial, sin distinguir mayúsculas, en nombre o razón social. `estado` (opcional) "
-					+ "filtra por EstadoProyecto. Ausentes o vacíos, el listado se comporta igual que sin filtros.")
+					+ "filtra por EstadoProyecto. `periodo` (opcional) filtra por cohorte exacta (ej. \"2026-1\"), "
+					+ "ver GET /proyectos/periodos para poblar el desplegable. Ausentes o vacíos, el listado se "
+					+ "comporta igual que sin filtros.")
 	public PagedModel<ProyectoListItemResponse> listar(
 			@RequestParam(required = false) String q,
 			@RequestParam(required = false) EstadoProyecto estado,
+			@RequestParam(required = false) String periodo,
 			Pageable pageable,
 			@AuthenticationPrincipal CustomUserDetails principal) {
 		boolean esSuperadmin = principal.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
-		return new PagedModel<>(
-				proyectoService.listar(principal.getUsuario().getId(), esSuperadmin, q, estado, pageable));
+		return new PagedModel<>(proyectoService.listar(
+				principal.getUsuario().getId(), esSuperadmin, q, estado, periodo, pageable));
+	}
+
+	@GetMapping("/periodos")
+	@Operation(
+			summary = "Listar períodos académicos existentes",
+			description = "Valores distintos de `periodo` entre los proyectos visibles para el usuario (mismo "
+					+ "autoscoping que el listado: SUPERADMIN ve todos, cualquier otro solo los de sus propios "
+					+ "proyectos), ordenados descendente (más reciente primero) y sin nulos. Pensado para poblar el "
+					+ "desplegable de filtro sin tener que descargar todos los proyectos.")
+	public List<String> listarPeriodos(@AuthenticationPrincipal CustomUserDetails principal) {
+		boolean esSuperadmin = principal.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
+		return proyectoService.listarPeriodos(principal.getUsuario().getId(), esSuperadmin);
 	}
 
 	@PostMapping

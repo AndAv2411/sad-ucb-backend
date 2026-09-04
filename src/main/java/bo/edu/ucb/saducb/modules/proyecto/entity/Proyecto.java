@@ -49,6 +49,12 @@ public class Proyecto {
 	@Column(name = "estado", nullable = false, length = 20)
 	private EstadoProyecto estado = EstadoProyecto.POR_INICIAR;
 
+	// Período académico ("2026-1", "2026-2"). Nullable a nivel de columna (proyectos previos a este
+	// concepto no pertenecen a ninguna cohorte); obligatorio de acá en adelante vía
+	// ProyectoCreateRequest. Formato validado en el CHECK de la migración V10 y en @Pattern del DTO.
+	@Column(name = "periodo", length = 10)
+	private String periodo;
+
 	@Column(name = "creado_por", nullable = false)
 	private Long creadoPor;
 

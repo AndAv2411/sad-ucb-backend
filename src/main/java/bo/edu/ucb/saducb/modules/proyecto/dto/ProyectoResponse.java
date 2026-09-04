@@ -15,6 +15,7 @@ public record ProyectoResponse(
 		BigDecimal horasPresupuestadas,
 		Moneda moneda,
 		EstadoProyecto estado,
+		String periodo,
 		Long creadoPor) {
 
 	public static ProyectoResponse desde(Proyecto proyecto) {
@@ -27,6 +28,7 @@ public record ProyectoResponse(
 				proyecto.getHorasPresupuestadas(),
 				proyecto.getMoneda(),
 				proyecto.getEstado(),
+				proyecto.getPeriodo(),
 				proyecto.getCreadoPor());
 	}
 }

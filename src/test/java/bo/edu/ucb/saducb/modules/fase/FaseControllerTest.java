@@ -80,7 +80,7 @@ class FaseControllerTest {
 
 		String crearJson = """
 				{"nombre":"Auditoria %s","razonSocial":"Empresa","fechaInicio":"2026-01-01",\
-				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","rolCreador":"SENIOR","miembros":[]}"""
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"SENIOR","miembros":[]}"""
 				.formatted(UUID.randomUUID());
 		String proyectoResponse = mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + tokenOperativo)

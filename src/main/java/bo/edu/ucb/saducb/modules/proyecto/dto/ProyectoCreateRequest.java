@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -17,6 +18,8 @@ public record ProyectoCreateRequest(
 		@NotNull LocalDate fechaFin,
 		@PositiveOrZero BigDecimal horasPresupuestadas,
 		@NotNull Moneda moneda,
+		@NotBlank @Pattern(regexp = "^\\d{4}-[12]$", message = "El período debe tener el formato AAAA-N, con N igual a 1 o 2 (ej. \"2026-1\")")
+				String periodo,
 		@NotNull RolProyecto rolCreador,
 		List<MiembroRequest> miembros) {
 }
