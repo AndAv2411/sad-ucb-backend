@@ -154,7 +154,9 @@ Reemplaza el agregado directo como forma recomendada de sumar gente a un proyect
 ### Figura 19 — Lista de proyectos
 | Elemento | Endpoint | Notas |
 |---|---|---|
-| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; SUPERADMIN ve todos, sin excepción. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado}`, mismo shape que en el dashboard. |
+| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; SUPERADMIN ve todos, sin excepción — ese scoping no cambia con los filtros de abajo, ni siquiera combinado con `q`. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado}`, mismo shape que en el dashboard. |
+| Buscador (texto libre) | `GET /proyectos?q=texto` | Matchea parcial, sin distinguir mayúsculas, contra `nombre` **o** `razonSocial` — mismo parámetro y semántica que `q` en `GET /usuarios` (Figura 27), a propósito, para no tener dos convenciones de búsqueda distintas. Opcional — ausente o vacío trae el listado completo. **No resuelve acentos** (mismo criterio que en usuarios). Combina con `estado` (AND). |
+| Filtro por estado | `GET /proyectos?estado=EN_PROCESO` (`POR_INICIAR`\|`EN_PROCESO`\|`EN_REVISION`\|`TERMINADO`) | Opcional, ausente trae todos los estados. |
 | Botón "Nuevo proyecto" | navega a Figura 16 | — |
 
 ### Figura 18 — Diccionario
@@ -338,7 +340,7 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 | PUT | `/usuarios/{id}` | 27 | SUPERADMIN |
 | DELETE | `/usuarios/{id}` | 27 | SUPERADMIN |
 | GET | `/dashboard` | 15, 20 | autenticado |
-| GET | `/proyectos` | 19 | autenticado (autoscoped) |
+| GET | `/proyectos?q=&estado=` (ambos opcionales) | 19 | autenticado (autoscoped) |
 | POST | `/proyectos` | 16 | autenticado |
 | GET | `/proyectos/{id}` | 17 | miembro |
 | PUT | `/proyectos/{id}` | — | miembro |

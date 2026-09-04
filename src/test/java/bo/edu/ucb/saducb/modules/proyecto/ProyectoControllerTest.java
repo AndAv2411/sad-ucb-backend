@@ -9,6 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
@@ -38,6 +41,9 @@ class ProyectoControllerTest {
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private ProyectoRepository proyectoRepository;
 
 	private Usuario crearUsuario(RolSistema rolSistema) {
 		Usuario usuario = new Usuario();
@@ -192,6 +198,22 @@ class ProyectoControllerTest {
 				.getContentAsString();
 		assertThat(listaAdmin).contains(marcaA);
 		assertThat(listaAdmin).contains(marcaB);
+	}
+
+	private Long crearProyectoConDatos(String token, String nombre, String razonSocial) throws Exception {
+		String body = """
+				{"nombre":"%s","razonSocial":"%s","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"horasPresupuestadas":500,"moneda":"BOB","rolCreador":"GERENTE","miembros":[]}"""
+				.formatted(nombre, razonSocial);
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return ((Number) JsonPath.read(response, "$.id")).longValue();
 	}
 
 	private void crearProyectoConNombre(String token, String nombre) throws Exception {
@@ -377,5 +399,176 @@ class ProyectoControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(body))
 				.andExpect(status().isBadRequest());
+	}
+
+	// q matchea por nombre, parcial. Se usa un SUPERADMIN para no depender del scoping de membresía en
+	// este test puntual (eso se prueba aparte, más abajo).
+	@Test
+	void buscarProyectosPorQMatcheaNombre() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		crearProyectoConDatos(tokenAdmin, "Buscable-" + marcador, "Empresa Genérica S.A.");
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("Buscable-" + marcador));
+	}
+
+	// q matchea por razonSocial, parcial — con un nombre que no tiene nada que ver con el marcador.
+	@Test
+	void buscarProyectosPorQMatcheaRazonSocial() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		crearProyectoConDatos(tokenAdmin, "Nombre sin relación", "Razon-" + marcador);
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].razonSocial").value("Razon-" + marcador));
+	}
+
+	// q no distingue mayúsculas: se guarda en mayúsculas, se busca en minúsculas.
+	@Test
+	void busquedaDeProyectosEsCaseInsensitive() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString().toUpperCase();
+		String nombre = "MAYUSCULA-" + marcador;
+		crearProyectoConDatos(tokenAdmin, nombre, "Empresa");
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + ("mayuscula-" + marcador).toLowerCase())
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value(nombre));
+	}
+
+	// q ausente y q en blanco (espacios) deben dar exactamente el mismo total.
+	@Test
+	void qEnBlancoNoFiltraProyectos() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+
+		String sinFiltro = mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long totalSinFiltro = ((Number) JsonPath.read(sinFiltro, "$.page.totalElements")).longValue();
+
+		String conQEnBlanco = mockMvc.perform(get("/api/v1/proyectos")
+						.param("q", "   ")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long totalConQEnBlanco = ((Number) JsonPath.read(conQEnBlanco, "$.page.totalElements")).longValue();
+
+		assertThat(totalConQEnBlanco).isEqualTo(totalSinFiltro);
+	}
+
+	// estado filtra por EstadoProyecto — combinado con q para aislar del resto de proyectos ya
+	// presentes en la base compartida entre clases de test.
+	@Test
+	void estadoFiltraProyectos() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		Long porIniciarId = crearProyectoConDatos(tokenAdmin, "PorIniciar-" + marcador, "Empresa");
+		Long enProcesoId = crearProyectoConDatos(tokenAdmin, "EnProceso-" + marcador, "Empresa");
+		cambiarEstado(enProcesoId, EstadoProyecto.EN_PROCESO);
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&estado=EN_PROCESO")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].id").value(enProcesoId))
+				.andExpect(jsonPath("$.content[0].estado").value("EN_PROCESO"));
+
+		// el otro estado (default POR_INICIAR) queda fuera del filtro anterior — confirma que no es casualidad.
+		assertThat(porIniciarId).isNotEqualTo(enProcesoId);
+	}
+
+	// q y estado combinan: con ambos presentes, solo matchea quien cumple los dos a la vez.
+	@Test
+	void qYEstadoCombinanProyectos() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		crearProyectoConDatos(tokenAdmin, "ComboPorIniciar-" + marcador, "Empresa");
+		Long enRevisionId = crearProyectoConDatos(tokenAdmin, "ComboEnRevision-" + marcador, "Empresa");
+		cambiarEstado(enRevisionId, EstadoProyecto.EN_REVISION);
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&estado=EN_REVISION")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("ComboEnRevision-" + marcador));
+	}
+
+	// El filtro tiene que ir en la consulta, no recortarse en memoria después de paginar: con size=1 y
+	// 3 proyectos que matchean el marcador, la página trae 1 elemento pero totalElements/totalPages
+	// reflejan las 3 coincidencias reales.
+	@Test
+	void totalElementsDeProyectosReflejaElTotalFiltradoNoElTotalDeLaTabla() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+		crearProyectoConDatos(tokenAdmin, "Filtrado1-" + marcador, "Empresa");
+		crearProyectoConDatos(tokenAdmin, "Filtrado2-" + marcador, "Empresa");
+		crearProyectoConDatos(tokenAdmin, "Filtrado3-" + marcador, "Empresa");
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&size=1").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.page.totalElements").value(3))
+				.andExpect(jsonPath("$.page.totalPages").value(3));
+	}
+
+	// El caso crítico de seguridad: un usuario no-superadmin que busca con q solo debe ver proyectos
+	// donde es miembro, nunca uno ajeno aunque su nombre matchee el mismo marcador — el scoping de
+	// membresía tiene que sobrevivir intacto a los filtros nuevos.
+	@Test
+	void usuarioNoSuperadminBuscandoSoloVeProyectosPropios() throws Exception {
+		String marcador = UUID.randomUUID().toString();
+
+		Usuario userA = crearUsuario(RolSistema.USUARIO);
+		String tokenA = token(userA.getEmail());
+		crearProyectoConDatos(tokenA, "Propio-" + marcador, "Empresa");
+
+		Usuario userB = crearUsuario(RolSistema.USUARIO);
+		String tokenB = token(userB.getEmail());
+		crearProyectoConDatos(tokenB, "Ajeno-" + marcador, "Empresa"); // userA no es miembro de este
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador).header("Authorization", "Bearer " + tokenA))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("Propio-" + marcador));
+	}
+
+	// Mismo escenario, del lado de SUPERADMIN: sí ve el proyecto ajeno al buscar — el comportamiento
+	// de "SUPERADMIN ve todo" no cambia con los filtros nuevos.
+	@Test
+	void superadminVeProyectosAjenosAlBuscar() throws Exception {
+		String marcador = UUID.randomUUID().toString();
+
+		Usuario userA = crearUsuario(RolSistema.USUARIO);
+		crearProyectoConDatos(token(userA.getEmail()), "DeUnUsuarioComun-" + marcador, "Empresa");
+
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador).header("Authorization", "Bearer " + token(admin.getEmail())))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].nombre").value("DeUnUsuarioComun-" + marcador));
+	}
+
+	private void cambiarEstado(Long proyectoId, EstadoProyecto estado) {
+		Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
+		proyecto.setEstado(estado);
+		proyectoRepository.save(proyecto);
 	}
 }

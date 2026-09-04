@@ -19,6 +19,7 @@ import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoCreateRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoListItemResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoUpdateRequest;
+import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
 import bo.edu.ucb.saducb.modules.proyecto.entity.ProyectoMiembro;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
@@ -89,10 +90,17 @@ public class ProyectoService {
 		return ProyectoResponse.desde(proyecto);
 	}
 
-	public Page<ProyectoListItemResponse> listar(Long usuarioId, boolean esSuperadmin, Pageable pageable) {
+	public Page<ProyectoListItemResponse> listar(
+			Long usuarioId, boolean esSuperadmin, String q, EstadoProyecto estado, Pageable pageable) {
+		String qNormalizado = (q == null || q.isBlank()) ? null : q.trim();
+		String patron = (qNormalizado == null) ? null : "%" + qNormalizado.toLowerCase() + "%";
+		// Dos consultas separadas, cada una con los mismos filtros — nunca una sola query con el
+		// scoping de membresía condicionado a un parámetro que pueda llegar null. Con 2 ramas
+		// distintas, un usuario no-superadmin siempre pasa por buscarPorMiembro (usuarioId fijo desde
+		// el token), sin ninguna forma de que el filtro de texto "se salte" el scoping.
 		Page<Proyecto> proyectos = esSuperadmin
-				? proyectoRepository.findAll(pageable)
-				: proyectoRepository.findByMiembroUsuarioId(usuarioId, pageable);
+				? proyectoRepository.buscar(patron, estado, pageable)
+				: proyectoRepository.buscarPorMiembro(usuarioId, patron, estado, pageable);
 		return proyectos.map(ProyectoListItemResponse::desde);
 	}
 

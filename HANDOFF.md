@@ -406,7 +406,7 @@ Un solo endpoint agregado para no hacer 3 llamadas desde el frontend.
 ### Proyectos
 | Método | Endpoint |
 |---|---|
-| GET | `/proyectos` (lista: ID, nombre, razón social, estado) |
+| GET | `/proyectos?q=&estado=` (lista: ID, nombre, razón social, estado; `q` y `estado` opcionales, ver nota `[ACTUALIZACIÓN — 2026-09-04 (3)]`) |
 | GET | `/proyectos/{id}` |
 | POST | `/proyectos` (datos generales + miembros; **crea las 10 fases**) |
 | PUT | `/proyectos/{id}` |
@@ -425,6 +425,12 @@ Un solo endpoint agregado para no hacer 3 llamadas desde el frontend.
 El email se resuelve contra `usuario.email` — si no existe cuenta, 404 (no se manda invitación a alguien sin cuenta, el registro sigue cerrado). Si el invitado ya es miembro, 409 (`MiembroYaExisteException`, reutilizada). Solo puede haber una invitación `PENDIENTE` por usuario+proyecto a la vez (`UNIQUE` parcial en la migración `V9`, más validación en el service). Aceptar crea el `ProyectoMiembro` con el `rol` propuesto en la invitación (no el que tenía en el request original — no hay forma de cambiarlo después de invitar, hay que rechazar y volver a invitar). Se dispara una `Notificacion` normal al invitado (mismo mecanismo que las notificaciones de fase, no hay un tipo especial de notificación "invitación" — el frontend distingue por el texto del mensaje o correlaciona contra `GET /invitaciones`).
 
 **`DELETE /proyectos/{id}/miembros/{usuarioId}`** ahora rechaza con 409 si es el **último miembro** del proyecto (`UltimoMiembroException`) — evita que un proyecto quede sin nadie que pueda volver a agregar gente. Este mismo endpoint, llamado con el propio `usuarioId`, es "salir del proyecto" — no hay (ni hace falta) un endpoint separado para eso.
+
+**[ACTUALIZACIÓN — 2026-09-04 (3)]** `GET /proyectos` gana los mismos dos filtros que `GET /usuarios` (misma sesión, mismo motivo: crece cada semestre y ya son varias páginas): `q` (texto libre, parcial, sin distinguir mayúsculas, contra `nombre` **o** `razonSocial` — mismo nombre de parámetro que en usuarios, a propósito, una sola convención de búsqueda en todo el sistema) y `estado` (`EstadoProyecto`). Ambos opcionales y combinables (AND); ausentes o vacíos, comportamiento igual que antes. Mismo criterio sobre acentos que en usuarios: no se resuelven (ver `NEXT_STEPS.md`).
+
+Punto de seguridad, no solo de estilo: `ProyectoService.listar` se bifurca por rol (SUPERADMIN ve `findAll`, cualquier otro solo sus proyectos vía membresía). Los filtros se implementaron en **dos consultas separadas** (`ProyectoRepository.buscar` y `buscarPorMiembro`), cada una con los mismos filtros — nunca una sola query con el scoping de membresía condicionado a un parámetro que pudiera llegar `null`, que es lo que dejaría a un usuario normal viendo proyectos ajenos si ese condicional se escribe mal. Verificado con un test dedicado: un usuario no-superadmin que busca con `q` no ve un proyecto ajeno aunque su nombre matchee, mientras que SUPERADMIN sí lo ve.
+
+Mismo cuidado técnico que en `UsuarioRepository.buscar`: el patrón `%texto%` se arma en Java antes de bindearlo, no con `CONCAT()`/`LOWER()` sobre el parámetro en la consulta — esa combinación dispara `function lower(bytea) does not exist` en Postgres cuando el parámetro es `null`.
 
 ### Fases y flujo de aprobación
 | Método | Endpoint | Rol requerido |

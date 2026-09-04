@@ -8,6 +8,7 @@ import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoCreateRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoListItemResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoUpdateRequest;
+import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
 import bo.edu.ucb.saducb.modules.proyecto.service.ProyectoService;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -46,11 +48,18 @@ public class ProyectoController {
 	@GetMapping
 	@Operation(
 			summary = "Listar proyectos",
-			description = "SUPERADMIN ve todos los proyectos; cualquier otro usuario solo ve los proyectos donde es miembro.")
+			description = "SUPERADMIN ve todos los proyectos; cualquier otro usuario solo ve los proyectos donde es "
+					+ "miembro (este scoping por membresía nunca se ve afectado por los filtros). `q` (opcional) "
+					+ "busca texto parcial, sin distinguir mayúsculas, en nombre o razón social. `estado` (opcional) "
+					+ "filtra por EstadoProyecto. Ausentes o vacíos, el listado se comporta igual que sin filtros.")
 	public PagedModel<ProyectoListItemResponse> listar(
-			Pageable pageable, @AuthenticationPrincipal CustomUserDetails principal) {
+			@RequestParam(required = false) String q,
+			@RequestParam(required = false) EstadoProyecto estado,
+			Pageable pageable,
+			@AuthenticationPrincipal CustomUserDetails principal) {
 		boolean esSuperadmin = principal.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
-		return new PagedModel<>(proyectoService.listar(principal.getUsuario().getId(), esSuperadmin, pageable));
+		return new PagedModel<>(
+				proyectoService.listar(principal.getUsuario().getId(), esSuperadmin, q, estado, pageable));
 	}
 
 	@PostMapping
