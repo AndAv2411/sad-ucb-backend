@@ -251,6 +251,87 @@ class EvidenciaControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// faseId es un filtro opcional más del listado por proyecto: sin él siguen viniendo todas las
+	// evidencias mezcladas (compatibilidad hacia atrás, lo que hoy hace el frontend recortando en
+	// memoria); con él, solo las de esa sub-fase; combinado con contexto=OTRO cubre el caso real que
+	// motiva el filtro (documentos de respaldo por sub-fase, mismo contexto en las 11).
+	@Test
+	void filtraEvidenciasPorFaseId() throws Exception {
+		Escenario e = armarEscenario();
+		Long faseFlujograma = faseRepository.findByProyectoIdOrderByOrden(e.proyectoId()).stream()
+				.filter(f -> f.getCodigo().equals("3.2"))
+				.findFirst()
+				.orElseThrow()
+				.getId();
+
+		MockMultipartFile cuestionario =
+				new MockMultipartFile("archivo", "cuestionario.pdf", "application/pdf", "cuestionario".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(cuestionario)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "CUESTIONARIO_CI")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+
+		MockMultipartFile respaldo =
+				new MockMultipartFile("archivo", "respaldo-3.1.pdf", "application/pdf", "respaldo".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(respaldo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+
+		MockMultipartFile flujograma =
+				new MockMultipartFile("archivo", "flujograma.pdf", "application/pdf", "flujograma".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(flujograma)
+						.param("faseId", faseFlujograma.toString())
+						.param("contexto", "FLUJOGRAMA")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+
+		// sin faseId: las 3, sin cambiar el comportamiento actual
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(3));
+
+		// solo faseId: las 2 de la sub-fase 3.1 (cuestionario + respaldo), sin el flujograma de 3.2
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?faseId=" + e.faseId())
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(2));
+
+		// faseId + contexto=OTRO: el caso real que motiva el cambio, solo el respaldo de 3.1
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?faseId=" + e.faseId() + "&contexto=OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].nombreArchivo").value("respaldo-3.1.pdf"));
+	}
+
+	// Un faseId que pertenece a otro proyecto no rompe nada ni filtra "sin querer" evidencia ajena:
+	// simplemente no matchea ninguna fila de este proyecto, lista vacía en vez de error. El control de
+	// acceso real es @PreAuthorize esMiembro sobre el proyecto del path, no este filtro.
+	@Test
+	void faseIdDeOtroProyectoDevuelveListaVacia() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "cuestionario.pdf", "application/pdf", "x".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "CUESTIONARIO_CI")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+
+		Escenario otro = armarEscenario();
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?faseId=" + otro.faseId())
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
 	// Un usuario ajeno al proyecto no puede subir evidencia a una de sus fases — 403.
 	@Test
 	void noMiembroRecibe403AlSubir() throws Exception {

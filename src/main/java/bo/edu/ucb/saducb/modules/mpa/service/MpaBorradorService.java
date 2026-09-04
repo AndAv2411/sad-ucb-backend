@@ -127,17 +127,19 @@ public class MpaBorradorService {
 		List<bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo> riesgos =
 				fase43 == null ? List.of() : riesgoRepository.findByFaseIdOrderByCreadoEnDesc(fase43);
 
-		long cantidadCuestionarios = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null).size();
+		long cantidadCuestionarios =
+				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null, null).size();
 
 		Map<Long, String> nombrePorCiclo = cicloAuditoriaRepository.findByProyectoIdOrderByNombreAsc(proyectoId).stream()
 				.collect(Collectors.toMap(CicloAuditoria::getId, CicloAuditoria::getNombre));
-		List<Evidencia> flujogramasEvidencia = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.FLUJOGRAMA, null);
+		List<Evidencia> flujogramasEvidencia =
+				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.FLUJOGRAMA, null, null);
 		List<MpaBorradorDatos.FlujogramaAnexo> flujogramas = flujogramasEvidencia.stream()
 				.map(e -> new MpaBorradorDatos.FlujogramaAnexo(
 						e.getNombreArchivo(), nombrePorCiclo.getOrDefault(e.getCicloId(), "sin ciclo asignado")))
 				.toList();
 
-		List<String> mapasCalorAnexo = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.ANALISIS_RIESGO, null).stream()
+		List<String> mapasCalorAnexo = evidenciaRepository.buscar(proyectoId, ContextoEvidencia.ANALISIS_RIESGO, null, null).stream()
 				.map(Evidencia::getNombreArchivo)
 				.toList();
 

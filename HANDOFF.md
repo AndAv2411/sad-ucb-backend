@@ -446,11 +446,13 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 | Método | Endpoint |
 |---|---|
 | POST | `/evidencias` (multipart: archivo + faseId + contexto + cicloId opcional) |
-| GET | `/proyectos/{id}/evidencias?contexto=...&cicloId=...` (ambos filtros opcionales) |
+| GET | `/proyectos/{id}/evidencias?contexto=...&cicloId=...&faseId=...` (los tres filtros opcionales) |
 | GET | `/evidencias/{id}/download` (devuelve signed URL de GCS) |
 | DELETE | `/evidencias/{id}` |
 
 **[ACTUALIZACIÓN — 2026-08-31]** `evidencia.ciclo_id` (nullable, `ON DELETE SET NULL`) referencia un catálogo nuevo `ciclo_auditoria` (por proyecto), para emparejar cuestionarios (3.1) y flujogramas (3.2) del mismo ciclo de negocio sin obligar a que ambos existan. Aplica a cualquier contexto de `evidencia`, no solo esos dos. Ver `NEXT_STEPS.md` para el detalle de la migración `V6` y el módulo `ciclo`.
+
+**[ACTUALIZACIÓN — 2026-09-04]** `GET /proyectos/{id}/evidencias` gana un tercer filtro opcional, `faseId`, a pedido del frontend: con `contexto=OTRO` presente en las 11 sub-fases (bloque "Documentos de respaldo"), el listado por proyecto sin este filtro devolvía los `OTRO` de todas las sub-fases mezclados y el frontend recortaba en memoria. Sin validación cruzada de que `faseId` pertenezca al `proyecto` del path — un `faseId` de otro proyecto simplemente no matchea ninguna fila (lista vacía), el control de acceso real sigue siendo `@PreAuthorize esMiembro` sobre el proyecto del path.
 
 ### Ciclos de auditoría (catálogo por proyecto)
 | Método | Endpoint |

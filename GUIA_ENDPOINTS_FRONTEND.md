@@ -1,0 +1,395 @@
+# Guía de endpoints para el frontend — SAD-UCB
+
+> **Para qué sirve este documento.** Mapea cada pantalla del [canvas de mockups](https://claude.ai/code/artifact/7b2bafde-03d7-4a13-a6b7-8e58d14eec11) (22 pantallas, corregidas y anotadas contra el backend real) a los endpoints exactos que necesita: cuándo se llaman, con qué datos, qué devuelven, qué rol hace falta, y qué errores hay que manejar. Es un complemento de `HANDOFF.md` (contexto de dominio completo) y `PARA_FRONTEND_CLAUDE.md` (bootstrap del repo) — este archivo va al detalle pantalla por pantalla.
+>
+> **Fuente de verdad real:** siempre `GET /v3/api-docs` (OpenAPI generado del código) o `/swagger-ui.html` con la app corriendo. Este documento se armó leyendo los DTOs, controllers y validaciones reales el 2026-09-03 — si algo no calza, el código manda.
+>
+> Las pantallas están numeradas como en el canvas (Figura 13 a Figura 34, más la adenda de invitaciones). La Figura 26 (Flujogramas) no tenía número en el documento de tesis original; la Figura 28 (Gestión de preguntas CI) quedó retirada — no tiene backend.
+
+---
+
+## 1. Convenciones generales
+
+### Base URL y versión
+Local: `http://localhost:8080`. Todo bajo `/api/v1/...` salvo los endpoints públicos de auth, que también van bajo `/api/v1/auth/...`.
+
+### Autenticación
+- Todos los endpoints salvo `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh` requieren el header `Authorization: Bearer <accessToken>`.
+- **Access token:** 30 minutos. **Refresh token:** 7 días, **con rotación** — cada `POST /auth/refresh` invalida el refresh token que se mandó y devuelve un par nuevo. Reusar un refresh token ya canjeado responde 401. Guardar siempre el par nuevo, descartar el viejo.
+- `POST /auth/logout` revoca el access token actual (requiere el header). Usarlo después de esto responde 401.
+- No hay endpoint de "olvidé mi contraseña".
+
+### Formato de errores
+Siempre [RFC 7807](https://www.rfc-editor.org/rfc/rfc7807) `ProblemDetail`, nunca un shape de error propio:
+```json
+{ "status": 409, "title": "Miembro duplicado", "detail": "El usuario 27 ya es miembro del proyecto 18", "instance": "/api/v1/proyectos/18/miembros" }
+```
+Mostrar `detail` al usuario suele ser suficiente — ya viene en español y explica el caso puntual.
+
+### Subida de archivos
+Siempre `multipart/form-data`, nunca JSON con base64. Los campos que no son el archivo van como partes de texto del mismo multipart (no query string), salvo que se indique lo contrario.
+
+### Descarga de archivos
+Los endpoints de descarga (`/evidencias/{id}/download`, `/diccionario/{id}/download`) requieren el header `Authorization` — **no se pueden usar como `<a href="...">` directo**, el navegador no manda el header en un link simple. Hay que hacer `fetch`/`axios` con el header, recibir la respuesta como `Blob`, y disparar la descarga desde ahí (`URL.createObjectURL` + link invisible clickeado programáticamente). Con GCS activo (`sad-ucb.storage.tipo=gcs`, todavía no configurado en ningún ambiente real) el endpoint responde `302` con un `Location` a una signed URL en vez del archivo — el mismo código de `fetch` debe seguir la redirección (el comportamiento por defecto de `fetch`/`axios` ya lo hace).
+
+### Paginación
+Los endpoints paginados (`GET /usuarios`, `GET /proyectos`, `GET /notificaciones`, `GET /muestreo/poblacion`) usan `Pageable` de Spring — query params `?page=0&size=20&sort=campo,asc`. La respuesta trae `content` (el array) y un objeto `page` con `size`, `number`, `totalElements`, `totalPages`.
+
+### CORS
+Ya configurado — orígenes por defecto `http://localhost:5173` (Vite), `http://localhost:3000` (CRA), `http://localhost:4200` (Angular). Si el dev server corre en otro puerto, hay que agregarlo a la variable de entorno `SAD_UCB_CORS_ALLOWED_ORIGINS` del backend.
+
+### Roles
+- **Rol de sistema** (`Usuario.rolSistema`): `SUPERADMIN` | `USUARIO`. Gestiona usuarios, diccionario. Un SUPERADMIN puede ver/editar cualquier proyecto sin ser miembro (bypass total).
+- **Rol de proyecto** (`ProyectoMiembro.rol`): `GERENTE`, `SUPERVISOR` (**revisores**) | `SENIOR`, `JUNIOR` (**operativos**). Un operativo prepara contenido/fases; un revisor aprueba u observa. Es por-proyecto: la misma persona puede ser GERENTE en un proyecto y JUNIOR en otro.
+- Casi todos los endpoints de contenido de un proyecto piden **ser miembro** (cualquier rol) para leer/escribir — solo `preparar` (operativo), `aprobar`/`observar` (revisor), y borrar el proyecto (revisor) piden un rol específico. El detalle está en cada sección de abajo.
+
+### El encabezado repetido: Preparado / Revisado / Aprobado
+Aparece en **todas** las pantallas de contenido de fase (Figuras 21-25, 26, 29, 30, 31, y las 4 de muestreo). Es siempre el mismo mecanismo, documentado acá una sola vez:
+
+| Acción en la UI | Endpoint | Rol | Body |
+|---|---|---|---|
+| Checkbox "Preparado" | `POST /fases/{id}/preparar` | operativo (SENIOR/JUNIOR) de ese proyecto | ninguno |
+| Checkbox "Revisado" ✓ (aprobar) | `POST /fases/{id}/aprobar` | revisor (GERENTE/SUPERVISOR) | ninguno |
+| Checkbox "Revisado" con comentario (rechazar) | `POST /fases/{id}/observar` | revisor | `{"comentario": "texto obligatorio"}` |
+| Ver por qué se observó / historial de cambios | `GET /fases/{id}/historial` | miembro | — |
+| Cargar el estado actual de la fase (para pintar los checkboxes) | `GET /fases/{id}` | miembro | — |
+
+`GET /fases/{id}` devuelve `FaseResponse`: `id, proyectoId, fasePadre, codigo, nombre, orden, estado, preparadoPor, preparadoEn, revisadoPor, revisadoEn, comentarioObservacion`. `estado` es uno de `null | PREPARADO | APROBADO | OBSERVADO`.
+
+**Mapeo estado → etiqueta de UI** (usar esta tabla en toda la app, es la que ya usan los mockups):
+
+| `estado` | Etiqueta |
+|---|---|
+| `null` | "Por iniciar" |
+| `PREPARADO` | "En revisión" |
+| `APROBADO` | "Aprobado" |
+| `OBSERVADO` | "Observado" |
+
+**Reglas importantes:**
+- No hay desbloqueo secuencial — cualquier operativo puede preparar cualquier sub-fase en cualquier momento, sin importar el estado de las anteriores (decisión deliberada, contradice a propósito el diseño original documentado en `HANDOFF.md` §6 regla 5).
+- `APROBADO` es **terminal** — no existe endpoint para desaprobar. Si hace falta corregir algo después de aprobado, no hay vuelta atrás por API.
+- Mientras una fase está `APROBADO`, **todos** sus endpoints de contenido (PUT del formulario, subir/borrar evidencia) responden 409 — hay que bloquear la edición en la UI cuando `estado === "APROBADO"`, no solo confiar en que el botón de guardar falle.
+- El "Preparado" de la UI y el checkbox real no son 1:1 perfecto: una vez `PREPARADO`, no hay endpoint para "despreparar" — solo el revisor puede sacarlo de ahí (aprobando u observando). Si el operativo se equivoca, tiene que pedirle al revisor que observe para poder volver a tocarlo.
+
+---
+
+## 2. Autenticación y cuenta
+
+### Figura 13 — Inicio de sesión
+| Campo / acción | Endpoint | Notas |
+|---|---|---|
+| Formulario (correo, contraseña) → "Iniciar sesión" | `POST /auth/login` — body `{email, password}` | Devuelve `TokenResponse {accessToken, refreshToken, tokenType: "Bearer"}`. 401 si las credenciales son inválidas o el usuario está desactivado (`activo=false`) — mismo mensaje para ambos casos, no reveles cuál fue. |
+| Botón "Registrarse" | navega a Figura 14 | — |
+
+Guardar `accessToken`/`refreshToken` en el cliente (localStorage/memoria+cookie httpOnly según la estrategia del frontend — no está impuesto por el backend). Programar el refresh antes de que expire el access token (30 min) usando `POST /auth/refresh`.
+
+### Figura 14 — Registro
+| Campo / acción | Endpoint | Notas |
+|---|---|---|
+| Formulario (nombre, correo, contraseña, confirmar contraseña) → "Registrarse" | `POST /auth/register` — body `{nombre, email, password}` | **"Confirmar contraseña" es solo validación de frontend** — el backend no recibe ese campo, valídalo antes de mandar el request. `password`: 8-100 caracteres (`@Size(min=8, max=100)`). `email` debe ser un email válido y no estar ya registrado (409 `EmailYaRegistradoException` si ya existe). Devuelve `UsuarioResponse` (sin loguear automáticamente — después de registrar, hacé login vos mismo si querés dejarlo logueado directo). |
+| Botón "Iniciar sesión" | navega a Figura 13 | — |
+
+Todo registro público entra con `rolSistema = USUARIO`, fijo — no hay forma de auto-registrarse como SUPERADMIN.
+
+---
+
+## 3. Dashboard y proyecto
+
+### Figura 15 — Dashboard
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /dashboard` | `DashboardResponse {proyectosRecientes: ProyectoListItemResponse[], contadoresPorEstado: {"POR_INICIAR": n, "EN_PROCESO": n, "EN_REVISION": n, "TERMINADO": n}, notificacionesNoLeidas: number}`. **Siempre autoscoped al usuario del token** — incluso SUPERADMIN ve solo lo suyo acá, no hay vista "global" de todo el sistema. Los contadores son sobre el **total** de proyectos del usuario, no solo los recientes que se listan. |
+| Panel "Proyectos recientes" | mismo `proyectosRecientes` de arriba | `ProyectoListItemResponse {id, nombre, razonSocial, estado}` — click en un proyecto navega a Figura 17. |
+| Link "Ver todos los proyectos" | navega a Figura 19 | — |
+| Panel "Notificaciones" | `GET /notificaciones?page=0&size=N` (paginado) | `NotificacionResponse {id, mensaje, leido, proyectoId, faseId, creadoEn}`. Click en una notificación no leída → `PATCH /notificaciones/{id}/leer` (sin body) para marcarla. |
+| Tarjeta de invitación (celeste, con Aceptar/Rechazar) | ver más abajo | **No sale de `GET /notificaciones` directo** — ver nota. |
+| Botón "Nuevo Proyecto" | navega a Figura 16 | — |
+
+**Nota importante sobre invitaciones en el dashboard:** el sistema de invitaciones (`módulo invitacion`, ver §3.2 de este documento) sí tiene backend real, pero `GET /notificaciones` sigue siendo **solo texto plano** (sin id de invitación asociado, sin botones de acción). Para pintar la tarjeta celeste con Aceptar/Rechazar hay que cruzar contra `GET /invitaciones` (propias, solo `PENDIENTE`) y usar el `id` de ahí para `POST /invitaciones/{id}/aceptar` o `.../rechazar`. La notificación de texto y la invitación accionable son dos fuentes separadas — combinalas en la UI (por ejemplo: pedí ambas al cargar el dashboard, y para cada notificación cuyo `mensaje` contenga "te invitó", buscá si hay una invitación pendiente al mismo `proyectoId`).
+
+### Figura 20 — Dashboard superadmin
+Mismo endpoint (`GET /dashboard`) y mismo contenido que la Figura 15 — la única diferencia es el nav, que gana dos entradas:
+
+| Nav item | Va a | Requiere |
+|---|---|---|
+| "Usuarios" | Figura 27 (Gestión de usuarios) | rol de sistema SUPERADMIN |
+| "Dashboard" | Figura 20 (esta misma pantalla) | — |
+
+No existe ningún endpoint "global" de estadísticas del sistema completo — si más adelante hace falta un panel así, es trabajo nuevo, no está en el contrato actual.
+
+### Figura 16 — Nuevo proyecto
+| Campo / acción | Endpoint | Notas |
+|---|---|---|
+| Datos generales → "Crear" | `POST /proyectos` — body `{nombre, razonSocial, fechaInicio, fechaFin, horasPresupuestadas, moneda, rolCreador, miembros: []}` | Manda **siempre** `miembros: []` — ver nota abajo sobre por qué. `fechaInicio`/`fechaFin` en formato `YYYY-MM-DD`. `moneda`: `"BOB"` \| `"USD"`. `horasPresupuestadas` ≥ 0. `rolCreador`: el rol que el creador va a tener en **este** proyecto (`GERENTE`\|`SUPERVISOR`\|`SENIOR`\|`JUNIOR`) — es independiente de su rol en otros proyectos. Si `fechaFin < fechaInicio` → 400. Devuelve `ProyectoResponse {id, nombre, razonSocial, fechaInicio, fechaFin, horasPresupuestadas, moneda, estado, creadoPor}`; también siembra automáticamente las 11 sub-fases del proyecto, en la misma transacción. |
+| Campo "Invitar al equipo" (email + rol) → botón "Invitar" | agrega a una lista **local** en memoria, no llama a la API todavía | — |
+| Tabla "Invitaciones a enviar al crear el proyecto" | — | Solo estado local hasta que se confirma la creación. |
+| Al confirmar "Crear" (ver arriba) | **después** de que `POST /proyectos` responda con el `id` real, un `POST /proyectos/{id}/invitaciones` por cada fila de la tabla | Body de cada uno: `{email, rol}`. Ver detalle completo del módulo de invitaciones en §3.2 más abajo. Si alguna invitación falla (email inexistente, ya es miembro), no deshagas la creación del proyecto — mostrale al usuario cuáles fallaron y por qué, dejá el proyecto creado. |
+
+**Por qué "siempre `miembros: []`" y las invitaciones van aparte:** el request de creación técnicamente **sí** acepta una lista de `MiembroRequest {usuarioId, rol}` para agregar gente directo (sin invitación, sin consentimiento) en el mismo paso — es el mecanismo viejo, previo al módulo de invitaciones, y sigue existiendo por compatibilidad. Pero como el frontend no tiene forma de conocer el `usuarioId` de un colega (ver §3.2), no lo uses: dejá `miembros` vacío siempre y armá el equipo con invitaciones después de crear.
+
+#### §3.2 — Módulo de invitaciones (usado desde varias pantallas)
+
+Reemplaza el agregado directo como forma recomendada de sumar gente a un proyecto **ya existente**. Se armó porque `GET /usuarios` (la única forma de resolver un `usuarioId` a partir de un nombre/email) es exclusivo de SUPERADMIN — un miembro normal no tenía cómo buscar a un colega.
+
+| Acción | Endpoint | Rol | Body / notas |
+|---|---|---|---|
+| Invitar a alguien por email | `POST /proyectos/{id}/invitaciones` | cualquier miembro del proyecto | `{email, rol}`. El backend resuelve el email a una cuenta existente **sin exponer el listado completo de usuarios**. Si no existe cuenta con ese email → 404 (no se manda invitación a alguien sin cuenta, el registro sigue cerrado). Si ya es miembro → 409. Si ya hay una invitación `PENDIENTE` para ese mismo usuario+proyecto → 409 (no se puede duplicar). Dispara una `Notificacion` normal al invitado. |
+| Ver las invitaciones (todas, cualquier estado) de un proyecto | `GET /proyectos/{id}/invitaciones` | cualquier miembro | Útil para un panel de "invitaciones enviadas" en la página del proyecto, con su estado (`PENDIENTE`\|`ACEPTADA`\|`RECHAZADA`). |
+| Ver mis invitaciones pendientes | `GET /invitaciones` | autoscoped al token, sin roles especiales | Solo trae las `PENDIENTE` propias — para el widget del dashboard. |
+| Aceptar una invitación | `POST /invitaciones/{id}/aceptar` | solo el invitado (dueño de esa invitación) | Sin body. Crea el `ProyectoMiembro` con el `rol` que se propuso al invitar — **no** se puede cambiar el rol en este paso; si el rol propuesto está mal, hay que rechazar y volver a invitar. |
+| Rechazar una invitación | `POST /invitaciones/{id}/rechazar` | solo el invitado | Sin body. No crea membresía. |
+
+`InvitacionResponse`: `{id, proyectoId, proyectoNombre, invitadoPorNombre, usuarioInvitadoId, usuarioInvitadoNombre, usuarioInvitadoEmail, rolPropuesto, estado, creadoEn, respondidoEn}` — trae los nombres ya resueltos, no hace falta un round-trip extra a `/usuarios` para mostrar quién invitó a quién.
+
+### Figura 17 — Página principal del proyecto
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Título, datos del proyecto | `GET /proyectos/{id}` | `ProyectoResponse`, ver Figura 16 para el shape. |
+| Índice de fases (las 11 sub-fases agrupadas en 5 padres, con progreso) | `GET /proyectos/{id}/fases` | `FaseIndiceResponse[] = [{fasePadre, nombreFasePadre, progresoPorcentaje, fases: FaseResumenResponse[]}]`, siempre 5 elementos en ese orden fijo. `FaseResumenResponse {id, codigo, nombre, fasePadre, orden, estado}`. Click en una sub-fase navega a su pantalla correspondiente (ver secciones 4-7). |
+| "Progreso: X%" por fase padre | mismo `progresoPorcentaje` de arriba | Mide **contenido cargado**, no aprobación: `% de sub-fases con estado != null` (es decir que ya pasaron por `PREPARADO` al menos una vez, sin importar si después quedaron `OBSERVADO` o llegaron a `APROBADO`). Un padre puede estar 100% y "En revisión" al mismo tiempo — eso es correcto, no un bug. |
+| Estado por fila (Aprobado / En revisión / Por iniciar / Observado) | mismo `estado` por sub-fase, mapeado con la tabla de la sección 1 | No hay un campo de estado agregado por fase padre — si necesitás mostrar un solo estado por grupo, es criterio del frontend cómo resumir las 2-3 sub-fases (por ejemplo: "la más avanzada", o "Observado" si alguna lo está). |
+| Botón "Nuevo Hallazgo" | `POST /proyectos/{id}/hallazgos` | body `HallazgoRequest {condicion, criterio, causa, efecto, recomendacion}` (todos opcionales como texto libre — sin validación `@NotBlank` en el backend, decisión de dejarlo abierto). Cualquier miembro puede crear/editar/borrar hallazgos (`esMiembro`, no se restringe a revisor). `GET /proyectos/{id}/hallazgos` para listarlos, `PUT /hallazgos/{id}` para editar, `DELETE /hallazgos/{id}` para borrar — no hay pantalla propia en el mockup para listarlos/editarlos, pero el endpoint está listo si hace falta agregar una. |
+| Botón "Salir del proyecto" | `DELETE /proyectos/{id}/miembros/{miPropioUsuarioId}` | Mismo endpoint que sacar a otro miembro (ver Figura 27/gestión de miembros más abajo), llamado con tu propio id. Dos guards: (1) 409 si sos el **último miembro** del proyecto (lo dejaría huérfano); (2) 409 si el proyecto ya tenía un revisor y un operativo, y tu salida dejaría **cero** de alguno de los dos roles (nadie podría preparar/aprobar fases). El mensaje de error (`detail` del `ProblemDetail`) explica cuál de los dos casos es. |
+
+### Figura 19 — Lista de proyectos
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; SUPERADMIN ve todos, sin excepción. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado}`, mismo shape que en el dashboard. |
+| Botón "Nuevo proyecto" | navega a Figura 16 | — |
+
+### Figura 18 — Diccionario
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /diccionario` (opcional `?categoria=DOCUMENTO` o `?categoria=VIDEO` para filtrar) | Abierto a **cualquier** usuario autenticado — no hace falta ser miembro de ningún proyecto, el diccionario no pertenece a un proyecto específico. `DiccionarioDocumentoResponse {id, categoria, nombre, descripcion, url, subidoPor, subidoEn}` — `categoria` es `"DOCUMENTO"` \| `"VIDEO"`. Para `VIDEO`, `url` es el link externo tal cual se guardó (YouTube/Drive/Vimeo); para `DOCUMENTO`, `url` es el endpoint de descarga (`/diccionario/{id}/download`), no un link directo. |
+| Click en un documento | `GET /diccionario/{id}/download` (blob + header Authorization, igual que evidencias) | Solo válido para `categoria=DOCUMENTO` — sobre un `VIDEO` este endpoint responde 400 (usar la `url` del listado, que ya es el link externo). |
+| Reproductor de video | `<video src={url}>` o embed según la plataforma, usando directo el `url` del listado | Sin autenticación de por medio, es un link externo público. |
+| Botón "+" para agregar (solo visible a SUPERADMIN) | `POST /diccionario` (multipart) | Campos: `categoria` (`DOCUMENTO`\|`VIDEO`), `nombre`, `descripcion` (opcional), y **o bien** `archivo` (si `categoria=DOCUMENTO`) **o bien** `url` (si `categoria=VIDEO`) — nunca ambos. Solo SUPERADMIN (`hasRole('SUPERADMIN')`), 403 para cualquier otro. **Whitelist de MIME distinta a la de evidencias** — para diccionario solo `application/pdf`, `application/msword`, `.docx`, `application/vnd.ms-excel`, `.xlsx` — **no acepta imágenes** (`image/png`/`image/jpeg` sí están permitidas en evidencias, pero no acá). |
+| Botón "Eliminar" (solo SUPERADMIN) | `DELETE /diccionario/{id}` | Solo SUPERADMIN. |
+
+---
+
+## 4. Fase 1-2: Conocimiento y alcance
+
+Todas estas pantallas comparten el encabezado Preparado/Revisado de la sección 1 — no se repite acá.
+
+### Figura 21 — Entorno externo (1.1)
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /fases/{id}/entorno-externo` | `EntornoExternoResponse {sectorEconomico, marcoRegulatorioEspecifico, factoresEconomicosActuales, competidores: CompetidorDto[]}`. 200 con campos en `null`/lista vacía si todavía no se llenó — nunca 404. |
+| Sector económico, Marco regulatorio específico, Factores económicos actuales, tabla de Competidores → "Guardar" | `PUT /fases/{id}/entorno-externo` | Body `EntornoExternoRequest` mismo shape que la respuesta. Los 3 campos de texto son opcionales (sin `@NotBlank`). **La tabla de competidores es reemplazo completo** — mandá siempre la lista entera (no hay endpoints CRUD por competidor individual), el backend borra e inserta de nuevo dentro de la misma transacción. `CompetidorDto {razonSocial, orden}` — `razonSocial` es obligatorio (`@NotBlank`) si el competidor está en la lista. |
+
+### Figura 22 — Naturaleza de la entidad (1.2)
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /fases/{id}/naturaleza-entidad` | `NaturalezaEntidadResponse {actividadPrincipal, estructuraPropiedad, principalesClientes}` — 200 con `null` si no se llenó. |
+| Actividad principal, Estructura de Propiedad/Gobernanza, Principales clientes → "Guardar" | `PUT /fases/{id}/naturaleza-entidad` | Los 3 campos son `String` libre, opcionales. **"Estructura de Propiedad/Gobernanza" se ve como dropdown en el mockup pero en el backend es texto libre sin enum** — el frontend decide qué opciones sugerir (S.A., S.R.L., unipersonal...), no hay validación de valores permitidos. |
+
+### Figura 23 — Alcance y objetivos (2.1)
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /fases/{id}/alcance-objetivo` | `AlcanceObjetivoResponse {objetivoPrincipal, objetivosEspecificos, alcanceTrabajo, equipo: MiembroEquipoDto[]}`. |
+| Objetivo Principal, Objetivos específicos, Alcance del trabajo, tabla "Equipo del encargo" → "Guardar" | `PUT /fases/{id}/alcance-objetivo` | `alcanceTrabajo` es **un solo campo de texto**, no una lista de "alcances" (el mockup original mostraba una tabla ahí, no corresponde al backend real). "Equipo del encargo" **sí es una lista real** — reemplazo completo igual que competidores. `MiembroEquipoDto {nombre (@NotBlank), cargo, responsabilidad, orden}` — texto libre, **no está vinculado a `usuarioId`** de ningún `ProyectoMiembro` real, es solo texto para el documento. Este mismo equipo se reutiliza tal cual en la sección 3 del borrador del MPA (Figura 31). |
+
+### Figura 24 — Tiempo y recursos (2.2)
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /fases/{id}/tiempo-recurso` | `TiempoRecursoResponse {presupuesto, moneda, fechaInicio, fechaFin, fechaTrabajoCampoInicio, fechaTrabajoCampoFin, fechaReunionCierreGerencia, sucursales: SucursalDto[], entregables: TipoEntregable[]}`. |
+| Presupuesto + Moneda, 4 fechas, tabla "Sucursales a visitar", checkboxes "Entregables finales" → "Guardar" | `PUT /fases/{id}/tiempo-recurso` | `sucursales` es lista libre de texto (`SucursalDto {nombreSucursal (@NotBlank), orden}`), reemplazo completo. **`entregables` NO es texto libre — es un enum fijo de 3 valores**: `DICTAMEN`, `CARTA_CONTROL_INTERNO`, `INFORME_FISCAL`. En la UI van como checkboxes fijos (el mockup original los mostraba como filas editables, no corresponde). Mandá la lista de los que estén marcados, ej. `["DICTAMEN", "CARTA_CONTROL_INTERNO"]`. |
+
+---
+
+## 5. Fase 3: Control interno
+
+Mismo layout para las dos — comparten catálogo de ciclos y el mismo mecanismo de subida de archivos (`evidencia`), solo cambia el `contexto`.
+
+### El catálogo de ciclos (compartido entre 3.1 y 3.2, y usado en más lugares)
+| Acción | Endpoint | Rol | Notas |
+|---|---|---|---|
+| Listar ciclos del proyecto | `GET /proyectos/{id}/ciclos` | miembro | `CicloAuditoriaResponse {id, proyectoId, nombre, descripcion, creadoEn}[]`. |
+| Crear un ciclo nuevo | `POST /proyectos/{id}/ciclos` | miembro | Body `{nombre (@NotBlank), descripcion}`. 409 si ya existe un ciclo con ese `nombre` en el proyecto (`UNIQUE (proyecto_id, nombre)`). |
+| Editar un ciclo | `PUT /ciclos/{id}` | miembro del proyecto dueño del ciclo | Mismo body que crear. |
+| Borrar un ciclo | `DELETE /ciclos/{id}` | miembro del proyecto dueño del ciclo | **No borra la evidencia asociada** — solo la desetiqueta (`evidencia.ciclo_id` queda `null` por el `ON DELETE SET NULL`). |
+
+**Es un catálogo único por proyecto, no uno por pantalla** — un ciclo creado desde Cuestionarios tiene que aparecer igual en Flujogramas. Poné el botón "+ Nuevo ciclo" en las dos pantallas.
+
+### Figura 25 — Cuestionarios de control interno (3.1)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Selector de ciclo | `GET /proyectos/{id}/ciclos` (ver arriba) | + opción "Sin ciclo" (no seleccionar ninguno). |
+| Zona de subida → "Subir cuestionario" | `POST /evidencias` (multipart) | Campos: `archivo`, `faseId` (el id de la sub-fase 3.1), `contexto="CUESTIONARIO_CI"`, `cicloId` (opcional, el id del ciclo seleccionado). Whitelist de MIME (la de evidencias, no la de diccionario): PDF, PNG, JPEG, DOC, DOCX, XLS, XLSX — **máx. 25 MB**. `EvidenciaResponse {id, proyectoId, faseId, cicloId, contexto, nombreArchivo, tipoMime, tamanoBytes, subidoPor, subidoEn}`. |
+| Listado de cuestionarios subidos | `GET /proyectos/{id}/evidencias?contexto=CUESTIONARIO_CI` (agregá `&cicloId=N` si además filtrás por ciclo, y/o `&faseId=N` para traer solo las de una sub-fase puntual — los tres filtros son independientes y opcionales) | Array de `EvidenciaResponse`. `subidoPor` es solo el **id numérico** del usuario — para mostrar el nombre, cruzalo contra `GET /proyectos/{id}/miembros`. `faseId` es útil sobre todo para el bloque "Documentos de respaldo" (`contexto=OTRO`, presente en las 11 sub-fases): sin `faseId` el listado por proyecto trae mezclados los `OTRO` de todas las sub-fases; con `?faseId={id}&contexto=OTRO` trae solo los de esta pantalla, sin recortar en el cliente. |
+| Botón "Descargar" por fila | `GET /evidencias/{id}/download` (blob + header Authorization) | Cualquier miembro del proyecto puede descargar cualquier evidencia, sin importar quién la subió. |
+| Botón "Eliminar" por fila | `DELETE /evidencias/{id}` | Mismo criterio — cualquier miembro puede borrar, no solo quien subió. 409 si la fase ya está `APROBADO`. |
+| Badge "Estado de ciclos" (✅/⬜ Flujograma) | Cruce manual: por cada ciclo, ¿hay alguna evidencia con `contexto=FLUJOGRAMA` y ese mismo `cicloId`? | Podés pedir `GET /proyectos/{id}/evidencias?contexto=FLUJOGRAMA` una vez y agrupar por `cicloId` en el cliente, en vez de una consulta por ciclo. |
+
+### Figura 26 — Flujogramas (3.2)
+Idéntico a la Figura 25, dos únicos cambios:
+- `contexto="FLUJOGRAMA"` en vez de `"CUESTIONARIO_CI"` al subir y al listar.
+- El badge de emparejamiento se invierte: cruza contra `contexto=CUESTIONARIO_CI` para mostrar "✅ Cuestionario" / "⬜ Cuestionario pendiente".
+
+### Figura 28 (retirada) — Gestión de preguntas CI
+**No implementar.** No existe ninguna tabla `Cuestionario`/`Pregunta` en el backend — 3.1 es subida de archivos genérica, igual que 3.2, nunca se construyó el diseño estructurado Sí/No/N-A del mockup original. Si esta pantalla sigue en algún documento de referencia, es un diseño descartado.
+
+---
+
+## 6. Fase 4: Riesgos, materialidad y muestreo
+
+### Figura 29 — Cálculo de materialidad (4.1)
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /fases/{id}/materialidad` | `MaterialidadResponse {empresaPie, puntoReferencia, valorBase, rangoPieMin, rangoPieMax, porcentajeSeleccionado, materialidadCriterioMin, materialidadCriterioMax, valorCalculado, valorRedondeado, porcentajeDesempeno, valorDesempenoCalculado, valorDesempenoRedondeado}`. 200 con todo en `null`/`false` si no se llenó (`MaterialidadResponse.vacio()`). |
+| Checkbox "Empresa PIE o listada en bolsa", Punto de referencia, Valor base, Rango PIE % (min-max), % seleccionado, tabla "Materialidad global" (celda Redondeo), tabla "Materialidad de desempeño" (% desempeño, celda Redondeo) → "Guardar" | `PUT /fases/{id}/materialidad` | Body `MaterialidadRequest {empresaPie, puntoReferencia (máx 60 char, texto libre — el dropdown "Utilidad antes de impuestos" es solo sugerencia del frontend, no un enum), valorBase, rangoPieMin, rangoPieMax, porcentajeSeleccionado, valorRedondeado, porcentajeDesempeno, valorDesempenoRedondeado}`. **Importante:** `materialidadCriterioMin/Max`, `valorCalculado` y `valorDesempenoCalculado` son **de solo lectura, calculados por el servidor** — no van en el request, no se pueden editar a mano, se recalculan solos a partir de `valorBase`+`rangoPieMin/Max`+`porcentajeSeleccionado`/`porcentajeDesempeno`. Los campos "Redondeo" (`valorRedondeado`, `valorDesempenoRedondeado`) sí los escribe el usuario — es el criterio del auditor, no una fórmula. |
+| Link "Subir estados financieros" | `POST /evidencias` con `contexto="ESTADOS_FINANCIEROS"`, `faseId` de 4.1 | Evidencia aparte, no es parte del formulario de materialidad — mismo mecanismo genérico que las demás subidas de archivo (ver Figura 25). |
+
+### Figura 30 — Evaluación de riesgos (4.3)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Botón "Sugerencias de riesgos IA" | — | **Atenuado/deshabilitado con nota "Próximamente"** — diseñado (`HANDOFF.md` §7) pero bloqueado hasta el sprint de IA. No hay ningún endpoint detrás todavía. |
+| Tabla "Matriz de riesgos", al cargar | `GET /fases/{id}/riesgos` | `RiesgoResponse[] {id, faseId, descripcion, categoria, manejoRiesgo, impacto, probabilidad, estrategiaControl, comentarios, sugeridoPorIa, referenciaNia, creadoEn}` — `puntuacion` también viene en la respuesta, calculada por el servidor. |
+| Fila nueva → "Guardar" | `POST /fases/{id}/riesgos` | Body `RiesgoRequest {descripcion (@NotBlank), categoria (máx 60), manejoRiesgo, impacto, probabilidad, estrategiaControl, comentarios, referenciaNia (máx 50)}`. `manejoRiesgo`: `"MITIGAR"`\|`"ACEPTAR"`\|`"TRANSFERIR"`\|`"EVITAR"`. `impacto`/`probabilidad`: enteros **1 a 5** (`@Min(1) @Max(5)`). **`puntuacion` se calcula sola en el servidor (`impacto × probabilidad`) — no se manda en el request.** |
+| Editar una fila | `PUT /riesgos/{id}` | Mismo body que crear. |
+| Borrar una fila | `DELETE /riesgos/{id}` | — |
+| Mapa de calor (grilla 5×5 debajo de la tabla) | `GET /fases/{id}/riesgos/mapa-calor` | `CeldaMapaCalor[] {impacto, probabilidad, puntuacion, cantidadRiesgos}` — una celda por cada combinación impacto×probabilidad que tenga al menos un riesgo (no vienen las 25 combinaciones si algunas están en cero, chequealo). **El backend no define las bandas de color** (Alto/Moderado/Bajo) — es decisión del frontend clasificar `puntuacion` en bandas. El Excel de referencia (`0105_Risk-Assessment-Spreadsheet.xlsm`, hoja "Heat Map") tiene un ejemplo de esquema de colores, pero es solo inspiración visual. |
+| Botón "Descargar como imagen" (recomendado, no en el mockup original) | Exportar el mapa de calor renderizado a PNG del lado del cliente, luego `POST /evidencias` con `contexto="ANALISIS_RIESGO"` | `ANALISIS_RIESGO` está reservado en el enum desde el baseline, sin usar hasta ahora. Subir esa imagen la deja disponible para el anexo del borrador del MPA (ver Figura 31). |
+
+### Figura 32 — Muestreo: carga de población, paso 1/2 (4.2.1, vista previa y mapeo)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Botón "Subir Excel de población" | `POST /fases/{id}/muestreo/poblacion/vista-previa` (multipart, campo `archivo`) | **No persiste nada.** `PoblacionVistaPreviaResponse {filas: FilaPreviewDto[]}`, `FilaPreviewDto {numeroFilaExcel (1-based), celdas: string[]}` — las primeras ~15 filas del Excel, **todas las columnas, sin ningún mapeo aplicado**. Los Excel reales de población no tienen layout fijo (filas de metadata antes del encabezado, columnas no contiguas) — por eso este paso es necesario, no es opcional. |
+| Campos "Fila de encabezado", "Columna Nro. fila", "Columna Código", "Columna Cliente", "Columna Saldo" | el usuario los completa mirando la vista previa cruda | **Todos los índices son 0-based** (la primera fila/columna del Excel es el índice `0`), aunque `numeroFilaExcel` en la respuesta de vista previa se muestra 1-based para lectura humana — restale 1 al armar el form, o mostrale al usuario directamente el índice 0-based y listo. `filaHeader` es el índice de la **primera fila de datos** (la fila siguiente al encabezado real), no el índice del encabezado en sí — el parser arranca a leer datos exactamente desde esa fila, inclusive. |
+| Botón "Importar población" | `POST /fases/{id}/muestreo/poblacion` (multipart) | Campos: `archivo`, `nombrePoblacion` (opcional — si se omite, usa el nombre del archivo), `filaHeader`, `colNumeroFila`, `colCodigo`, `colCliente`, `colSaldo` (los 5 últimos como texto/número en el multipart, no JSON). **Reemplazo completo** — importar de nuevo borra las filas de población y de muestreo ya calculadas. También guarda el Excel original como evidencia (`contexto="POBLACION_MUESTREO"`) automáticamente, no hace falta subirlo aparte. Devuelve `PoblacionResumenResponse {poblacionNombre, totalRegistrosPoblacion, totalMontoPoblacion}`. 400 si alguna fila de datos tiene la columna de número de fila o saldo no numérica (`ArchivoInvalidoException`, con el número de fila real del Excel en el mensaje). |
+
+### Figura 32b — Muestreo: población importada (4.2.1, resultado)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Encabezado (nombre de población, total registros, total monto) + tabla, al cargar | `GET /fases/{id}/muestreo/poblacion?page=0&size=N` | `PoblacionPaginadaResponse {elementos: PoblacionElementoResponse[], pagina, totalPaginas, totalElementos, poblacionNombre, totalRegistrosPoblacion, totalMontoPoblacion}`. `PoblacionElementoResponse {id, numeroFila, codigo, cliente, saldo, seleccionado}` — `seleccionado` indica si esa fila ya está marcada como partida específica. |
+| Checkbox "Partida específica" por fila → confirmar selección | `POST /fases/{id}/muestreo/partidas-especificas` | Body `{poblacionElementoIds: [id1, id2, ...]}` — **reemplazo completo del conjunto seleccionado**, no un toggle individual. Mandá siempre la lista completa de ids que deberían quedar marcados (los que ya estaban + los nuevos, menos los que se desmarcaron), no solo el que cambió. |
+| Botón "Identificar candidatos con IA" | — | Atenuado/"Próximamente" — mismo criterio que Figura 30, sin backend todavía. |
+
+### Figura 33 — Muestreo: configuración (4.2.2)
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Toda la pantalla, al cargar | `GET /fases/{id}/muestreo` | `MuestreoConfiguracionResponse {poblacionNombre, totalRegistrosPoblacion, totalMontoPoblacion, valorMonetarioPoblacion, materialidadEjecucion, factorConfianza, justificacionFactorConfianza, desviacionesEsperadas, riesgoIncorreccionMaterial, reduccionRiesgoPruebasControles, reduccionRiesgoOtrosProcedimientos, intervaloMuestreoCalculado, tamanoMuestra}`. Los 3 primeros y los 2 últimos vienen de la población ya importada / calculados — no son parte del formulario. |
+| Valor monetario de la población, Materialidad de ejecución, Factor de confianza, Justificación, Desviaciones esperadas, Riesgo de incorrección material, Reducción por pruebas de controles, Reducción por otros procedimientos → "Guardar" | `PUT /fases/{id}/muestreo` | Body `MuestreoConfiguracionRequest` mismo shape (sin los 5 campos calculados/derivados de arriba). `riesgoIncorreccionMaterial`: `"ALTO"`\|`"MODERADO"`\|`"BAJO"`. `factorConfianza` y las dos "reducción por..." son **texto libre** (`String`, no número) — el mockup los muestra como un valor tipo "95% - 3.0", no hay una fórmula que los combine automáticamente con `materialidadEjecucion` en el backend. |
+| "Intervalo de muestreo calculado", "Tamaño de la muestra" (solo lectura) | mismos campos de `GET`, recalculados después de "Ejecutar" | `intervalo = materialidadEjecucion / factorConfianza` (numérico), `tamaño = CEILING((valorMonetarioPoblacion − Σ partidas específicas) / intervalo)` — los calcula el servidor, no se editan a mano. |
+| Botón "Ejecutar muestreo aleatorio" | `POST /fases/{id}/muestreo/ejecutar` | Sin body. Recalcula intervalo/tamaño y corre la selección sistemática (arranque aleatorio + recorrido por intervalo monetario). Devuelve `MuestreoElementoResponse[]` — navegá a la Figura 34 con este resultado (o volvé a pedirlo con `GET .../resultado`). |
+
+Nota: las partidas específicas se marcan en la Figura 32b, no acá — esta pantalla solo las usa como referencia dentro del cálculo del tamaño de muestra.
+
+### Figura 34 — Muestreo: resultado de la muestra (4.2.3)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Tabla "Puntos de partida específicos" + tabla "Selección aleatoria", al cargar | `GET /fases/{id}/muestreo/resultado` | `MuestreoElementoResponse[] {id, tipo, numeroRegistro, cliente, saldo}` — `tipo` es `"PARTIDA_ESPECIFICA"` \| `"ALEATORIO"`, separá la respuesta en las dos tablas filtrando por ese campo. |
+| Botón "Volver a generar" | `POST /fases/{id}/muestreo/ejecutar` (mismo endpoint que en Figura 33) | Corre una nueva selección aleatoria (las partidas específicas no cambian, son las que ya estaban marcadas). |
+| Botón "Confirmar muestra" | `POST /fases/{id}/muestreo/confirmar` | Sin body. Devuelve `MuestreoElementoResponse[]`. **Solo valida que ya se ejecutó — no cambia el estado de la fase** (la fase sigue necesitando su propio `preparar`/`aprobar` por separado, ver sección 1). Es a propósito: deja la puerta abierta a que la IA ajuste las partidas específicas más adelante sin invalidar un muestreo ya "aprobado" en el sentido de fase. |
+
+---
+
+## 7. Fase 5 y administración
+
+### Figura 31 — Elaboración del Memorándum de Planificación de Auditoría (5.2)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Link "Descargar borrador (.docx)" | `GET /fases/{id}/mpa/borrador` | Devuelve el archivo directo (`Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document`, `Content-Disposition: attachment`) — **no es JSON**, tratalo como blob igual que una descarga de evidencia, pero **sin** necesitar `Authorization` especial más allá del header normal (no pasa por el mecanismo de `evidencia`, se genera al vuelo). Compila datos ya cargados de fases anteriores (antecedentes, objetivos, equipo, materialidad, riesgos) y dos anexos con checklist para pegar a mano: flujogramas (3.2, por ciclo) y la imagen del mapa de calor (4.3, `contexto=ANALISIS_RIESGO`) si se subieron. Las secciones sin datos cargados quedan como placeholder `(pendiente)` en vez de fallar — se puede descargar en cualquier momento, incluso con el proyecto recién creado. **Se genera al vuelo en cada llamada, no se persiste como evidencia.** |
+| Botón "Subir versión final" | `POST /fases/{id}/mpa/final` (multipart, campo `archivo`) | Marca `bloqueado=true` **automáticamente** al subir — no hay un paso separado de "enviar para revisión". 409 si la fase ya está `APROBADO` (`validarNoAprobada`). |
+| Estado del MPA (¿ya se subió la versión final?) | `GET /fases/{id}/mpa` | `MpaResponse {bloqueado, fechaBloqueo}` — 200 con `bloqueado=false` si todavía no se subió nada (nunca 404). |
+| Botón "Revisión IA" | — | Atenuado/"Próximamente" — sin backend, mismo criterio que las demás integraciones de IA. |
+| Checkboxes Preparado/Revisado/Aprobado del encabezado | igual que la sección 1 | No son un estado propio del MPA — son el mecanismo genérico de la fase. |
+
+### Sub-fase 5.1 — Programas de auditoría (sin figura propia en el mockup)
+Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con `contexto="PROGRAMA_AUDITORIA"` y `faseId` de la sub-fase 5.1. Si hace falta una pantalla, es el mismo layout de Figura 25/26 (selector de ciclo opcional + zona de subida + listado), sin badge de emparejamiento (no tiene contraparte).
+
+### Figura 27 — Gestión de usuarios (solo SUPERADMIN)
+| Elemento | Endpoint | Notas |
+|---|---|---|
+| Tabla (paginada), al cargar | `GET /usuarios?page=0&size=N` | Exclusivo SUPERADMIN (gateado a nivel de `SecurityConfig`, no por `@PreAuthorize` puntual — 403 para cualquier otro rol). `UsuarioResponse {id, nombre, email, rolSistema, activo}`. |
+| Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. **Única forma de crear alguien directo con rol `SUPERADMIN`** — el registro público (Figura 14) siempre da `USUARIO`. |
+| "Editar" por fila | `PUT /usuarios/{id}` | Body `UsuarioUpdateRequest {nombre, email, rolSistema, activo}` — actualiza los 4 campos juntos (no hay PATCH parcial). |
+| "Desactivar" / "Reactivar" por fila | `DELETE /usuarios/{id}` para desactivar; `PUT /usuarios/{id}` con `activo:true` para reactivar | `DELETE` es **borrado lógico** (`activo=false`), no elimina la fila. El "Estado" de la tabla es literalmente `activo: true/false` → "Activo"/"Inactivo", **no** un estado de proceso. Un usuario desactivado no puede loguearse; sus tokens vigentes dejan de servir en el siguiente request. |
+
+---
+
+## 8. Lo que todavía no existe (no construir la UI asumiendo que sí)
+
+| Función | Dónde aparecería en los mockups | Estado |
+|---|---|---|
+| Sugerencias de riesgos por IA | Figura 30 | Diseñado (`HANDOFF.md` §7), sin implementar — bloqueado por el método de pago de Gemini. |
+| Identificar candidatos de muestreo por IA | Figura 32b | Ídem. |
+| Revisión del MPA por IA | Figura 31 | Ídem. |
+| Notificación de invitación con botones de acción integrados | Figura 15 | La invitación en sí existe (§3.2); lo que falta es que `Notificacion` traiga un id de invitación estructurado — hoy hay que cruzar dos endpoints a mano en el frontend. |
+| Despliegue real a GCS (`sad-ucb.storage.tipo=gcs`) | — | El código existe (`GcsStorageService`) pero nunca se probó contra un bucket real — no hay cuenta de GCP todavía. Todo el almacenamiento hoy es local (`sad-ucb.storage.tipo=local`, por defecto). |
+| Notificaciones por correo (solo in-app hoy) | — | No decidido si hace falta — implicaría proveedor SMTP. |
+
+---
+
+## 9. Referencia rápida — todos los endpoints
+
+| Método | Path | Pantalla(s) | Rol |
+|---|---|---|---|
+| POST | `/auth/register` | 14 | público |
+| POST | `/auth/login` | 13 | público |
+| POST | `/auth/refresh` | — | público (requiere refresh token válido) |
+| POST | `/auth/logout` | — | autenticado |
+| GET | `/auth/me` | — | autenticado |
+| GET | `/usuarios` | 27 | SUPERADMIN |
+| POST | `/usuarios` | 27 | SUPERADMIN |
+| PUT | `/usuarios/{id}` | 27 | SUPERADMIN |
+| DELETE | `/usuarios/{id}` | 27 | SUPERADMIN |
+| GET | `/dashboard` | 15, 20 | autenticado |
+| GET | `/proyectos` | 19 | autenticado (autoscoped) |
+| POST | `/proyectos` | 16 | autenticado |
+| GET | `/proyectos/{id}` | 17 | miembro |
+| PUT | `/proyectos/{id}` | — | miembro |
+| DELETE | `/proyectos/{id}` | — | revisor |
+| GET | `/proyectos/{id}/fases` | 17 | miembro |
+| GET | `/proyectos/{id}/miembros` | 27-símil | miembro |
+| POST | `/proyectos/{id}/miembros` | — | miembro |
+| PUT | `/proyectos/{id}/miembros/{usuarioId}` | — | miembro |
+| DELETE | `/proyectos/{id}/miembros/{usuarioId}` | 17 ("Salir") | miembro |
+| POST | `/proyectos/{id}/invitaciones` | 16 | miembro |
+| GET | `/proyectos/{id}/invitaciones` | — | miembro |
+| GET | `/invitaciones` | 15 | autenticado (autoscoped) |
+| POST | `/invitaciones/{id}/aceptar` | 15 | el invitado |
+| POST | `/invitaciones/{id}/rechazar` | 15 | el invitado |
+| GET | `/notificaciones` | 15 | autenticado (autoscoped) |
+| PATCH | `/notificaciones/{id}/leer` | 15 | dueño de la notificación |
+| GET | `/fases/{id}` | todas las de fase | miembro de la fase |
+| GET | `/fases/{id}/historial` | todas las de fase | miembro de la fase |
+| POST | `/fases/{id}/preparar` | todas las de fase | operativo de la fase |
+| POST | `/fases/{id}/aprobar` | todas las de fase | revisor de la fase |
+| POST | `/fases/{id}/observar` | todas las de fase | revisor de la fase |
+| GET/PUT | `/fases/{id}/entorno-externo` | 21 | miembro de la fase |
+| GET/PUT | `/fases/{id}/naturaleza-entidad` | 22 | miembro de la fase |
+| GET/PUT | `/fases/{id}/alcance-objetivo` | 23 | miembro de la fase |
+| GET/PUT | `/fases/{id}/tiempo-recurso` | 24 | miembro de la fase |
+| GET/PUT | `/fases/{id}/materialidad` | 29 | miembro de la fase |
+| GET/POST | `/fases/{id}/riesgos` | 30 | miembro de la fase |
+| PUT/DELETE | `/riesgos/{id}` | 30 | miembro de la fase |
+| GET | `/fases/{id}/riesgos/mapa-calor` | 30 | miembro de la fase |
+| GET/POST/PUT | `/proyectos/{id}/ciclos`, `/ciclos/{id}` | 25, 26 | miembro |
+| DELETE | `/ciclos/{id}` | 25, 26 | miembro |
+| POST | `/evidencias` | 25, 26, 29, 30 | miembro de la fase |
+| GET | `/proyectos/{id}/evidencias?contexto=&cicloId=&faseId=` (los tres opcionales) | 25, 26 | miembro |
+| GET | `/evidencias/{id}/download` | 25, 26 | miembro de la evidencia |
+| DELETE | `/evidencias/{id}` | 25, 26 | miembro de la evidencia |
+| POST | `/fases/{id}/muestreo/poblacion/vista-previa` | 32 | miembro de la fase |
+| POST | `/fases/{id}/muestreo/poblacion` | 32 | miembro de la fase |
+| GET | `/fases/{id}/muestreo/poblacion` | 32b | miembro de la fase |
+| POST | `/fases/{id}/muestreo/partidas-especificas` | 32b | miembro de la fase |
+| GET/PUT | `/fases/{id}/muestreo` | 33 | miembro de la fase |
+| POST | `/fases/{id}/muestreo/ejecutar` | 33, 34 | miembro de la fase |
+| GET | `/fases/{id}/muestreo/resultado` | 34 | miembro de la fase |
+| POST | `/fases/{id}/muestreo/confirmar` | 34 | miembro de la fase |
+| GET | `/fases/{id}/mpa` | 31 | miembro de la fase |
+| GET | `/fases/{id}/mpa/borrador` | 31 | miembro de la fase |
+| POST | `/fases/{id}/mpa/final` | 31 | miembro de la fase |
+| GET/POST | `/proyectos/{id}/hallazgos` | 17 (botón) | miembro |
+| PUT/DELETE | `/hallazgos/{id}` | — | miembro |
+| GET/POST | `/proyectos/{id}/evaluaciones` | — (sin pantalla en el mockup) | miembro (GET) / revisor (POST) |
+| GET | `/diccionario` | 18 | autenticado |
+| POST/DELETE | `/diccionario`, `/diccionario/{id}` | 18 | SUPERADMIN |
+| GET | `/diccionario/{id}/download` | 18 | autenticado |
+
+---
+
+*Generado el 2026-09-03 a partir del código real (DTOs, controllers, validaciones) y de las 22 pantallas del canvas de mockups. Ante cualquier duda de contrato, `GET /v3/api-docs` con la app corriendo es la fuente de verdad — este documento puede quedar desactualizado si el backend cambia después de esta fecha.*

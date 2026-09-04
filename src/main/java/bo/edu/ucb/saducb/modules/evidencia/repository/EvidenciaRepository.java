@@ -11,6 +11,7 @@ public interface EvidenciaRepository extends JpaRepository<Evidencia, Long> {
 	@Query("SELECT e FROM Evidencia e WHERE e.proyectoId = :proyectoId "
 			+ "AND (:contexto IS NULL OR e.contexto = :contexto) "
 			+ "AND (:cicloId IS NULL OR e.cicloId = :cicloId) "
+			+ "AND (:faseId IS NULL OR e.faseId = :faseId) "
 			+ "ORDER BY e.subidoEn DESC")
-	List<Evidencia> buscar(Long proyectoId, ContextoEvidencia contexto, Long cicloId);
+	List<Evidencia> buscar(Long proyectoId, ContextoEvidencia contexto, Long cicloId, Long faseId);
 }

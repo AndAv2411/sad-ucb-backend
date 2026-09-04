@@ -115,8 +115,9 @@ public class EvidenciaService {
 		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
 	}
 
-	public List<EvidenciaResponse> listarPorProyecto(Long proyectoId, ContextoEvidencia contexto, Long cicloId) {
-		return evidenciaRepository.buscar(proyectoId, contexto, cicloId).stream()
+	public List<EvidenciaResponse> listarPorProyecto(
+			Long proyectoId, ContextoEvidencia contexto, Long cicloId, Long faseId) {
+		return evidenciaRepository.buscar(proyectoId, contexto, cicloId, faseId).stream()
 				.map(EvidenciaResponse::desde)
 				.toList();
 	}

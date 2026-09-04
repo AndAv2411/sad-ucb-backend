@@ -52,12 +52,15 @@ public class EvidenciaController {
 
 	@GetMapping("/api/v1/proyectos/{id}/evidencias")
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Listar evidencias de un proyecto", description = "Filtros opcionales por contexto y por ciclo de auditoría.")
+	@Operation(
+			summary = "Listar evidencias de un proyecto",
+			description = "Filtros opcionales por contexto, por ciclo de auditoría y por sub-fase (faseId).")
 	public List<EvidenciaResponse> listarPorProyecto(
 			@PathVariable Long id,
 			@RequestParam(required = false) ContextoEvidencia contexto,
-			@RequestParam(required = false) Long cicloId) {
-		return evidenciaService.listarPorProyecto(id, contexto, cicloId);
+			@RequestParam(required = false) Long cicloId,
+			@RequestParam(required = false) Long faseId) {
+		return evidenciaService.listarPorProyecto(id, contexto, cicloId, faseId);
 	}
 
 	@GetMapping("/api/v1/evidencias/{id}/download")
