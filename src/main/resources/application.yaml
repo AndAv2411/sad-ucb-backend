@@ -15,6 +15,14 @@ logging:
     org.flywaydb: INFO
 
 sad-ucb:
+  # Bootstrap/rescate del primer SUPERADMIN (AdminBootstrapRunner). Sin default acá a propósito para
+  # email/password — los defaults de conveniencia (admin@ucb.edu.bo / admin123) viven únicamente en
+  # application-dev.yaml y no deben poder aplicarse fuera de dev. Vacíos = sin configuración de
+  # rescate: el runner no hace nada si ya hay un SUPERADMIN activo, o falla el arranque si no lo hay.
+  bootstrap-admin:
+    nombre: ${BOOTSTRAP_ADMIN_NOMBRE:Administrador SAD-UCB}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
   cors:
     # Orígenes permitidos para llamadas desde el navegador (frontend). Defaults cubren los puertos
     # típicos de dev de Vite/CRA/Angular; en un despliegue real se sobreescribe con la URL real

@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.common.exception;
 
 import java.net.URI;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -12,6 +14,8 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ProblemDetail manejarValidacion(MethodArgumentNotValidException ex) {
@@ -181,6 +185,30 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(BalanceMinimoRolException.class)
 	public ProblemDetail manejarBalanceMinimoRol(BalanceMinimoRolException ex) {
 		return problema(HttpStatus.CONFLICT, "Balance de roles", ex.getMessage());
+	}
+
+	@ExceptionHandler(AutoBloqueoSuperadminException.class)
+	public ProblemDetail manejarAutoBloqueoSuperadmin(AutoBloqueoSuperadminException ex) {
+		return problema(HttpStatus.CONFLICT, "Auto-bloqueo", ex.getMessage());
+	}
+
+	@ExceptionHandler(ProyectoConFasesAprobadasException.class)
+	public ProblemDetail manejarProyectoConFasesAprobadas(ProyectoConFasesAprobadasException ex) {
+		return problema(HttpStatus.CONFLICT, "Proyecto con fases aprobadas", ex.getMessage());
+	}
+
+	// Red de seguridad final: cualquier excepción no controlada explícitamente arriba (una
+	// DataIntegrityViolationException por una FK que se nos escapó, un IllegalArgumentException de
+	// una librería de terceros, un NullPointerException) termina acá en vez de dejar que el manejador
+	// de errores por defecto de Spring exponga el mensaje/stacktrace de la excepción real al cliente.
+	// El detalle completo va al log del servidor; el cliente solo recibe un 500 genérico.
+	@ExceptionHandler(Exception.class)
+	public ProblemDetail manejarErrorNoControlado(Exception ex) {
+		log.error("Error no controlado", ex);
+		return problema(
+				HttpStatus.INTERNAL_SERVER_ERROR,
+				"Error interno",
+				"Ocurrió un error inesperado. Si el problema persiste, contactá al equipo responsable del sistema.");
 	}
 
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {

@@ -214,6 +214,22 @@ class AuthControllerTest {
 				.andExpect(status().isCreated());
 	}
 
+	// El límite real de bcrypt es 72 BYTES UTF-8, no 72 caracteres. 71 "á" + 1 dígito son 72
+	// caracteres (pasarían un chequeo por length()) pero 143 bytes en UTF-8 — tienen que rechazar con
+	// 400 antes de llegar al encoder, no reventar con un 500 (IllegalArgumentException de bcrypt).
+	@Test
+	void registroConPasswordDe72CaracteresPeroMasDe72BytesUtf8Devuelve400() throws Exception {
+		String passwordAcentuada = "á".repeat(71) + "1";
+		assertThat(passwordAcentuada).hasSize(72);
+		assertThat(passwordAcentuada.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isEqualTo(143);
+
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Usuario de Prueba", emailUnico(), passwordAcentuada)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("password:")));
+	}
+
 	// La regla nueva rige solo donde se fija una contraseña (registro, alta por SUPERADMIN); el login
 	// nunca la valida, porque ya existen cuentas creadas antes de esta regla y ese hash sigue siendo
 	// válido en la base. Se crea el usuario directo por repositorio (sin pasar por el DTO de registro)

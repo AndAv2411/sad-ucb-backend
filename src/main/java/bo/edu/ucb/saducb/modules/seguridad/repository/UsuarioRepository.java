@@ -16,6 +16,12 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
 	boolean existsByRolSistema(RolSistema rolSistema);
 
+	// A diferencia de existsByRolSistema, esta sí mira activo — es la que determina si el sistema
+	// tiene un SUPERADMIN operable (usada por el guard de auto-bloqueo y por el bootstrap de rescate).
+	// Sin este método, un SUPERADMIN desactivado por un dump/edición manual "cuenta" igual y ni el
+	// guard ni el bootstrap se dan cuenta de que el sistema quedó inadministrable.
+	boolean existsByRolSistemaAndActivoTrue(RolSistema rolSistema);
+
 	// LOWER resuelve mayúsculas, no acentos ("Perez" no matchea "Pérez") — decisión asumida,
 	// ver NEXT_STEPS.md. patron ya llega armado ("%texto%", en minúsculas) o null desde
 	// UsuarioService — no se arma acá con CONCAT/LOWER sobre el parámetro porque, cuando patron es

@@ -52,8 +52,9 @@ public class ProyectoController {
 					+ "miembro (este scoping por membresía nunca se ve afectado por los filtros). `q` (opcional) "
 					+ "busca texto parcial, sin distinguir mayúsculas, en nombre o razón social. `estado` (opcional) "
 					+ "filtra por EstadoProyecto. `periodo` (opcional) filtra por cohorte exacta (ej. \"2026-1\"), "
-					+ "ver GET /proyectos/periodos para poblar el desplegable. Ausentes o vacíos, el listado se "
-					+ "comporta igual que sin filtros.")
+					+ "ver GET /proyectos/periodos para poblar el desplegable; el valor reservado "
+					+ "`periodo=SIN_PERIODO` trae los proyectos sin cohorte asignada (creados antes de que "
+					+ "existiera el campo). Ausentes o vacíos, el listado se comporta igual que sin filtros.")
 	public PagedModel<ProyectoListItemResponse> listar(
 			@RequestParam(required = false) String q,
 			@RequestParam(required = false) EstadoProyecto estado,

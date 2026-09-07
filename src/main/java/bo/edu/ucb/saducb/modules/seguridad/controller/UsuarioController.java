@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioCreateRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioResponse;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioUpdateRequest;
 import bo.edu.ucb.saducb.modules.seguridad.service.UsuarioService;
+import bo.edu.ucb.saducb.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -11,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -57,9 +59,16 @@ public class UsuarioController {
 	}
 
 	@PutMapping("/{id}")
-	@Operation(summary = "Editar un usuario", description = "Actualiza nombre, email, rol y estado activo/inactivo.")
-	public UsuarioResponse actualizar(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateRequest request) {
-		return usuarioService.actualizar(id, request);
+	@Operation(
+			summary = "Editar un usuario",
+			description = "Actualiza nombre, email, rol y estado activo/inactivo. Un SUPERADMIN no puede "
+					+ "desactivarse ni quitarse el rol de SUPERADMIN a sí mismo (409) — el sistema opera con un "
+					+ "único SUPERADMIN, y hacerlo lo dejaría sin acceso para administrarlo.")
+	public UsuarioResponse actualizar(
+			@PathVariable Long id,
+			@Valid @RequestBody UsuarioUpdateRequest request,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return usuarioService.actualizar(id, request, principal.getUsuario().getId());
 	}
 
 	@DeleteMapping("/{id}")
@@ -67,8 +76,9 @@ public class UsuarioController {
 	@Operation(
 			summary = "Desactivar un usuario",
 			description = "Borrado lógico (activo = false). El usuario deja de poder loguearse; sus tokens vigentes "
-					+ "también dejan de ser válidos al primer request siguiente.")
-	public void eliminar(@PathVariable Long id) {
-		usuarioService.eliminar(id);
+					+ "también dejan de ser válidos al primer request siguiente. Un SUPERADMIN no puede "
+					+ "desactivarse a sí mismo (409), mismo motivo que en PUT.")
+	public void eliminar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		usuarioService.eliminar(id, principal.getUsuario().getId());
 	}
 }

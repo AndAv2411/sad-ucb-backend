@@ -5,6 +5,8 @@ spring:
     password: postgres
 
 sad-ucb:
+  # Únicos defaults de conveniencia para el SUPERADMIN de arranque (admin@ucb.edu.bo / admin123) —
+  # application.yaml (base, aplica también fuera de dev) los deja vacíos a propósito.
   bootstrap-admin:
     nombre: ${BOOTSTRAP_ADMIN_NOMBRE:Administrador SAD-UCB}
     email: ${BOOTSTRAP_ADMIN_EMAIL:admin@ucb.edu.bo}

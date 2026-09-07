@@ -4,12 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.common.audit.AuditoriaLog;
+import bo.edu.ucb.saducb.common.audit.AuditoriaLogRepository;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
@@ -28,6 +33,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -49,6 +55,12 @@ class ProyectoControllerTest {
 
 	@Autowired
 	private ProyectoRepository proyectoRepository;
+
+	@Autowired
+	private FaseRepository faseRepository;
+
+	@Autowired
+	private AuditoriaLogRepository auditoriaLogRepository;
 
 	private Usuario crearUsuario(RolSistema rolSistema) {
 		Usuario usuario = new Usuario();
@@ -765,5 +777,173 @@ class ProyectoControllerTest {
 		int idx20991 = periodos.indexOf("2099-1");
 		assertThat(idx2100).isLessThan(idx20992);
 		assertThat(idx20992).isLessThan(idx20991);
+	}
+
+	// --- Fix: DELETE /proyectos/{id} fallaba con 500 en cualquier proyecto con actividad ---
+
+	// Con las FK de notificacion/auditoria_log/rag_consulta_log arregladas en V11, un proyecto con
+	// notificaciones (preparar una fase notifica al revisor) y con evidencias subidas se puede borrar
+	// sin explotar — antes bastaba con eso para volverlo imborrable (500 crudo).
+	@Test
+	void eliminarProyectoConNotificacionesYEvidenciasFunciona() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "SENIOR", "[]");
+
+		Usuario revisor = crearUsuario(RolSistema.USUARIO);
+		String tokenRevisor = token(revisor.getEmail());
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())));
+
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		Long fase11Id = fases.get(0).getId();
+
+		// preparar genera notificacion (al revisor) + fase_historial — sin aprobar, para no chocar con
+		// el guard de fases aprobadas (se prueba aparte).
+		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/preparar").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk());
+
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "respaldo.pdf", "application/pdf", "contenido".getBytes());
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", fase11Id.toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isCreated());
+
+		// borrar requiere revisor (esRevisor) — el creador operativo (SENIOR) no puede, el revisor sí.
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isNoContent());
+	}
+
+	// El registro de auditoría del borrado tiene que sobrevivir al borrado del proyecto que audita —
+	// proyecto_id queda en null (no hay forma de que apunte a un id que ya no existe), pero el id
+	// borrado sigue quedando trazado en el detalle JSON del log.
+	@Test
+	void eliminarProyectoDejaAuditoriaLogConProyectoIdNulo() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+
+		List<AuditoriaLog> logsDeEliminacion = auditoriaLogRepository.findByAccion("PROYECTO_ELIMINADO");
+		assertThat(logsDeEliminacion)
+				.anySatisfy(log -> {
+					// jsonb normaliza el texto al guardarlo (espacio después de ":") — no se compara
+					// contra el string armado a mano en el aspecto, sino contra su forma canónica en Postgres.
+					assertThat(log.getDetalle()).contains("\"id\": " + proyectoId);
+					assertThat(log.getProyectoId()).isNull();
+				});
+	}
+
+	// Trabajo terminado y calificado de un estudiante no se borra: si alguna fase del proyecto ya
+	// está APROBADO, DELETE rechaza con 409 en vez de borrar.
+	@Test
+	void noSePuedeEliminarProyectoConFaseAprobada() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "SENIOR", "[]");
+
+		Usuario revisor = crearUsuario(RolSistema.USUARIO);
+		String tokenRevisor = token(revisor.getEmail());
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())));
+
+		Long fase11Id = faseRepository.findByProyectoIdOrderByOrden(proyectoId).get(0).getId();
+		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/preparar").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/aprobar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+
+		// borrar requiere revisor — con el revisor real (no el operativo) para que el 409 venga del
+		// guard de fases aprobadas y no de un 403 de autorización.
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Proyecto con fases aprobadas"));
+
+		// el proyecto sigue existiendo
+		mockMvc.perform(get("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk());
+	}
+
+	// --- Fix: filtrar los proyectos sin período asignado (periodo=SIN_PERIODO) ---
+
+	// periodo=SIN_PERIODO trae solo los proyectos con periodo IS NULL (legados, de antes de que
+	// existiera el campo) — no alcanzables vía la API desde que periodo es obligatorio al crear,
+	// forzado acá directo por repositorio.
+	@Test
+	void sinPeriodoTraeSoloLosProyectosSinPeriodoAsignado() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+
+		Long conPeriodoId = crearProyectoConPeriodo(tokenAdmin, "ConPeriodo-" + marcador, "2026-1");
+		Long sinPeriodoId = crearProyectoConPeriodo(tokenAdmin, "SinPeriodo-" + marcador, "2026-1");
+		Proyecto legado = proyectoRepository.findById(sinPeriodoId).orElseThrow();
+		legado.setPeriodo(null);
+		proyectoRepository.save(legado);
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&periodo=SIN_PERIODO")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].id").value(sinPeriodoId));
+
+		assertThat(conPeriodoId).isNotEqualTo(sinPeriodoId);
+	}
+
+	// El filtro va en la consulta: con size=1 y 3 proyectos sin período (mismo marcador), la página
+	// trae 1 pero totalElements/totalPages reflejan las 3 coincidencias reales.
+	@Test
+	void sinPeriodoTotalElementsReflejaElTotalFiltrado() throws Exception {
+		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		String tokenAdmin = token(admin.getEmail());
+		String marcador = UUID.randomUUID().toString();
+
+		for (int i = 0; i < 3; i++) {
+			Long id = crearProyectoConPeriodo(tokenAdmin, "SinPeriodo" + i + "-" + marcador, "2026-1");
+			Proyecto proyecto = proyectoRepository.findById(id).orElseThrow();
+			proyecto.setPeriodo(null);
+			proyectoRepository.save(proyecto);
+		}
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&periodo=SIN_PERIODO&size=1")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.page.totalElements").value(3))
+				.andExpect(jsonPath("$.page.totalPages").value(3));
+	}
+
+	// Mismo cuidado de seguridad de siempre: un usuario no-superadmin usando periodo=SIN_PERIODO no
+	// ve un proyecto ajeno sin período, aunque su nombre matchee el marcador.
+	@Test
+	void usuarioNoSuperadminConSinPeriodoNoVeProyectosAjenos() throws Exception {
+		String marcador = UUID.randomUUID().toString();
+
+		Usuario userA = crearUsuario(RolSistema.USUARIO);
+		String tokenA = token(userA.getEmail());
+		Long propioId = crearProyectoConPeriodo(tokenA, "Propio-" + marcador, "2026-1");
+		Proyecto propio = proyectoRepository.findById(propioId).orElseThrow();
+		propio.setPeriodo(null);
+		proyectoRepository.save(propio);
+
+		Usuario userB = crearUsuario(RolSistema.USUARIO);
+		Long ajenoId = crearProyectoConPeriodo(token(userB.getEmail()), "Ajeno-" + marcador, "2026-1");
+		Proyecto ajeno = proyectoRepository.findById(ajenoId).orElseThrow();
+		ajeno.setPeriodo(null);
+		proyectoRepository.save(ajeno);
+
+		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador + "&periodo=SIN_PERIODO")
+						.header("Authorization", "Bearer " + tokenA))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].id").value(propioId));
 	}
 }

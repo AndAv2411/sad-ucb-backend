@@ -1,9 +1,11 @@
 package bo.edu.ucb.saducb.modules.proyecto.service;
 
+import bo.edu.ucb.saducb.common.audit.Auditable;
 import bo.edu.ucb.saducb.common.exception.BalanceMinimoRolException;
 import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
 import bo.edu.ucb.saducb.common.exception.MiembroNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.MiembroYaExisteException;
+import bo.edu.ucb.saducb.common.exception.ProyectoConFasesAprobadasException;
 import bo.edu.ucb.saducb.common.exception.ProyectoNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.UltimoMiembroException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
@@ -91,6 +93,12 @@ public class ProyectoService {
 		return ProyectoResponse.desde(proyecto);
 	}
 
+	// Centinela reservado para pedir "los proyectos sin período asignado" (creados antes de que
+	// existiera el campo) — periodo=SIN_PERIODO en vez de un booleano aparte, para no agregar un
+	// tercer estilo de filtro distinto a la firma del endpoint; ninguna cohorte real puede llamarse
+	// así (el formato válido es siempre "AAAA-N").
+	public static final String SIN_PERIODO = "SIN_PERIODO";
+
 	public Page<ProyectoListItemResponse> listar(
 			Long usuarioId,
 			boolean esSuperadmin,
@@ -100,14 +108,17 @@ public class ProyectoService {
 			Pageable pageable) {
 		String qNormalizado = (q == null || q.isBlank()) ? null : q.trim();
 		String patron = (qNormalizado == null) ? null : "%" + qNormalizado.toLowerCase() + "%";
-		String periodoNormalizado = (periodo == null || periodo.isBlank()) ? null : periodo.trim();
+		boolean sinPeriodo = SIN_PERIODO.equals(periodo);
+		String periodoNormalizado =
+				(sinPeriodo || periodo == null || periodo.isBlank()) ? null : periodo.trim();
 		// Dos consultas separadas, cada una con los mismos filtros — nunca una sola query con el
 		// scoping de membresía condicionado a un parámetro que pueda llegar null. Con 2 ramas
 		// distintas, un usuario no-superadmin siempre pasa por buscarPorMiembro (usuarioId fijo desde
 		// el token), sin ninguna forma de que el filtro de texto "se salte" el scoping.
 		Page<Proyecto> proyectos = esSuperadmin
-				? proyectoRepository.buscar(patron, estado, periodoNormalizado, pageable)
-				: proyectoRepository.buscarPorMiembro(usuarioId, patron, estado, periodoNormalizado, pageable);
+				? proyectoRepository.buscar(patron, estado, periodoNormalizado, sinPeriodo, pageable)
+				: proyectoRepository.buscarPorMiembro(
+						usuarioId, patron, estado, periodoNormalizado, sinPeriodo, pageable);
 		return proyectos.map(ProyectoListItemResponse::desde);
 	}
 
@@ -139,9 +150,20 @@ public class ProyectoService {
 	}
 
 	@Transactional
+	@Auditable(accion = "PROYECTO_ELIMINADO")
 	public void eliminar(Long id) {
 		Proyecto proyecto = obtenerProyecto(id);
+		// Trabajo terminado y calificado de un estudiante no se borra. El borrado queda para
+		// proyectos creados por error o de prueba, donde ninguna fase llegó a aprobarse.
+		if (faseRepository.existsByProyectoIdAndEstado(id, EstadoFase.APROBADO)) {
+			throw new ProyectoConFasesAprobadasException(id);
+		}
 		proyectoRepository.delete(proyecto);
+		// @Auditable dispara después de que este método retorna (@AfterReturning) — para entonces el
+		// proyecto ya no existe, así que la fila de auditoria_log queda con proyecto_id=null desde el
+		// insert (no por el ON DELETE SET NULL de la migración V11, que aplica a filas ya existentes,
+		// no a filas nuevas que referencien un id que ya no existe). El id borrado igual queda
+		// registrado en el `detalle` JSON del log (capturado desde el parámetro `id` del método).
 	}
 
 	public List<MiembroResponse> listarMiembros(Long proyectoId) {

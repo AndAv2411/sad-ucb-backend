@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,6 +41,13 @@ class UsuarioControllerTest {
 	private PasswordEncoder passwordEncoder;
 
 	private String crearUsuarioYObtenerToken(RolSistema rol) throws Exception {
+		return crearUsuarioYObtenerIdYToken(rol).token();
+	}
+
+	private record UsuarioIdYToken(Long id, String token) {
+	}
+
+	private UsuarioIdYToken crearUsuarioYObtenerIdYToken(RolSistema rol) throws Exception {
 		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
 		Usuario usuario = new Usuario();
 		usuario.setNombre("Usuario " + rol);
@@ -47,7 +55,7 @@ class UsuarioControllerTest {
 		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
 		usuario.setRolSistema(rol);
 		usuario.setActivo(true);
-		usuarioRepository.save(usuario);
+		usuario = usuarioRepository.save(usuario);
 
 		String loginJson = """
 				{"email":"%s","password":"%s"}""".formatted(email, PASSWORD);
@@ -58,7 +66,8 @@ class UsuarioControllerTest {
 				.andReturn()
 				.getResponse()
 				.getContentAsString();
-		return JsonPath.read(body, "$.accessToken");
+		String token = JsonPath.read(body, "$.accessToken");
+		return new UsuarioIdYToken(usuario.getId(), token);
 	}
 
 	// La base de Testcontainers se comparte entre clases de test dentro de una misma corrida (contexto
@@ -324,5 +333,77 @@ class UsuarioControllerTest {
 				.andExpect(jsonPath("$.content.length()").value(1))
 				.andExpect(jsonPath("$.page.totalElements").value(3))
 				.andExpect(jsonPath("$.page.totalPages").value(3));
+	}
+
+	private String actualizarJson(String nombre, String email, RolSistema rol, boolean activo) {
+		return """
+				{"nombre":"%s","email":"%s","rolSistema":"%s","activo":%b}"""
+				.formatted(nombre, email, rol, activo);
+	}
+
+	// El sistema opera con un único SUPERADMIN — desactivarse a uno mismo vía DELETE dejaría al
+	// sistema sin nadie que pueda administrarlo. 409, no 204.
+	@Test
+	void unSuperadminNoPuedeDesactivarseAsiMismo() throws Exception {
+		UsuarioIdYToken admin = crearUsuarioYObtenerIdYToken(RolSistema.SUPERADMIN);
+
+		mockMvc.perform(delete("/api/v1/usuarios/" + admin.id()).header("Authorization", "Bearer " + admin.token()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Auto-bloqueo"));
+
+		// la cuenta sigue activa: el login sigue funcionando
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"email":"%s","password":"%s"}""".formatted(usuarioRepository.findById(admin.id()).orElseThrow().getEmail(), PASSWORD)))
+				.andExpect(status().isOk());
+	}
+
+	// Mismo motivo, vía PUT con activo:false sobre la propia cuenta.
+	@Test
+	void unSuperadminNoPuedeDesactivarseAsiMismoViaPut() throws Exception {
+		UsuarioIdYToken admin = crearUsuarioYObtenerIdYToken(RolSistema.SUPERADMIN);
+		Usuario usuario = usuarioRepository.findById(admin.id()).orElseThrow();
+
+		mockMvc.perform(put("/api/v1/usuarios/" + admin.id())
+						.header("Authorization", "Bearer " + admin.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(actualizarJson(usuario.getNombre(), usuario.getEmail(), RolSistema.SUPERADMIN, false)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Auto-bloqueo"));
+	}
+
+	// Mismo efecto práctico que desactivarse: quitarse el rol de SUPERADMIN a uno mismo.
+	@Test
+	void unSuperadminNoPuedeQuitarseElRolAsiMismo() throws Exception {
+		UsuarioIdYToken admin = crearUsuarioYObtenerIdYToken(RolSistema.SUPERADMIN);
+		Usuario usuario = usuarioRepository.findById(admin.id()).orElseThrow();
+
+		mockMvc.perform(put("/api/v1/usuarios/" + admin.id())
+						.header("Authorization", "Bearer " + admin.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(actualizarJson(usuario.getNombre(), usuario.getEmail(), RolSistema.USUARIO, true)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Auto-bloqueo"));
+	}
+
+	// El guard es específicamente sobre uno mismo — un SUPERADMIN sí puede desactivar, degradar o
+	// eliminar a OTRO usuario (incluido otro SUPERADMIN) sin problema. No romper el caso normal.
+	@Test
+	void unSuperadminSiPuedeDesactivarYDegradarAOtroUsuario() throws Exception {
+		UsuarioIdYToken admin = crearUsuarioYObtenerIdYToken(RolSistema.SUPERADMIN);
+		UsuarioIdYToken otroAdmin = crearUsuarioYObtenerIdYToken(RolSistema.SUPERADMIN);
+		Usuario otro = usuarioRepository.findById(otroAdmin.id()).orElseThrow();
+
+		mockMvc.perform(put("/api/v1/usuarios/" + otroAdmin.id())
+						.header("Authorization", "Bearer " + admin.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(actualizarJson(otro.getNombre(), otro.getEmail(), RolSistema.USUARIO, true)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.rolSistema").value("USUARIO"));
+
+		UsuarioIdYToken unTercero = crearUsuarioYObtenerIdYToken(RolSistema.USUARIO);
+		mockMvc.perform(delete("/api/v1/usuarios/" + unTercero.id()).header("Authorization", "Bearer " + admin.token()))
+				.andExpect(status().isNoContent());
 	}
 }

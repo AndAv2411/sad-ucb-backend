@@ -18,26 +18,36 @@ public interface ProyectoRepository extends JpaRepository<Proyecto, Long> {
 	// ProyectoService.listar — nunca una sola query con el scoping de membresía condicionado a un
 	// parámetro que pueda llegar null: es lo que evita que un usuario normal termine viendo proyectos
 	// ajenos si ese condicional se escribe mal.
+	// sinPeriodo lo resuelve ProyectoService a partir del centinela "SIN_PERIODO" en el parámetro
+	// periodo del controller — acá son dos parámetros separados a propósito, para no meter el
+	// centinela dentro de la comparación normal de periodo (que sigue siendo un match exacto de
+	// verdad). Precedencia de JPQL: AND liga más fuerte que OR, así que esto es
+	// "(sinPeriodo=true Y periodo IS NULL) O (sinPeriodo=false Y filtro normal de periodo)" — con los
+	// paréntesis explícitos igual, para que quede inequívoco a simple vista.
 	@Query("SELECT p FROM Proyecto p WHERE "
 			+ "(:patron IS NULL OR LOWER(p.nombre) LIKE :patron OR LOWER(p.razonSocial) LIKE :patron) "
 			+ "AND (:estado IS NULL OR p.estado = :estado) "
-			+ "AND (:periodo IS NULL OR p.periodo = :periodo)")
+			+ "AND ((:sinPeriodo = TRUE AND p.periodo IS NULL) "
+			+ "     OR (:sinPeriodo = FALSE AND (:periodo IS NULL OR p.periodo = :periodo)))")
 	Page<Proyecto> buscar(
 			@Param("patron") String patron,
 			@Param("estado") EstadoProyecto estado,
 			@Param("periodo") String periodo,
+			@Param("sinPeriodo") boolean sinPeriodo,
 			Pageable pageable);
 
 	@Query("SELECT p FROM Proyecto p WHERE p.id IN "
 			+ "(SELECT pm.proyectoId FROM ProyectoMiembro pm WHERE pm.usuarioId = :usuarioId) "
 			+ "AND (:patron IS NULL OR LOWER(p.nombre) LIKE :patron OR LOWER(p.razonSocial) LIKE :patron) "
 			+ "AND (:estado IS NULL OR p.estado = :estado) "
-			+ "AND (:periodo IS NULL OR p.periodo = :periodo)")
+			+ "AND ((:sinPeriodo = TRUE AND p.periodo IS NULL) "
+			+ "     OR (:sinPeriodo = FALSE AND (:periodo IS NULL OR p.periodo = :periodo)))")
 	Page<Proyecto> buscarPorMiembro(
 			@Param("usuarioId") Long usuarioId,
 			@Param("patron") String patron,
 			@Param("estado") EstadoProyecto estado,
 			@Param("periodo") String periodo,
+			@Param("sinPeriodo") boolean sinPeriodo,
 			Pageable pageable);
 
 	// Para GET /proyectos/periodos: mismo autoscoping que el listado (una consulta por rama, nunca
