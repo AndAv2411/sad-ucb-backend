@@ -87,10 +87,71 @@ class DiccionarioControllerTest {
 
 		byte[] descargado = mockMvc.perform(get("/api/v1/diccionario/" + id + "/download").header("Authorization", "Bearer " + tokenAdmin))
 				.andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+						.string("Content-Disposition", "attachment; filename=\"Plantilla del MPA.pdf\""))
 				.andReturn()
 				.getResponse()
 				.getContentAsByteArray();
 		assertThat(new String(descargado, StandardCharsets.UTF_8)).isEqualTo("contenido de la plantilla");
+	}
+
+	// El Content-Disposition arma el nombre de descarga con la extensión del archivo original, no la
+	// del nombre visible del registro (que aquí ni siquiera tiene punto) — antes bajaba sin extensión.
+	@Test
+	void descargaIncluyeLaExtensionDelArchivoOriginal() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "original.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "x".getBytes());
+
+		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
+						.file(archivo)
+						.param("categoria", "DOCUMENTO")
+						.param("nombre", "Plantilla de muestreo sin extension en el nombre")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long id = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		mockMvc.perform(get("/api/v1/diccionario/" + id + "/download").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+						.string("Content-Disposition", "attachment; filename=\"Plantilla de muestreo sin extension en el nombre.xlsx\""));
+	}
+
+	// Sin Content-Type multipart (JSON en su lugar) el endpoint no puede ni empezar a leer el request —
+	// antes caía en el catch-all genérico y devolvía 500 (HttpMediaTypeNotSupportedException sin manejar).
+	@Test
+	void subirSinCuerpoMultipartDevuelve400() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		mockMvc.perform(post("/api/v1/diccionario")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"categoria":"DOCUMENTO","nombre":"x"}""")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isBadRequest());
+	}
+
+	// Multipart real pero sin ningún campo — faltan los @RequestParam requeridos (categoria, nombre).
+	// Antes MissingServletRequestParameterException caía en el catch-all y daba 500.
+	@Test
+	void subirMultipartSinCamposRequeridosDevuelve400() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		mockMvc.perform(multipart("/api/v1/diccionario").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isBadRequest());
+	}
+
+	// categoria con un valor que no existe en el enum — antes MethodArgumentTypeMismatchException caía
+	// en el catch-all y daba 500 en vez de 400.
+	@Test
+	void subirConCategoriaInvalidaDevuelve400() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		mockMvc.perform(multipart("/api/v1/diccionario")
+						.param("categoria", "NO_EXISTE")
+						.param("nombre", "x")
+						.param("url", "https://youtube.com/watch?v=1")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isBadRequest());
 	}
 
 	// La descarga usa el MIME real guardado al subir, no uno adivinado por la extensión del nombre:

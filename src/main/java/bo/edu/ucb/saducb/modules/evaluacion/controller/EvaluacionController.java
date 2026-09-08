@@ -33,8 +33,10 @@ public class EvaluacionController {
 	}
 
 	@GetMapping
-	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Listar las evaluaciones del proyecto")
+	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	@Operation(
+			summary = "Listar las evaluaciones del proyecto",
+			description = "Solo un revisor (GERENTE/SUPERVISOR) — son notas del equipo, no algo que un miembro deba ver de sus compañeros.")
 	public List<EvaluacionResponse> listar(@PathVariable Long id) {
 		return evaluacionService.listar(id);
 	}

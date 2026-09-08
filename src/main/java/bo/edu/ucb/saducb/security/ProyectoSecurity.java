@@ -104,6 +104,14 @@ public class ProyectoSecurity {
 				.orElse(false);
 	}
 
+	public boolean esMiembroDeInvitacion(Long invitacionId, Authentication authentication) {
+		return invitacionProyectoRepository
+				.findById(invitacionId)
+				.map(InvitacionProyecto::getProyectoId)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
+	}
+
 	public boolean esInvitado(Long invitacionId, Authentication authentication) {
 		if (esSuperadmin(authentication)) {
 			return true;

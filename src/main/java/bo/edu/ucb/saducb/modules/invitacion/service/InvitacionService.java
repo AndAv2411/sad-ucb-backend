@@ -112,6 +112,15 @@ public class InvitacionService {
 	}
 
 	@Transactional
+	public void cancelar(Long invitacionId) {
+		InvitacionProyecto invitacion = invitacionProyectoRepository
+				.findById(invitacionId)
+				.orElseThrow(() -> new InvitacionNoEncontradaException(invitacionId));
+		validarPendiente(invitacion);
+		invitacionProyectoRepository.delete(invitacion);
+	}
+
+	@Transactional
 	public InvitacionResponse rechazar(Long invitacionId, Long usuarioId) {
 		InvitacionProyecto invitacion = obtenerPropia(invitacionId, usuarioId);
 		validarPendiente(invitacion);

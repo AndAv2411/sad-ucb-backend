@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.proyecto.service;
 
 import bo.edu.ucb.saducb.common.audit.Auditable;
 import bo.edu.ucb.saducb.common.exception.BalanceMinimoRolException;
+import bo.edu.ucb.saducb.common.exception.CambioRolPropioException;
 import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
 import bo.edu.ucb.saducb.common.exception.MiembroNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.MiembroYaExisteException;
@@ -194,7 +195,10 @@ public class ProyectoService {
 	}
 
 	@Transactional
-	public MiembroResponse cambiarRolMiembro(Long proyectoId, Long usuarioId, RolProyecto nuevoRol) {
+	public MiembroResponse cambiarRolMiembro(Long proyectoId, Long usuarioId, RolProyecto nuevoRol, Long solicitanteId) {
+		if (usuarioId.equals(solicitanteId)) {
+			throw new CambioRolPropioException(proyectoId);
+		}
 		ProyectoMiembro miembro = proyectoMiembroRepository
 				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
 				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));

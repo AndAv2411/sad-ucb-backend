@@ -246,7 +246,8 @@ class ProyectoControllerTest {
 	}
 
 	// Ciclo completo de gestión de miembros: agregar da 201, agregar el mismo usuario de nuevo da 409,
-	// cambiar el rol de un miembro existente funciona, y quitarlo lo saca de la lista.
+	// cambiar el rol de un miembro existente funciona (con un revisor, ya que PUT ahora lo exige), y
+	// quitarlo lo saca de la lista.
 	@Test
 	void agregarMiembroDuplicadoConflicto_cambiarRol_quitarMiembro() throws Exception {
 		// Creador operativo (no revisor) para que la baja final de "otro" no choque con el guard de
@@ -254,6 +255,13 @@ class ProyectoControllerTest {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
 		String token = token(creador.getEmail());
 		Long proyectoId = crearProyecto(token, "SENIOR", "[]");
+
+		Usuario revisor = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())));
+		String tokenRevisor = token(revisor.getEmail());
 
 		Usuario otro = crearUsuario(RolSistema.USUARIO);
 		String agregarJson = """
@@ -272,7 +280,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isConflict());
 
 		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + otro.getId())
-						.header("Authorization", "Bearer " + token)
+						.header("Authorization", "Bearer " + tokenRevisor)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{"rol":"SENIOR"}"""))
@@ -286,7 +294,7 @@ class ProyectoControllerTest {
 		mockMvc.perform(
 						get("/api/v1/proyectos/" + proyectoId + "/miembros").header("Authorization", "Bearer " + token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(1));
+				.andExpect(jsonPath("$.length()").value(2));
 	}
 
 	// El "Progreso %" mide sub-fases con contenido cargado (ya pasaron por PREPARADO), no aprobación —
@@ -336,8 +344,11 @@ class ProyectoControllerTest {
 				.andExpect(status().isConflict());
 
 		// Degradar al único revisor a un rol operativo (quedarían dos operativos, cero revisores) — 409.
+		// Con un SUPERADMIN (no el propio creador): cambiarse el rol a uno mismo ya está bloqueado aparte
+		// (ver revisorNoPuedeCambiarsePropioRol) y acá interesa aislar el guard de balance de roles.
+		String tokenSuperadmin = token(crearUsuario(RolSistema.SUPERADMIN).getEmail());
 		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
-						.header("Authorization", "Bearer " + token)
+						.header("Authorization", "Bearer " + tokenSuperadmin)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{"rol":"JUNIOR"}"""))
@@ -353,6 +364,58 @@ class ProyectoControllerTest {
 		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
 						.header("Authorization", "Bearer " + token))
 				.andExpect(status().isNoContent());
+	}
+
+	// Un revisor no puede cambiarse su propio rol, aunque el cambio en sí no rompería el balance mínimo
+	// (hay otro revisor de sobra) — es una restricción aparte, no un efecto secundario del guard de balance.
+	@Test
+	void revisorNoPuedeCambiarsePropioRol() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+
+		Usuario otroRevisor = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SUPERVISOR\"}".formatted(otroRevisor.getId())));
+
+		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"rol":"SUPERVISOR"}"""))
+				.andExpect(status().isConflict());
+
+		// El otro revisor sí puede cambiarle el rol al creador — la restricción es sobre el propio, no sobre el ajeno.
+		String tokenOtroRevisor = token(otroRevisor.getEmail());
+		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + tokenOtroRevisor)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"rol":"SUPERVISOR"}"""))
+				.andExpect(status().isOk());
+	}
+
+	// Cambiar el rol de un miembro exige revisor — un operativo (no revisor) recibe 403, mismo criterio que POST/DELETE.
+	@Test
+	void operativoNoPuedeCambiarRolDeUnMiembroDevuelve403() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "JUNIOR", "[]");
+
+		Usuario otro = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(otro.getId())));
+
+		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + otro.getId())
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"rol":"SENIOR"}"""))
+				.andExpect(status().isForbidden());
 	}
 
 	// No se puede quitar al último miembro de un proyecto — dejaría el proyecto huérfano (nadie podría

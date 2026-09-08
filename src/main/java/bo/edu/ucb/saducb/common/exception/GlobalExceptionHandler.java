@@ -7,9 +7,12 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
@@ -152,6 +155,29 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Ciclo de auditoría duplicado", ex.getMessage());
 	}
 
+	// Estas tres son excepciones estándar de Spring MVC que, sin este handler, caen en el catch-all
+	// genérico de más abajo y responden 500 — porque esta clase no extiende ResponseEntityExceptionHandler,
+	// así que Spring no les da su status por defecto (415/400) automáticamente. Encontradas en
+	// POST /diccionario (multipart sin Content-Type correcto, sin campos, o con categoria inválida),
+	// pero son de aplicación general a cualquier endpoint con @RequestParam.
+	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+	public ProblemDetail manejarMediaTypeNoSoportado(HttpMediaTypeNotSupportedException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Tipo de contenido no soportado", ex.getMessage());
+	}
+
+	@ExceptionHandler(MissingServletRequestParameterException.class)
+	public ProblemDetail manejarParametroFaltante(MissingServletRequestParameterException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Falta un parámetro requerido", ex.getMessage());
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	public ProblemDetail manejarTipoDeParametroInvalido(MethodArgumentTypeMismatchException ex) {
+		return problema(
+				HttpStatus.BAD_REQUEST,
+				"Parámetro inválido",
+				"El parámetro '" + ex.getName() + "' recibió un valor inválido: " + ex.getValue());
+	}
+
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
 	public ProblemDetail manejarArchivoDemasiadoGrande(MaxUploadSizeExceededException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", "El archivo supera el tamaño máximo permitido");
@@ -185,6 +211,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(BalanceMinimoRolException.class)
 	public ProblemDetail manejarBalanceMinimoRol(BalanceMinimoRolException ex) {
 		return problema(HttpStatus.CONFLICT, "Balance de roles", ex.getMessage());
+	}
+
+	@ExceptionHandler(CambioRolPropioException.class)
+	public ProblemDetail manejarCambioRolPropio(CambioRolPropioException ex) {
+		return problema(HttpStatus.CONFLICT, "Cambio de rol propio", ex.getMessage());
 	}
 
 	@ExceptionHandler(AutoBloqueoSuperadminException.class)

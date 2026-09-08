@@ -1,9 +1,11 @@
 package bo.edu.ucb.saducb.modules.evaluacion.service;
 
+import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
 import bo.edu.ucb.saducb.modules.evaluacion.dto.EvaluacionRequest;
 import bo.edu.ucb.saducb.modules.evaluacion.dto.EvaluacionResponse;
 import bo.edu.ucb.saducb.modules.evaluacion.entity.Evaluacion;
 import bo.edu.ucb.saducb.modules.evaluacion.repository.EvaluacionRepository;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,9 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class EvaluacionService {
 
 	private final EvaluacionRepository evaluacionRepository;
+	private final UsuarioRepository usuarioRepository;
 
-	public EvaluacionService(EvaluacionRepository evaluacionRepository) {
+	public EvaluacionService(EvaluacionRepository evaluacionRepository, UsuarioRepository usuarioRepository) {
 		this.evaluacionRepository = evaluacionRepository;
+		this.usuarioRepository = usuarioRepository;
 	}
 
 	@Transactional(readOnly = true)
@@ -26,6 +30,9 @@ public class EvaluacionService {
 
 	@Transactional
 	public EvaluacionResponse calificar(Long proyectoId, EvaluacionRequest request, Long evaluadoPorId) {
+		if (!usuarioRepository.existsById(request.usuarioId())) {
+			throw new UsuarioNoEncontradoException(request.usuarioId());
+		}
 		Evaluacion evaluacion = evaluacionRepository
 				.findByProyectoIdAndUsuarioId(proyectoId, request.usuarioId())
 				.orElseGet(() -> {

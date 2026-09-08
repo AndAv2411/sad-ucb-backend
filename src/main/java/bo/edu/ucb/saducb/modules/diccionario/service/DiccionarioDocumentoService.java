@@ -71,6 +71,7 @@ public class DiccionarioDocumentoService {
 			String rutaObjeto = "diccionario/%s-%s".formatted(UUID.randomUUID(), archivo.getOriginalFilename());
 			documento.setUrlStorage(storageService.subir(rutaObjeto, leerBytes(archivo), archivo.getContentType()));
 			documento.setTipoMime(archivo.getContentType());
+			documento.setNombreArchivoOriginal(archivo.getOriginalFilename());
 		}
 
 		diccionarioDocumentoRepository.save(documento);
@@ -85,11 +86,12 @@ public class DiccionarioDocumentoService {
 		String tipoMime = documento.getTipoMime() != null
 				? documento.getTipoMime()
 				: MIME_POR_EXTENSION.getOrDefault(extension(documento.getNombre()), "application/octet-stream");
+		String nombreDescarga = nombreParaDescarga(documento);
 		return storageService
 				.generarUrlFirmada(documento.getUrlStorage())
-				.map(urlFirmada -> new DescargaDiccionario(Optional.of(urlFirmada), null, tipoMime, documento.getNombre()))
+				.map(urlFirmada -> new DescargaDiccionario(Optional.of(urlFirmada), null, tipoMime, nombreDescarga))
 				.orElseGet(() -> new DescargaDiccionario(
-						Optional.empty(), storageService.leer(documento.getUrlStorage()), tipoMime, documento.getNombre()));
+						Optional.empty(), storageService.leer(documento.getUrlStorage()), tipoMime, nombreDescarga));
 	}
 
 	@Transactional
@@ -120,6 +122,15 @@ public class DiccionarioDocumentoService {
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo subido: " + ex.getMessage());
 		}
+	}
+
+	// El nombre visible del registro (elegido por quien sube) es lo que se muestra, pero no
+	// necesariamente trae la extensión real — se le pega la del archivo original guardado en
+	// nombreArchivoOriginal para que el archivo baje reconocible por el sistema operativo. Filas
+	// subidas antes de que existiera esa columna no la tienen: quedan igual que antes, sin extensión.
+	private String nombreParaDescarga(DiccionarioDocumento documento) {
+		String extension = extension(documento.getNombreArchivoOriginal());
+		return extension.isEmpty() ? documento.getNombre() : documento.getNombre() + "." + extension;
 	}
 
 	private String extension(String nombreArchivo) {

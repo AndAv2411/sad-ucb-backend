@@ -137,11 +137,16 @@ public class ProyectoController {
 	}
 
 	@PutMapping("/{id}/miembros/{usuarioId}")
-	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Cambiar el rol de un miembro existente")
+	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	@Operation(
+			summary = "Cambiar el rol de un miembro existente",
+			description = "Solo un revisor (GERENTE/SUPERVISOR). No puedes cambiar tu propio rol — pídele a otro revisor.")
 	public MiembroResponse cambiarRolMiembro(
-			@PathVariable Long id, @PathVariable Long usuarioId, @Valid @RequestBody MiembroRolRequest request) {
-		return proyectoService.cambiarRolMiembro(id, usuarioId, request.rol());
+			@PathVariable Long id,
+			@PathVariable Long usuarioId,
+			@Valid @RequestBody MiembroRolRequest request,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return proyectoService.cambiarRolMiembro(id, usuarioId, request.rol(), principal.getUsuario().getId());
 	}
 
 	@DeleteMapping("/{id}/miembros/{usuarioId}")

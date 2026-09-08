@@ -443,7 +443,7 @@ Decisiones de diseño, explícitas:
 | PUT | `/proyectos/{id}` |
 | DELETE | `/proyectos/{id}` (borrado físico, solo revisor — ver nota `[ACTUALIZACIÓN — 2026-09-07]` sobre las FK y el guard de fases aprobadas) |
 | GET | `/proyectos/{id}/fases` (índice con progreso % y estado por fase padre) |
-| GET/POST/DELETE | `/proyectos/{id}/miembros` |
+| GET/POST/PUT/DELETE | `/proyectos/{id}/miembros` — **[ACTUALIZACIÓN — 2026-09-08]** `PUT .../miembros/{usuarioId}` exige revisor y prohíbe auto-cambio, ver nota abajo |
 
 **[ACTUALIZACIÓN — 2026-09-07]** `DELETE /proyectos/{id}` fallaba con 500 (`DataIntegrityViolationException`, traza expuesta) en cualquier proyecto con algo de actividad — bastaba con que alguien preparara una sola fase (genera `notificacion`) para volverlo imborrable. Causa: `notificacion.proyecto_id`/`fase_id`, `auditoria_log.proyecto_id` y `rag_consulta_log.proyecto_id` no tenían `ON DELETE` en el baseline (a diferencia de `proyecto_miembro`, `fase` y `evidencia`, que sí cascadeaban desde el principio). Migración `V11__proyecto_delete_fk.sql`, con criterio distinto por tabla, no cascade parejo: `notificacion` → `ON DELETE CASCADE` (una notificación sobre un proyecto que ya no existe no le sirve a nadie); `auditoria_log`/`rag_consulta_log` → `ON DELETE SET NULL` (son trazabilidad — la entrada tiene que sobrevivir al borrado del proyecto, o se pierde el rastro justo de la acción más destructiva del sistema; ambas columnas ya eran nullable).
 
@@ -457,10 +457,15 @@ Además, decisión de negocio: un proyecto con al menos una fase `APROBADO` **no
 | GET | `/proyectos/{id}/invitaciones` (todas, cualquier estado) | cualquier miembro del proyecto |
 | GET | `/invitaciones` (propias, solo `PENDIENTE`) | autoscoped al token |
 | POST | `/invitaciones/{id}/aceptar` / `.../rechazar` | solo el invitado |
+| DELETE | `/invitaciones/{id}` (cancelar, **[ACTUALIZACIÓN — 2026-09-08]**) | cualquier miembro del proyecto de la invitación |
 
 El email se resuelve contra `usuario.email` — si no existe cuenta, 404 (no se manda invitación a alguien sin cuenta, el registro sigue cerrado). Si el invitado ya es miembro, 409 (`MiembroYaExisteException`, reutilizada). Solo puede haber una invitación `PENDIENTE` por usuario+proyecto a la vez (`UNIQUE` parcial en la migración `V9`, más validación en el service). Aceptar crea el `ProyectoMiembro` con el `rol` propuesto en la invitación (no el que tenía en el request original — no hay forma de cambiarlo después de invitar, hay que rechazar y volver a invitar). Se dispara una `Notificacion` normal al invitado (mismo mecanismo que las notificaciones de fase, no hay un tipo especial de notificación "invitación" — el frontend distingue por el texto del mensaje o correlaciona contra `GET /invitaciones`).
 
+**[ACTUALIZACIÓN — 2026-09-08]** Hasta ahora una invitación `PENDIENTE` no se podía deshacer del lado de quien la mandó — solo aceptar/rechazar, y solo el invitado. Una invitación mandada por error quedaba ahí hasta que el otro la resolviera. Se agregó `DELETE /invitaciones/{id}` (borrado físico, no un tercer estado): mismo nivel de permiso que crearla (`esMiembroDeInvitacion`, análogo a `esMiembroDeEvidencia`/`esMiembroDeRiesgo` — resuelve el `proyectoId` de la invitación y delega en `esMiembro`), no exclusivo de quien la envió. Solo aplica sobre `PENDIENTE`; 409 (`InvitacionYaRespondidaException`, reutilizada) si ya fue aceptada o rechazada — no tiene sentido "cancelar" algo que ya se resolvió.
+
 **`DELETE /proyectos/{id}/miembros/{usuarioId}`** ahora rechaza con 409 si es el **último miembro** del proyecto (`UltimoMiembroException`) — evita que un proyecto quede sin nadie que pueda volver a agregar gente. Este mismo endpoint, llamado con el propio `usuarioId`, es "salir del proyecto" — no hay (ni hace falta) un endpoint separado para eso.
+
+**[ACTUALIZACIÓN — 2026-09-08] `PUT /proyectos/{id}/miembros/{usuarioId}` (cambiar rol) exige revisor y prohíbe auto-cambio.** Hasta ahora el `@PreAuthorize` era `esMiembro` — cualquier miembro, incluido un operativo, podía cambiarle el rol a cualquier otro (y a sí mismo). Pasó a `esRevisor`, igual que `POST`/`DELETE /proyectos/{id}` — coherente con que cambiar roles es una decisión de gestión del proyecto, no de contenido. Además, ni siquiera un revisor puede cambiarse su propio rol vía este endpoint (409, `CambioRolPropioException`) — tiene que pedírselo a otro revisor; evita que alguien se auto-degrade o auto-promueva sin que quede otra persona involucrada en la decisión, mismo espíritu de segregación de funciones que el guard de auto-bloqueo de SUPERADMIN, pero a nivel de rol de proyecto, no de rol de sistema. La restricción es solo sobre el propio usuario — un revisor sigue pudiendo cambiarle el rol a cualquier otro miembro, incluido otro revisor.
 
 **[ACTUALIZACIÓN — 2026-09-04 (3)]** `GET /proyectos` gana los mismos dos filtros que `GET /usuarios` (misma sesión, mismo motivo: crece cada semestre y ya son varias páginas): `q` (texto libre, parcial, sin distinguir mayúsculas, contra `nombre` **o** `razonSocial` — mismo nombre de parámetro que en usuarios, a propósito, una sola convención de búsqueda en todo el sistema) y `estado` (`EstadoProyecto`). Ambos opcionales y combinables (AND); ausentes o vacíos, comportamiento igual que antes. Mismo criterio sobre acentos que en usuarios: no se resuelven (ver `NEXT_STEPS.md`).
 
@@ -542,10 +547,16 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 |---|---|
 | GET / POST / PUT / DELETE | `/proyectos/{id}/hallazgos` y `/hallazgos/{id}` |
 | GET | `/diccionario` (plantillas, normativa, videos) |
-| POST / DELETE | `/diccionario` (solo SUPERADMIN) |
+| POST / DELETE | `/diccionario` (solo SUPERADMIN) — **[ACTUALIZACIÓN — 2026-09-08]** ver nota abajo sobre `download` |
 | GET | `/notificaciones` |
 | PATCH | `/notificaciones/{id}/leer` |
-| GET / POST | `/proyectos/{id}/evaluaciones` (nota del docente) |
+| GET / POST | `/proyectos/{id}/evaluaciones` (nota del docente) — **[ACTUALIZACIÓN — 2026-09-08] ambos exigen revisor**, ver nota abajo |
+
+**[ACTUALIZACIÓN — 2026-09-08] `GET /proyectos/{id}/evaluaciones` pasó de `esMiembro` a `esRevisor`.** Antes cualquier miembro del proyecto (incluido un operativo) podía leer las notas de todo el equipo llamando a la API directo — un estudiante veía la evaluación de sus compañeros. Es un fix de privacidad, no de funcionalidad: el `POST` ya exigía revisor desde el diseño original, el `GET` se había quedado con el chequeo genérico de membresía por descuido.
+
+**[ACTUALIZACIÓN — 2026-09-08] `POST /proyectos/{id}/evaluaciones` con un `usuarioId` que no existe ahora responde 404, no 500.** `evaluacion.usuario_id` tiene FK a `usuario(id)` sin `ON DELETE`; el servicio insertaba directo y dejaba que Postgres rechazara la fila con una `DataIntegrityViolationException` sin controlar. `EvaluacionService.calificar` valida existencia primero (mismo patrón que `ProyectoService.validarUsuarioExiste`).
+
+**[ACTUALIZACIÓN — 2026-09-08] `GET /diccionario/{id}/download` bajaba el archivo sin extensión.** El `Content-Disposition` usaba `documento.getNombre()` (el nombre visible que eligió quien subió el archivo, ej. "Plantilla del MPA") tal cual, sin ninguna extensión — el archivo descargado quedaba sin `.pdf`/`.docx`/etc. y el sistema operativo no sabía con qué abrirlo. Se agregó la columna `diccionario_documento.nombre_archivo_original` (migración `V14`, nullable), que guarda el nombre real del multipart al subir (`archivo.getOriginalFilename()`); `descargar()` arma el nombre de descarga como `nombre + "." + extensión-del-original`. Filas `DOCUMENTO` subidas antes de esta migración no tienen esa columna poblada — para esas, la descarga sigue igual que antes (sin extensión), no rompe nada retroactivamente.
 
 ---
 
@@ -629,6 +640,8 @@ Varios miembros del equipo pueden editar el mismo proyecto simultáneamente. Agr
 
 ### Manejo de errores — nunca exponer trazas de stack al cliente
 **[ACTUALIZACIÓN — 2026-09-07]** Varios bugs reales de esta sesión (`DELETE /proyectos/{id}` con FK rotas, `PasswordSeguraValidator` contando caracteres en vez de bytes) terminaban en un 500 con la excepción real (`DataIntegrityViolationException`, `IllegalArgumentException`) filtrada al cliente, porque `GlobalExceptionHandler` no tenía un manejador genérico — cualquier excepción sin `@ExceptionHandler` propio caía en el manejo por defecto de Spring. Se agregó un `@ExceptionHandler(Exception.class)` al final de la clase (el menos específico, así que Spring solo lo usa cuando ningún otro handler más específico aplica): loguea la excepción completa server-side (`log.error`) y devuelve al cliente un `ProblemDetail` 500 genérico, sin mensaje ni traza de la excepción real. Arreglar la causa de raíz de un 500 puntual no exime de esto — es la red que evita que el *próximo* bug no controlado repita el mismo problema.
+
+**[ACTUALIZACIÓN — 2026-09-08] Efecto colateral del catch-all: excepciones estándar de Spring MVC que antes tenían su propio status por defecto empezaron a caer en el 500 genérico.** `GlobalExceptionHandler` no extiende `ResponseEntityExceptionHandler`, así que el manejo integrado de Spring para excepciones como `HttpMediaTypeNotSupportedException` (415), `MissingServletRequestParameterException` (400) o `MethodArgumentTypeMismatchException` (400) nunca se aplica — sin un `@ExceptionHandler` propio, el catch-all de arriba las captura igual que cualquier bug real y responde 500. Encontrado en `POST /diccionario` (multipart sin `Content-Type` correcto, sin campos requeridos, o con `categoria` fuera del enum, los tres daban 500 en vez de 400), pero es un problema de la clase, no del endpoint — se agregaron los tres `@ExceptionHandler` correspondientes, mapeados a 400. Si aparece un nuevo caso de "excepción estándar de Spring cayendo en el 500 genérico", el arreglo es agregar su propio handler acá, no asumir que el catch-all ya la cubre bien.
 
 ### Parseo del Excel de población
 Usa Apache POI. El mockup muestra 247 registros, pero un estudiante podría subir un archivo con decenas de miles de filas. Lee en modo streaming (`XSSFReader` + SAX, o `SXSSF` para escritura), impón un **límite máximo de filas** configurable, y valida columnas esperadas antes de insertar. Inserta con `batch_size` configurado en Hibernate.

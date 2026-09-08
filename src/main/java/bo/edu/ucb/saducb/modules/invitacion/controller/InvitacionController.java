@@ -12,6 +12,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -52,6 +53,17 @@ public class InvitacionController {
 	@Operation(summary = "Ver mis invitaciones pendientes", description = "Autoscoped al usuario del token, solo las PENDIENTE.")
 	public List<InvitacionResponse> listarPropias(@AuthenticationPrincipal CustomUserDetails principal) {
 		return invitacionService.listarPropiasPendientes(principal.getUsuario().getId());
+	}
+
+	@DeleteMapping("/api/v1/invitaciones/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeInvitacion(#id, authentication)")
+	@Operation(
+			summary = "Cancelar una invitación pendiente",
+			description = "Cualquier miembro del proyecto que la mandó (no solo quien la envió) — mismo nivel de "
+					+ "permiso que crearla. Solo aplica sobre invitaciones PENDIENTE; 409 si ya fue aceptada o rechazada.")
+	public void cancelar(@PathVariable Long id) {
+		invitacionService.cancelar(id);
 	}
 
 	@PostMapping("/api/v1/invitaciones/{id}/aceptar")

@@ -39,6 +39,9 @@ public class DiccionarioDocumento {
 	@Column(name = "tipo_mime", length = 100)
 	private String tipoMime;
 
+	@Column(name = "nombre_archivo_original", length = 255)
+	private String nombreArchivoOriginal;
+
 	@Column(name = "subido_por", nullable = false)
 	private Long subidoPor;
 

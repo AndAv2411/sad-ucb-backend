@@ -157,9 +157,24 @@ class EvaluacionControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
-	// Cualquier miembro del proyecto puede ver la lista de evaluaciones (no solo el revisor que calificó).
+	// GET también exige revisor, igual que POST — son notas del equipo, no algo que un miembro
+	// operativo deba poder leer sobre sus compañeros llamando a la API directo.
 	@Test
-	void miembroPuedeVerLasEvaluaciones() throws Exception {
+	void revisorPuedeVerLasEvaluaciones() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones")
+				.header("Authorization", "Bearer " + e.tokenRevisor())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(calificarJson(e.operativoId(), "70.00")));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones").header("Authorization", "Bearer " + e.tokenRevisor()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	// Un operativo (no revisor) no puede leer las evaluaciones — 403, mismo criterio que el POST.
+	@Test
+	void operativoNoPuedeVerLasEvaluacionesDevuelve403() throws Exception {
 		Escenario e = armarEscenario();
 		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones")
 				.header("Authorization", "Bearer " + e.tokenRevisor())
@@ -167,7 +182,18 @@ class EvaluacionControllerTest {
 				.content(calificarJson(e.operativoId(), "70.00")));
 
 		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones").header("Authorization", "Bearer " + e.tokenOperativo()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(1));
+				.andExpect(status().isForbidden());
+	}
+
+	// usuarioId inexistente: la FK de evaluacion.usuario_id reventaba con un 500 crudo
+	// (DataIntegrityViolationException) antes de esta validación — ahora 404 controlado.
+	@Test
+	void calificarConUsuarioIdInexistenteDevuelve404() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones")
+						.header("Authorization", "Bearer " + e.tokenRevisor())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(calificarJson(999999999L, "50.00")))
+				.andExpect(status().isNotFound());
 	}
 }

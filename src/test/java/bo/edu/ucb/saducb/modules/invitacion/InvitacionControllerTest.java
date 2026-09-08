@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.invitacion;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -261,6 +262,75 @@ class InvitacionControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].estado").value("PENDIENTE"));
+	}
+
+	// Cancelar una invitación pendiente la borra — deja de aparecer en las propias del invitado.
+	@Test
+	void cancelarInvitacionPendiente() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario invitado = crearUsuario();
+		String tokenInvitado = token(invitado.getEmail());
+
+		String creada = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(invitacionJson(invitado.getEmail(), "JUNIOR")))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long invitacionId = ((Number) JsonPath.read(creada, "$.id")).longValue();
+
+		mockMvc.perform(delete("/api/v1/invitaciones/" + invitacionId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/api/v1/invitaciones").header("Authorization", "Bearer " + tokenInvitado))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	// Cancelar una invitación ya respondida (aceptada) — 409, no tiene sentido cancelar algo que ya se resolvió.
+	@Test
+	void cancelarInvitacionYaRespondidaDevuelve409() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario invitado = crearUsuario();
+		String tokenInvitado = token(invitado.getEmail());
+
+		String creada = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(invitacionJson(invitado.getEmail(), "JUNIOR")))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long invitacionId = ((Number) JsonPath.read(creada, "$.id")).longValue();
+
+		mockMvc.perform(post("/api/v1/invitaciones/" + invitacionId + "/aceptar")
+				.header("Authorization", "Bearer " + tokenInvitado));
+
+		mockMvc.perform(delete("/api/v1/invitaciones/" + invitacionId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isConflict());
+	}
+
+	// Cancelar no es privativo de quien mandó la invitación — cualquier miembro del proyecto puede,
+	// mismo nivel de permiso que crearla. Un ajeno al proyecto sí recibe 403.
+	@Test
+	void cancelarInvitacionAjenaAlProyectoDevuelve403() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario invitado = crearUsuario();
+		Usuario ajeno = crearUsuario();
+		String tokenAjeno = token(ajeno.getEmail());
+
+		String creada = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(invitacionJson(invitado.getEmail(), "JUNIOR")))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long invitacionId = ((Number) JsonPath.read(creada, "$.id")).longValue();
+
+		mockMvc.perform(delete("/api/v1/invitaciones/" + invitacionId).header("Authorization", "Bearer " + tokenAjeno))
+				.andExpect(status().isForbidden());
 	}
 
 	// Un usuario ajeno al proyecto no puede invitar ni listar invitaciones — 403.
