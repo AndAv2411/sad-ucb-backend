@@ -1,11 +1,16 @@
 package bo.edu.ucb.saducb.modules.alcance.dto;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public record AlcanceObjetivoResponse(
-		String objetivoPrincipal, String objetivosEspecificos, String alcanceTrabajo, List<MiembroEquipoDto> equipo) {
+		String objetivoPrincipal,
+		String objetivosEspecificos,
+		String alcanceTrabajo,
+		List<MiembroEquipoDto> equipo,
+		OffsetDateTime version) {
 
 	public static AlcanceObjetivoResponse vacio() {
-		return new AlcanceObjetivoResponse(null, null, null, List.of());
+		return new AlcanceObjetivoResponse(null, null, null, List.of(), null);
 	}
 }

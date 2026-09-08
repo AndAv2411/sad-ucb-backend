@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public record TiempoRecursoRequest(
@@ -15,5 +16,6 @@ public record TiempoRecursoRequest(
 		LocalDate fechaTrabajoCampoFin,
 		LocalDate fechaReunionCierreGerencia,
 		List<SucursalDto> sucursales,
-		List<TipoEntregable> entregables) {
+		List<TipoEntregable> entregables,
+		OffsetDateTime version) {
 }

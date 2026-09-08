@@ -1,8 +1,12 @@
 package bo.edu.ucb.saducb.modules.seguridad.service;
 
+import bo.edu.ucb.saducb.common.exception.ContrasenaActualIncorrectaException;
+import bo.edu.ucb.saducb.common.exception.ContrasenaSinCambiosException;
 import bo.edu.ucb.saducb.common.exception.CredencialesInvalidasException;
 import bo.edu.ucb.saducb.common.exception.EmailYaRegistradoException;
 import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
+import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
+import bo.edu.ucb.saducb.modules.seguridad.dto.CambiarPasswordRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.LoginRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RefreshRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RegisterRequest;
@@ -80,8 +84,25 @@ public class AuthService {
 		Usuario usuario = usuarioRepository.findById(jwtService.obtenerUsuarioId(claims))
 				.filter(Usuario::isActivo)
 				.orElseThrow(() -> new TokenInvalidoException("El usuario ya no está activo"));
+		if (jwtService.obtenerGeneracion(claims) != usuario.getTokenGeneracion()) {
+			throw new TokenInvalidoException("El refresh token ya no es válido: la contraseña fue cambiada");
+		}
 		revocar(claims);
 		return emitirPar(usuario);
+	}
+
+	@Transactional
+	public void cambiarPassword(Long usuarioId, CambiarPasswordRequest request) {
+		Usuario usuario = usuarioRepository.findById(usuarioId)
+				.orElseThrow(() -> new UsuarioNoEncontradoException(usuarioId));
+		if (!passwordEncoder.matches(request.passwordActual(), usuario.getPasswordHash())) {
+			throw new ContrasenaActualIncorrectaException();
+		}
+		if (passwordEncoder.matches(request.passwordNueva(), usuario.getPasswordHash())) {
+			throw new ContrasenaSinCambiosException();
+		}
+		usuario.setPasswordHash(passwordEncoder.encode(request.passwordNueva()));
+		usuario.setTokenGeneracion(usuario.getTokenGeneracion() + 1);
 	}
 
 	private TokenResponse emitirPar(Usuario usuario) {

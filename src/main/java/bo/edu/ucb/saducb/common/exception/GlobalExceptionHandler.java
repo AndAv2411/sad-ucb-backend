@@ -94,7 +94,7 @@ public class GlobalExceptionHandler {
 		return problema(
 				HttpStatus.CONFLICT,
 				"Conflicto de edición",
-				"Otro usuario modificó este contenido mientras lo editabas. Volvé a cargarlo e intentá de nuevo.");
+				"Otro usuario modificó este contenido mientras lo editabas. Vuelve a cargarlo e intenta de nuevo.");
 	}
 
 	@ExceptionHandler(EntregableDuplicadoException.class)
@@ -195,6 +195,16 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ProyectoConFasesAprobadasException.class)
 	public ProblemDetail manejarProyectoConFasesAprobadas(ProyectoConFasesAprobadasException ex) {
 		return problema(HttpStatus.CONFLICT, "Proyecto con fases aprobadas", ex.getMessage());
+	}
+
+	@ExceptionHandler(ContrasenaActualIncorrectaException.class)
+	public ProblemDetail manejarContrasenaActualIncorrecta(ContrasenaActualIncorrectaException ex) {
+		return problema(HttpStatus.UNAUTHORIZED, "Contraseña incorrecta", ex.getMessage());
+	}
+
+	@ExceptionHandler(ContrasenaSinCambiosException.class)
+	public ProblemDetail manejarContrasenaSinCambios(ContrasenaSinCambiosException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Sin cambios", ex.getMessage());
 	}
 
 	// Red de seguridad final: cualquier excepción no controlada explícitamente arriba (una

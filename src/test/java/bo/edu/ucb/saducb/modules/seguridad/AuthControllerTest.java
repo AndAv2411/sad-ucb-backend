@@ -252,4 +252,87 @@ class AuthControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.accessToken").isNotEmpty());
 	}
+
+	private String cambiarPasswordJson(String actual, String nueva) {
+		return """
+				{"passwordActual":"%s","passwordNueva":"%s"}""".formatted(actual, nueva);
+	}
+
+	// Cambio correcto -> 204, la nueva sirve para loguearse, y el access token emitido antes del cambio
+	// deja de servir: cambiar la contraseña invalida las sesiones abiertas (ver tokensValidosDesde en
+	// Usuario), que es justo lo que se busca si alguien la cambia porque sospecha que se la robaron.
+	@Test
+	void cambiarPasswordExitosoPermiteLoguearseConLaNuevaEInvalidaElAccessTokenViejo() throws Exception {
+		String email = emailUnico();
+		String accessToken = registrarYLoguear(email);
+		String nuevaPassword = "clave67890";
+
+		mockMvc.perform(post("/api/v1/auth/cambiar-password")
+						.header("Authorization", "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cambiarPasswordJson(PASSWORD, nuevaPassword)))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(email, nuevaPassword)))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + accessToken))
+				.andExpect(status().isUnauthorized());
+	}
+
+	// passwordActual equivocada -> 401 (distinguible por status del 400 de un formato invalido), y la
+	// contraseña no cambia: el login con la vieja sigue funcionando.
+	@Test
+	void cambiarPasswordConActualIncorrectaDevuelve401YNoCambiaNada() throws Exception {
+		String email = emailUnico();
+		String accessToken = registrarYLoguear(email);
+
+		mockMvc.perform(post("/api/v1/auth/cambiar-password")
+						.header("Authorization", "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cambiarPasswordJson("clave-incorrecta", "clave67890")))
+				.andExpect(status().isUnauthorized());
+
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(email, PASSWORD)))
+				.andExpect(status().isOk());
+	}
+
+	// La nueva contraseña pasa por la misma regla @PasswordSegura del registro.
+	@Test
+	void cambiarPasswordConNuevaQueNoCumpleLaPoliticaDevuelve400() throws Exception {
+		String email = emailUnico();
+		String accessToken = registrarYLoguear(email);
+
+		mockMvc.perform(post("/api/v1/auth/cambiar-password")
+						.header("Authorization", "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cambiarPasswordJson(PASSWORD, "abcdefgh")))
+				.andExpect(status().isBadRequest());
+	}
+
+	// Cambiarla por la misma contraseña no es un cambio -> 400.
+	@Test
+	void cambiarPasswordConNuevaIgualALaActualDevuelve400() throws Exception {
+		String email = emailUnico();
+		String accessToken = registrarYLoguear(email);
+
+		mockMvc.perform(post("/api/v1/auth/cambiar-password")
+						.header("Authorization", "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cambiarPasswordJson(PASSWORD, PASSWORD)))
+				.andExpect(status().isBadRequest());
+	}
+
+	// Sin token no hay cuenta sobre la cual operar -> 401.
+	@Test
+	void cambiarPasswordSinTokenDevuelve401() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/cambiar-password")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cambiarPasswordJson("x", "clave67890")))
+				.andExpect(status().isUnauthorized());
+	}
 }

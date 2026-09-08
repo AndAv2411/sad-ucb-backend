@@ -8,7 +8,11 @@ import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
 import bo.edu.ucb.saducb.modules.alcance.repository.AlcanceObjetivoRepository;
 import bo.edu.ucb.saducb.modules.alcance.repository.EquipoEncargoRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.List;
+import java.util.Objects;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +22,9 @@ public class AlcanceObjetivoService {
 	private final AlcanceObjetivoRepository alcanceObjetivoRepository;
 	private final EquipoEncargoRepository equipoEncargoRepository;
 	private final FaseService faseService;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public AlcanceObjetivoService(
 			AlcanceObjetivoRepository alcanceObjetivoRepository,
@@ -38,7 +45,8 @@ public class AlcanceObjetivoService {
 						entidad.getAlcanceTrabajo(),
 						equipoEncargoRepository.findByAlcanceObjetivoIdOrderByOrden(entidad.getId()).stream()
 								.map(m -> new MiembroEquipoDto(m.getNombre(), m.getCargo(), m.getResponsabilidad(), m.getOrden()))
-								.toList()))
+								.toList(),
+						entidad.getActualizadoEn()))
 				.orElseGet(AlcanceObjetivoResponse::vacio);
 	}
 
@@ -51,10 +59,15 @@ public class AlcanceObjetivoService {
 			nueva.setFaseId(faseId);
 			return nueva;
 		});
+		if (request.version() != null && !Objects.equals(request.version(), entidad.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para el alcance y objetivos de la fase " + faseId + " no coincide con la actual.");
+		}
 		entidad.setObjetivoPrincipal(request.objetivoPrincipal());
 		entidad.setObjetivosEspecificos(request.objetivosEspecificos());
 		entidad.setAlcanceTrabajo(request.alcanceTrabajo());
-		entidad = alcanceObjetivoRepository.save(entidad);
+		entidad = alcanceObjetivoRepository.saveAndFlush(entidad);
+		entityManager.refresh(entidad);
 		Long alcanceObjetivoId = entidad.getId();
 
 		equipoEncargoRepository.deleteByAlcanceObjetivoId(alcanceObjetivoId);
@@ -64,6 +77,10 @@ public class AlcanceObjetivoService {
 				.toList());
 
 		return new AlcanceObjetivoResponse(
-				entidad.getObjetivoPrincipal(), entidad.getObjetivosEspecificos(), entidad.getAlcanceTrabajo(), equipo);
+				entidad.getObjetivoPrincipal(),
+				entidad.getObjetivosEspecificos(),
+				entidad.getAlcanceTrabajo(),
+				equipo,
+				entidad.getActualizadoEn());
 	}
 }

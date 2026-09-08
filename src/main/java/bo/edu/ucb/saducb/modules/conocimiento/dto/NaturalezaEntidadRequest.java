@@ -1,4 +1,7 @@
 package bo.edu.ucb.saducb.modules.conocimiento.dto;
 
-public record NaturalezaEntidadRequest(String actividadPrincipal, String estructuraPropiedad, String principalesClientes) {
+import java.time.OffsetDateTime;
+
+public record NaturalezaEntidadRequest(
+		String actividadPrincipal, String estructuraPropiedad, String principalesClientes, OffsetDateTime version) {
 }

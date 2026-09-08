@@ -12,9 +12,13 @@ import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoEntregableRepos
 import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoRepository;
 import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoSucursalRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +29,9 @@ public class TiempoRecursoService {
 	private final TiempoRecursoSucursalRepository sucursalRepository;
 	private final TiempoRecursoEntregableRepository entregableRepository;
 	private final FaseService faseService;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public TiempoRecursoService(
 			TiempoRecursoRepository tiempoRecursoRepository,
@@ -54,7 +61,8 @@ public class TiempoRecursoService {
 								.toList(),
 						entregableRepository.findByTiempoRecursoId(entidad.getId()).stream()
 								.map(TiempoRecursoEntregable::getTipoEntregable)
-								.toList()))
+								.toList(),
+						entidad.getActualizadoEn()))
 				.orElseGet(TiempoRecursoResponse::vacio);
 	}
 
@@ -69,6 +77,10 @@ public class TiempoRecursoService {
 			nueva.setFaseId(faseId);
 			return nueva;
 		});
+		if (request.version() != null && !Objects.equals(request.version(), entidad.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para el tiempo y recursos de la fase " + faseId + " no coincide con la actual.");
+		}
 		entidad.setPresupuesto(request.presupuesto());
 		entidad.setMoneda(request.moneda());
 		entidad.setFechaInicio(request.fechaInicio());
@@ -76,7 +88,8 @@ public class TiempoRecursoService {
 		entidad.setFechaTrabajoCampoInicio(request.fechaTrabajoCampoInicio());
 		entidad.setFechaTrabajoCampoFin(request.fechaTrabajoCampoFin());
 		entidad.setFechaReunionCierreGerencia(request.fechaReunionCierreGerencia());
-		entidad = tiempoRecursoRepository.save(entidad);
+		entidad = tiempoRecursoRepository.saveAndFlush(entidad);
+		entityManager.refresh(entidad);
 		Long tiempoRecursoId = entidad.getId();
 
 		sucursalRepository.deleteByTiempoRecursoId(tiempoRecursoId);
@@ -99,7 +112,8 @@ public class TiempoRecursoService {
 				entidad.getFechaTrabajoCampoFin(),
 				entidad.getFechaReunionCierreGerencia(),
 				sucursales,
-				entregablesSolicitados);
+				entregablesSolicitados,
+				entidad.getActualizadoEn());
 	}
 
 	private void validarSinDuplicados(List<TipoEntregable> entregables) {

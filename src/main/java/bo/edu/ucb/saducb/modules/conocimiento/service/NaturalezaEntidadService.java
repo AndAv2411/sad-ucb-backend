@@ -5,6 +5,10 @@ import bo.edu.ucb.saducb.modules.conocimiento.dto.NaturalezaEntidadResponse;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.conocimiento.repository.NaturalezaEntidadRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.util.Objects;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,6 +17,9 @@ public class NaturalezaEntidadService {
 
 	private final NaturalezaEntidadRepository naturalezaEntidadRepository;
 	private final FaseService faseService;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public NaturalezaEntidadService(NaturalezaEntidadRepository naturalezaEntidadRepository, FaseService faseService) {
 		this.naturalezaEntidadRepository = naturalezaEntidadRepository;
@@ -24,7 +31,7 @@ public class NaturalezaEntidadService {
 		return naturalezaEntidadRepository
 				.findByFaseId(faseId)
 				.map(e -> new NaturalezaEntidadResponse(
-						e.getActividadPrincipal(), e.getEstructuraPropiedad(), e.getPrincipalesClientes()))
+						e.getActividadPrincipal(), e.getEstructuraPropiedad(), e.getPrincipalesClientes(), e.getActualizadoEn()))
 				.orElseGet(NaturalezaEntidadResponse::vacio);
 	}
 
@@ -37,12 +44,20 @@ public class NaturalezaEntidadService {
 			nueva.setFaseId(faseId);
 			return nueva;
 		});
+		if (request.version() != null && !Objects.equals(request.version(), entidad.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para la naturaleza de la entidad de la fase " + faseId + " no coincide con la actual.");
+		}
 		entidad.setActividadPrincipal(request.actividadPrincipal());
 		entidad.setEstructuraPropiedad(request.estructuraPropiedad());
 		entidad.setPrincipalesClientes(request.principalesClientes());
-		naturalezaEntidadRepository.save(entidad);
+		entidad = naturalezaEntidadRepository.saveAndFlush(entidad);
+		entityManager.refresh(entidad);
 
 		return new NaturalezaEntidadResponse(
-				request.actividadPrincipal(), request.estructuraPropiedad(), request.principalesClientes());
+				request.actividadPrincipal(),
+				request.estructuraPropiedad(),
+				request.principalesClientes(),
+				entidad.getActualizadoEn());
 	}
 }

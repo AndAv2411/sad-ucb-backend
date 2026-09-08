@@ -191,6 +191,80 @@ class ConocimientoControllerTest {
 				.andExpect(status().isConflict());
 	}
 
+	// El campo "version" del Request es opcional: mandar version:null (o no mandarlo) nunca compara
+	// contra la actual — asi funciona tanto el primer PUT de una fase que aun no tiene fila como
+	// cualquier cliente viejo que no conoce el campo.
+	@Test
+	void guardarConVersionNullNuncaComparaAunqueYaExistaUnaVersionPrevia() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":null,"factoresEconomicosActuales":null,\
+				"competidores":[],"version":null}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk());
+
+		// La fila ya tiene version asignada por el guardado anterior; version:null en este segundo PUT
+		// debe seguir sin comparar y no dar 409.
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk());
+	}
+
+	// Guardar con la version correcta (la que devolvio el ultimo GET/PUT) funciona y la version sube;
+	// reusar esa misma version ahora vieja en un segundo guardado da 409 y no toca los datos en base —
+	// ni los campos simples ni la lista hija de competidores, que es la que un guardado destructivo
+	// (borra e inserta) podria arruinar si el conflicto se detectara despues de escribir.
+	@Test
+	void versionDesactualizadaDaConflictoYNoAlteraLosDatosNiLaListaHija() throws Exception {
+		Escenario e = armarEscenario();
+		String primerBody = """
+				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":"Ley de comercio",\
+				"factoresEconomicosActuales":"Inflacion moderada",\
+				"competidores":[{"razonSocial":"Competidor A","orden":1}],"version":null}""";
+		String primeraRespuesta = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(primerBody))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String versionVieja = JsonPath.read(primeraRespuesta, "$.version");
+
+		String segundoBody = """
+				{"sectorEconomico":"Manufactura","marcoRegulatorioEspecifico":"Ley de comercio",\
+				"factoresEconomicosActuales":"Inflacion moderada",\
+				"competidores":[{"razonSocial":"Competidor B","orden":1},{"razonSocial":"Competidor C","orden":2}],\
+				"version":"%s"}""".formatted(versionVieja);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(segundoBody))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sectorEconomico").value("Manufactura"))
+				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
+
+		// Reusar versionVieja (ya obsoleta desde el segundo guardado) da 409 y no debe alterar nada.
+		String tercerBody = """
+				{"sectorEconomico":"Deberia ser rechazado","marcoRegulatorioEspecifico":null,\
+				"factoresEconomicosActuales":null,"competidores":[],"version":"%s"}""".formatted(versionVieja);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(tercerBody))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Conflicto de edición"));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/entorno-externo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.sectorEconomico").value("Manufactura"))
+				.andExpect(jsonPath("$.competidores.length()").value(2));
+	}
+
 	// @Version sobre actualizado_en detecta ediciones concurrentes: si dos copias cargadas antes de guardar
 	// se guardan una tras otra, la segunda (con datos ya obsoletos) explota con OptimisticLockingFailureException.
 	@Test

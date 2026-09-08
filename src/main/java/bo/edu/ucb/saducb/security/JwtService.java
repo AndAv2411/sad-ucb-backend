@@ -21,6 +21,7 @@ public class JwtService {
 
 	private static final String CLAIM_TIPO = "tipo";
 	private static final String CLAIM_ROL = "rol";
+	private static final String CLAIM_GENERACION = "gen";
 
 	private final SecretKey clave;
 	private final long accessTokenExpirationMinutes;
@@ -52,6 +53,7 @@ public class JwtService {
 				.id(jti)
 				.claim(CLAIM_TIPO, tipo.name())
 				.claim(CLAIM_ROL, usuario.getRolSistema().name())
+				.claim(CLAIM_GENERACION, usuario.getTokenGeneracion())
 				.issuedAt(Date.from(Instant.now()))
 				.expiration(Date.from(expira))
 				.signWith(clave)
@@ -79,5 +81,9 @@ public class JwtService {
 
 	public Long obtenerUsuarioId(Claims claims) {
 		return Long.valueOf(claims.getSubject());
+	}
+
+	public int obtenerGeneracion(Claims claims) {
+		return claims.get(CLAIM_GENERACION, Integer.class);
 	}
 }

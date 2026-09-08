@@ -154,6 +154,52 @@ class AlcanceControllerTest {
 				.andExpect(jsonPath("$.entregables.length()").value(2));
 	}
 
+	// Mismo mecanismo de bloqueo optimista que en Conocimiento (ver ConocimientoControllerTest): version
+	// correcta funciona y sube, version vieja reusada da 409 sin alterar los datos ni la lista hija.
+	@Test
+	void versionDesactualizadaDaConflictoYNoAlteraLosDatosNiLaListaHija() throws Exception {
+		Escenario e = armarEscenario();
+		String primerBody = """
+				{"objetivoPrincipal":"Emitir opinion sobre EEFF","objetivosEspecificos":"Verificar saldos",\
+				"alcanceTrabajo":"Auditoria integral",\
+				"equipo":[{"nombre":"Ana Perez","cargo":"Gerente","responsabilidad":"Supervision","orden":1}],\
+				"version":null}""";
+		String primeraRespuesta = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(primerBody))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String versionVieja = JsonPath.read(primeraRespuesta, "$.version");
+
+		String segundoBody = """
+				{"objetivoPrincipal":"Objetivo actualizado","objetivosEspecificos":"Verificar saldos",\
+				"alcanceTrabajo":"Auditoria integral","equipo":[],"version":"%s"}""".formatted(versionVieja);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(segundoBody))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.objetivoPrincipal").value("Objetivo actualizado"))
+				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
+
+		String tercerBody = """
+				{"objetivoPrincipal":"Deberia ser rechazado","objetivosEspecificos":null,"alcanceTrabajo":null,\
+				"equipo":[{"nombre":"Intruso","cargo":"x","responsabilidad":"y","orden":1}],"version":"%s"}"""
+				.formatted(versionVieja);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(tercerBody))
+				.andExpect(status().isConflict());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/alcance-objetivo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.objetivoPrincipal").value("Objetivo actualizado"))
+				.andExpect(jsonPath("$.equipo.length()").value(0));
+	}
+
 	// Un usuario ajeno al proyecto no puede ver alcance-objetivo — 403.
 	@Test
 	void noMiembroRecibe403() throws Exception {

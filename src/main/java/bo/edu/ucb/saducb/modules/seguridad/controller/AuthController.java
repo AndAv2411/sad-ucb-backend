@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.seguridad.controller;
 
 import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
+import bo.edu.ucb.saducb.modules.seguridad.dto.CambiarPasswordRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.LoginRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RefreshRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RegisterRequest;
@@ -76,6 +77,21 @@ public class AuthController {
 			throw new TokenInvalidoException("Falta el header Authorization con el access token");
 		}
 		authService.logout(header.substring(PREFIJO_BEARER.length()));
+	}
+
+	@PostMapping("/cambiar-password")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@SecurityRequirement(name = "bearerAuth")
+	@Operation(
+			summary = "Cambiar la propia contraseña",
+			description = "Cambia la contraseña de la cuenta autenticada (el id sale del token; no es un endpoint "
+					+ "de administración, un SUPERADMIN no puede cambiar la de otro por acá). Invalida todas las "
+					+ "sesiones existentes del usuario: access y refresh tokens emitidos antes del cambio dejan de "
+					+ "ser válidos, así que hay que volver a iniciar sesión en cada dispositivo. Responde 401 si "
+					+ "passwordActual no coincide, 400 si passwordNueva no cumple la política o es igual a la actual.")
+	public void cambiarPassword(
+			@AuthenticationPrincipal CustomUserDetails principal, @Valid @RequestBody CambiarPasswordRequest request) {
+		authService.cambiarPassword(principal.getUsuario().getId(), request);
 	}
 
 	@GetMapping("/me")

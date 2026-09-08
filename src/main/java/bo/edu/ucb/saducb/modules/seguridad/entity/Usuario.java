@@ -46,6 +46,19 @@ public class Usuario {
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;
 
+	/**
+	 * Cada access/refresh token lleva grabado el valor de este contador al momento de emitirse (claim
+	 * "gen", ver JwtService) — JwtAuthenticationFilter y AuthService.refrescar solo aceptan un token
+	 * cuyo "gen" coincida exactamente con el valor actual. Cambiar la contraseña lo incrementa, lo que
+	 * invalida de una sola vez cualquier sesión abierta en otros dispositivos sin tener que rastrear
+	 * cada token emitido. Se prefirió un contador entero a comparar contra una marca de tiempo porque el
+	 * claim "iat" de un JWT es un NumericDate en segundos (RFC 7519, sin fracción): comparar contra un
+	 * timestamp de mayor precisión deja una ventana de un segundo en la que un token viejo puede seguir
+	 * pareciendo válido si se emitió en el mismo segundo que el cambio.
+	 */
+	@Column(name = "token_generacion", nullable = false)
+	private int tokenGeneracion = 0;
+
 	@PrePersist
 	void alCrear() {
 		OffsetDateTime ahora = OffsetDateTime.now();

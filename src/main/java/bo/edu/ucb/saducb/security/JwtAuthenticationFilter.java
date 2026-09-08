@@ -59,6 +59,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			if (usuario.isEmpty() || !usuario.get().isActivo()) {
 				return;
 			}
+			if (jwtService.obtenerGeneracion(claims) != usuario.get().getTokenGeneracion()) {
+				return;
+			}
 			CustomUserDetails userDetails = new CustomUserDetails(usuario.get());
 			UsernamePasswordAuthenticationToken authentication =
 					new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
