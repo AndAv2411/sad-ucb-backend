@@ -48,11 +48,17 @@ jobs:
 
       - name: Levantar el contenedor sin el perfil dev (config solo por variables de entorno)
         run: |
+          # BOOTSTRAP_ADMIN_* simulan el primer despliegue real: sin SUPERADMIN todavía en la base y
+          # sin perfil dev, AdminBootstrapRunner corta el arranque a propósito si no hay config de
+          # rescate (ver HANDOFF.md, "break-glass") — de paso, esto ejercita en vivo el camino de
+          # creación del runner, que hasta ahora solo tenía cobertura por tests unitarios.
           docker run -d --name sad-ucb-backend-ci \
             --network host \
             -e SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/sad_ucb \
             -e SPRING_DATASOURCE_USERNAME=postgres \
             -e SPRING_DATASOURCE_PASSWORD=postgres \
+            -e BOOTSTRAP_ADMIN_EMAIL=ci-admin@ucb.edu.bo \
+            -e BOOTSTRAP_ADMIN_PASSWORD=CiSmokeTest123 \
             sad-ucb-backend:ci
 
       - name: Esperar a que /actuator/health responda UP
