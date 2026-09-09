@@ -28,7 +28,7 @@ public class NaturalezaEntidad {
 	@Column(name = "actividad_principal")
 	private String actividadPrincipal;
 
-	@Column(name = "estructura_propiedad", length = 60)
+	@Column(name = "estructura_propiedad")
 	private String estructuraPropiedad;
 
 	@Column(name = "principales_clientes")

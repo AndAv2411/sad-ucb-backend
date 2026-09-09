@@ -157,6 +157,31 @@ class ConocimientoControllerTest {
 				.andExpect(jsonPath("$.estructuraPropiedad").value("Sociedad Anonima"));
 	}
 
+	// Bug reportado desde el frontend (2026-09-09): estructuraPropiedad era VARCHAR(60), mientras sus
+	// hermanas de la misma tabla (actividadPrincipal, principalesClientes) ya eran TEXT — 60 caracteres
+	// no alcanzan para describir la estructura de propiedad de una sociedad.
+	@Test
+	void estructuraPropiedadAceptaMasDe60Caracteres() throws Exception {
+		Escenario e = armarEscenario();
+		String descripcionLarga =
+				"Sociedad anonima con capital dividido en acciones ordinarias y preferentes, "
+						+ "sujeta a las disposiciones del Codigo de Comercio boliviano.";
+		String body =
+				"""
+				{"actividadPrincipal":"Venta al por menor","estructuraPropiedad":"%s",\
+				"principalesClientes":"Consumidor final"}"""
+						.formatted(descripcionLarga);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/naturaleza-entidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.estructuraPropiedad").value(descripcionLarga));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/naturaleza-entidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.estructuraPropiedad").value(descripcionLarga));
+	}
+
 	// Un usuario ajeno al proyecto no puede ver el contenido de sus fases — 403.
 	@Test
 	void noMiembroRecibe403() throws Exception {

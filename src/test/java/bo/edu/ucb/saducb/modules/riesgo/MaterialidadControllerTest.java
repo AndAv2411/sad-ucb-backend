@@ -135,6 +135,31 @@ class MaterialidadControllerTest {
 				.andExpect(jsonPath("$.valorDesempenoCalculado").value(11250.00));
 	}
 
+	// Bug reportado desde el frontend (2026-09-09): porcentaje_seleccionado/porcentaje_desempeno son
+	// fracciones (0.015 = 1,5 %) pero las columnas eran NUMERIC(5,2) — con scale = 2 solo se puede
+	// representar un porcentaje entero, así que 1,5 % se guardaba como 0.02 (2 %). Se relee con GET
+	// (no con la respuesta del PUT) porque la respuesta del PUT hace eco de la entidad en memoria, que
+	// nunca estuvo truncada — el bug solo era visible en lo persistido.
+	@Test
+	void porcentajesFraccionariosNoSeTruncanAlPersistir() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"empresaPie":false,"valorBase":48750000.00,"porcentajeSeleccionado":0.015,\
+				"valorRedondeado":731250.00,"porcentajeDesempeno":0.0075}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.porcentajeSeleccionado").value(0.015))
+				.andExpect(jsonPath("$.porcentajeDesempeno").value(0.0075))
+				// valorCalculado debe ser consistente con el porcentaje persistido (1,5 % de 48.750.000),
+				// no con el 2 % que el bug guardaba — de lo contrario el registro queda contradictorio.
+				.andExpect(jsonPath("$.valorCalculado").value(731250.00))
+				.andExpect(jsonPath("$.valorDesempenoCalculado").value(5484.38));
+	}
+
 	// Un usuario ajeno al proyecto no puede ver el cálculo de materialidad — 403.
 	@Test
 	void noMiembroRecibe403() throws Exception {

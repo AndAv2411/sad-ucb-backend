@@ -41,7 +41,9 @@ public class Materialidad {
 	@Column(name = "rango_pie_max", precision = 5, scale = 2)
 	private BigDecimal rangoPieMax;
 
-	@Column(name = "porcentaje_seleccionado", precision = 5, scale = 2)
+	// Fracción decimal (0.015 = 1,5 %), no puntos porcentuales — de ahí scale = 4: con scale = 2
+	// solo se pueden representar porcentajes enteros (1,5 % se truncaría a 2 %).
+	@Column(name = "porcentaje_seleccionado", precision = 5, scale = 4)
 	private BigDecimal porcentajeSeleccionado;
 
 	@Column(name = "materialidad_criterio_min", precision = 14, scale = 2)
@@ -56,7 +58,8 @@ public class Materialidad {
 	@Column(name = "valor_redondeado", precision = 14, scale = 2)
 	private BigDecimal valorRedondeado;
 
-	@Column(name = "porcentaje_desempeno", precision = 5, scale = 2)
+	// Misma razón que porcentajeSeleccionado: fracción decimal, no puntos porcentuales.
+	@Column(name = "porcentaje_desempeno", precision = 5, scale = 4)
 	private BigDecimal porcentajeDesempeno;
 
 	@Column(name = "valor_desempeno_calculado", precision = 14, scale = 2)
