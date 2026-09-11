@@ -1,0 +1,40 @@
+@startuml
+!pragma layout smetana
+!include estilo.iuml
+
+node "Navegador web del usuario" as NAV {
+  artifact "SPA Vue 3\n(Vite · PrimeVue)" as SPA
+}
+
+cloud "Google Cloud Platform" as GCP {
+  node "Firebase Hosting\n«CDN global · HTTPS»" as FH {
+    artifact "Archivos estáticos\nde la SPA" as ESTATICOS
+  }
+  node "Cloud Run: sad-ucb-backend\n«contenedor Docker, min-instances = 1»" as CR1 {
+    artifact "Spring Boot 4.1 · Java 21\nmonolito modular en capas" as BE
+  }
+  node "Cloud Run: sad-ucb-ia\n«ingreso interno»" as CR2 {
+    artifact "Servicio de IA\nPython · FastAPI · LangChain" as IAS
+  }
+  node "Cloud SQL (Enterprise)" as SQL {
+    database "PostgreSQL 18\n+ pgvector" as PG
+  }
+  node "Cloud Storage" as GCS {
+    artifact "Bucket de archivos\n(evidencias, diccionario, MPA)" as BUCKET
+  }
+}
+
+cloud "Google AI" as GAI {
+  node "API de Gemini" as GEMN {
+    artifact "Gemini 3.x Flash-Lite\n(variable GEMINI_MODEL)" as GEM
+  }
+}
+
+ESTATICOS ..> SPA : descarga\n(HTTPS)
+SPA --> BE : HTTPS · REST + JWT
+BE --> PG : JDBC (conexión privada)
+BE --> BUCKET : API de Cloud Storage\n(URL firmadas V4)
+BE --> IAS : HTTP interno (JSON)
+IAS --> PG : SQL + búsqueda vectorial\n(nia_fragmento)
+IAS --> GEM : HTTPS (consulta enmascarada)
+@enduml

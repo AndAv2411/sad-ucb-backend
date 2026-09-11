@@ -1,19 +1,24 @@
 package bo.edu.ucb.saducb.common.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -130,6 +135,16 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Documento no encontrado", ex.getMessage());
 	}
 
+	@ExceptionHandler(IaNoDisponibleException.class)
+	public ProblemDetail manejarIaNoDisponible(IaNoDisponibleException ex) {
+		return problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de IA no disponible", ex.getMessage());
+	}
+
+	@ExceptionHandler(DocumentoNoProcesableException.class)
+	public ProblemDetail manejarDocumentoNoProcesable(DocumentoNoProcesableException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Documento no procesable", ex.getMessage());
+	}
+
 	@ExceptionHandler(HallazgoNoEncontradoException.class)
 	public ProblemDetail manejarHallazgoNoEncontrado(HallazgoNoEncontradoException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Hallazgo no encontrado", ex.getMessage());
@@ -181,6 +196,36 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
 	public ProblemDetail manejarArchivoDemasiadoGrande(MaxUploadSizeExceededException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Archivo inválido", "El archivo supera el tamaño máximo permitido");
+	}
+
+	// Tres casos más de la misma familia que los de arriba, encontrados el 2026-09-11 a partir de DELETE /usuarios/:
+	// sin estos handlers también caían en el catch-all y respondían 500.
+	//
+	// Ruta inexistente. Desde Spring 6 la barra final ya no equivale a la ruta sin ella (/usuarios/ no es /usuarios),
+	// y una ruta que no coincide con ningún endpoint se busca como recurso estático.
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ProblemDetail manejarRutaInexistente(NoResourceFoundException ex, HttpServletRequest request) {
+		return problema(HttpStatus.NOT_FOUND, "Ruta inexistente", "La ruta " + request.getRequestURI() + " no existe.");
+	}
+
+	// La ruta existe, pero no admite ese método. Va con el encabezado Allow, que la especificación de HTTP exige en un
+	// 405 y que la excepción ya trae armado.
+	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+	public ResponseEntity<ProblemDetail> manejarMetodoNoPermitido(HttpRequestMethodNotSupportedException ex) {
+		ProblemDetail problema = problema(
+				HttpStatus.METHOD_NOT_ALLOWED,
+				"Método no permitido",
+				"La ruta existe, pero no admite el método " + ex.getMethod() + ".");
+		return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(ex.getHeaders()).body(problema);
+	}
+
+	// Cuerpo que no es JSON válido, o con un valor que no se puede convertir (una fecha o un enum mal escritos).
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ProblemDetail manejarCuerpoIlegible(HttpMessageNotReadableException ex) {
+		return problema(
+				HttpStatus.BAD_REQUEST,
+				"Cuerpo inválido",
+				"El cuerpo de la petición no es un JSON válido o tiene un valor con un formato incorrecto.");
 	}
 
 	@ExceptionHandler(UsuarioNoEncontradoPorEmailException.class)

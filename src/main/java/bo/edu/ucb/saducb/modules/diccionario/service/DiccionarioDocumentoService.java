@@ -9,7 +9,6 @@ import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepo
 import bo.edu.ucb.saducb.shared.storage.StorageService;
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -20,13 +19,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class DiccionarioDocumentoService {
-
-	private static final Map<String, String> MIME_POR_EXTENSION = Map.of(
-			"pdf", "application/pdf",
-			"doc", "application/msword",
-			"docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-			"xls", "application/vnd.ms-excel",
-			"xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
 	private final DiccionarioDocumentoRepository diccionarioDocumentoRepository;
 	private final StorageService storageService;
@@ -83,9 +75,7 @@ public class DiccionarioDocumentoService {
 		if (documento.getCategoria() == CategoriaDiccionario.VIDEO) {
 			throw new ArchivoInvalidoException("Este documento es un enlace externo, no tiene descarga");
 		}
-		String tipoMime = documento.getTipoMime() != null
-				? documento.getTipoMime()
-				: MIME_POR_EXTENSION.getOrDefault(extension(documento.getNombre()), "application/octet-stream");
+		String tipoMime = documento.tipoMimeEfectivo();
 		String nombreDescarga = nombreParaDescarga(documento);
 		return storageService
 				.generarUrlFirmada(documento.getUrlStorage())

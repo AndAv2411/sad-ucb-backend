@@ -14,6 +14,7 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,6 +42,9 @@ class DiccionarioControllerTest {
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	private String crearUsuarioYObtenerToken(RolSistema rol) throws Exception {
 		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
@@ -294,5 +299,117 @@ class DiccionarioControllerTest {
 
 		mockMvc.perform(get("/api/v1/diccionario/" + id + "/download").header("Authorization", "Bearer " + tokenAdmin))
 				.andExpect(status().isNotFound());
+	}
+
+	// Sin sad-ucb.ia.url —el caso de esta clase, y el de desarrollo hasta que exista el servicio de IA—
+	// incorporar responde 503 y el documento queda en ERROR. Retirarlo después no necesita a la IA: una primera
+	// indexación fallida no deja fragmentos.
+	@Test
+	void sinServicioDeIaIncorporarDevuelve503YElErrorSePuedeRetirar() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		Long id = subirDocumento(tokenAdmin, "nia530.pdf", "application/pdf");
+
+		mockMvc.perform(post("/api/v1/diccionario/" + id + "/ia").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.title").value("Servicio de IA no disponible"));
+		assertThat(campoEnListado(tokenAdmin, id, "estadoIa")).isEqualTo("ERROR");
+
+		mockMvc.perform(delete("/api/v1/diccionario/" + id + "/ia").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.estadoIa").doesNotExist());
+		assertThat(campoEnListado(tokenAdmin, id, "estadoIa")).isNull();
+	}
+
+	// Solo PDF y Word .docx entran a la base de la IA: el listado lo anticipa con admiteIa, y un Excel o un video
+	// se rechazan con 400 antes de llamar al servicio (sin servicio configurado, llamarlo daría 503).
+	@Test
+	void soloPdfYWordSePuedenIncorporarALaIa() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		Long pdf = subirDocumento(tokenAdmin, "norma.pdf", "application/pdf");
+		Long word = subirDocumento(tokenAdmin, "guia.docx",
+				"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+		Long excel = subirDocumento(tokenAdmin, "plantilla.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+		Long video = subirVideo(tokenAdmin);
+
+		assertThat(campoEnListado(tokenAdmin, pdf, "admiteIa")).isEqualTo(true);
+		assertThat(campoEnListado(tokenAdmin, word, "admiteIa")).isEqualTo(true);
+		assertThat(campoEnListado(tokenAdmin, excel, "admiteIa")).isEqualTo(false);
+		assertThat(campoEnListado(tokenAdmin, video, "admiteIa")).isEqualTo(false);
+
+		mockMvc.perform(post("/api/v1/diccionario/" + excel + "/ia").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/v1/diccionario/" + video + "/ia").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isBadRequest());
+		assertThat(campoEnListado(tokenAdmin, excel, "estadoIa")).isNull();
+	}
+
+	@Test
+	void usuarioNormalNoPuedeGestionarLaBaseDeLaIa() throws Exception {
+		String tokenUsuario = crearUsuarioYObtenerToken(RolSistema.USUARIO);
+
+		mockMvc.perform(post("/api/v1/diccionario/999999/ia").header("Authorization", "Bearer " + tokenUsuario))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/diccionario/999999/ia").header("Authorization", "Bearer " + tokenUsuario))
+				.andExpect(status().isForbidden());
+	}
+
+	// Eliminar un documento del diccionario borra sus fragmentos de la base de la IA (ON DELETE CASCADE de V17),
+	// aunque el servicio de IA no esté. Los fragmentos se insertan a mano, como lo haría ese servicio.
+	@Test
+	void eliminarUnDocumentoBorraSusFragmentosDeLaIa() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		Long id = subirDocumento(tokenAdmin, "nia315.pdf", "application/pdf");
+		for (int i = 1; i <= 3; i++) {
+			jdbcTemplate.update(
+					"INSERT INTO nia_fragmento (titulo, contenido, nia_referencia, documento_id) VALUES (?, ?, ?, ?)",
+					"NIA 315, fragmento " + i, "texto del fragmento " + i, "NIA 315", id);
+		}
+
+		mockMvc.perform(delete("/api/v1/diccionario/" + id).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isNoContent());
+
+		Integer restantes = jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM nia_fragmento WHERE documento_id = ?", Integer.class, id);
+		assertThat(restantes).isZero();
+	}
+
+	private Long subirDocumento(String token, String nombreArchivo, String tipoMime) throws Exception {
+		MockMultipartFile archivo = new MockMultipartFile("archivo", nombreArchivo, tipoMime, "x".getBytes());
+		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
+						.file(archivo)
+						.param("categoria", "DOCUMENTO")
+						.param("nombre", "Documento " + UUID.randomUUID())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return ((Number) JsonPath.read(subida, "$.id")).longValue();
+	}
+
+	private Long subirVideo(String token) throws Exception {
+		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
+						.param("categoria", "VIDEO")
+						.param("nombre", "Video " + UUID.randomUUID())
+						.param("url", "https://youtube.com/watch?v=abc")
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return ((Number) JsonPath.read(subida, "$.id")).longValue();
+	}
+
+	/** Un campo de un documento, buscado por id en el listado: la tabla es global y otros tests dejan datos. */
+	private Object campoEnListado(String token, Long id, String campo) throws Exception {
+		String listado = mockMvc.perform(get("/api/v1/diccionario").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		List<Object> valores = JsonPath.read(listado, "$[?(@.id == " + id + ")]." + campo);
+		assertThat(valores).hasSize(1);
+		return valores.getFirst();
 	}
 }

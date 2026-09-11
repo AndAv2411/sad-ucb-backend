@@ -1,0 +1,82 @@
+@startuml
+!pragma layout smetana
+!include estilo.iuml
+hide empty members
+left to right direction
+
+' Vista 3 de 3 del modelo de dominio: papeles de trabajo, hallazgos y módulo de IA.
+class Proyecto <<ver la vista 1>>
+class Fase <<ver la vista 1>>
+
+class CicloAuditoria {
+  - nombre : String «único por proyecto»
+  - descripcion : String [0..1]
+}
+class Evidencia {
+  - contexto : ContextoEvidencia
+  - nombreArchivo : String
+  - tipoMime : String
+  - tamanoBytes : Long
+}
+enum ContextoEvidencia {
+  CUESTIONARIO_CI
+  FLUJOGRAMA
+  ANALISIS_RIESGO
+  ESTADOS_FINANCIEROS
+  MATERIALIDAD
+  POBLACION_MUESTREO
+  PROGRAMA_AUDITORIA
+  MPA_BORRADOR
+  MPA_FINAL
+  OTRO
+}
+class Hallazgo {
+  - condicion : String
+  - criterio : String
+  - causa : String
+  - efecto : String
+  - recomendacion : String
+}
+class RagConsultaLog <<solo inserción>> {
+  - tipoConsulta : String
+  - prompt : String «enmascarado»
+  - respuesta : String
+  - creadoEn : OffsetDateTime
+}
+class DiccionarioDocumento {
+  - categoria : CategoriaDiccionario
+  - nombre : String
+  - descripcion : String [0..1]
+  - tipoMime : String [0..1]
+  - estadoIa : EstadoIndexacionIa [0..1]
+  - fragmentosIa : Integer [0..1]
+}
+enum EstadoIndexacionIa {
+  INDEXANDO
+  INDEXADO
+  ERROR
+}
+class NiaFragmento <<escrita por el servicio de IA>> {
+  - titulo : String
+  - contenido : String
+  - embedding : vector(384)
+  - niaReferencia : String
+}
+
+Proyecto "1" *-- "0..*" CicloAuditoria : ciclos >
+Proyecto "1" *-- "0..*" Evidencia : evidencias >
+Proyecto "1" *-- "0..*" Hallazgo
+Proyecto "0..1" <-- "0..*" RagConsultaLog
+CicloAuditoria "0..1" <-- "0..*" Evidencia : < ciclo
+Fase "0..1" <-- "0..*" Evidencia : < sub-fase
+DiccionarioDocumento "1" *-- "0..*" NiaFragmento : fragmentos >
+
+' Solo diagramación: cada enumeración junto a la clase que la usa.
+Evidencia -[hidden]- ContextoEvidencia
+DiccionarioDocumento -[hidden]- EstadoIndexacionIa
+
+note bottom of NiaFragmento
+  Índice HNSW por similitud coseno.
+  Se elimina junto con su documento.
+end note
+@enduml

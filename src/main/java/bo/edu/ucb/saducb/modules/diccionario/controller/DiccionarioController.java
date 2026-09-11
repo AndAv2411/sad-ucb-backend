@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoResponse;
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DescargaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DiccionarioDocumentoService;
+import bo.edu.ucb.saducb.modules.diccionario.service.DiccionarioIaService;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -27,14 +28,19 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/diccionario")
-@Tag(name = "Diccionario", description = "Biblioteca de documentos y videos (plantillas, normativa, guías, tutoriales)")
+@Tag(
+		name = "Diccionario",
+		description = "Biblioteca de documentos y videos (plantillas, normativa, guías, tutoriales) y base de conocimiento de la IA")
 @SecurityRequirement(name = "bearerAuth")
 public class DiccionarioController {
 
 	private final DiccionarioDocumentoService diccionarioDocumentoService;
+	private final DiccionarioIaService diccionarioIaService;
 
-	public DiccionarioController(DiccionarioDocumentoService diccionarioDocumentoService) {
+	public DiccionarioController(
+			DiccionarioDocumentoService diccionarioDocumentoService, DiccionarioIaService diccionarioIaService) {
 		this.diccionarioDocumentoService = diccionarioDocumentoService;
+		this.diccionarioIaService = diccionarioIaService;
 	}
 
 	@GetMapping
@@ -80,5 +86,28 @@ public class DiccionarioController {
 	@Operation(summary = "Borrar un documento o video del diccionario")
 	public void eliminar(@PathVariable Long id) {
 		diccionarioDocumentoService.eliminar(id);
+	}
+
+	@PostMapping("/{id}/ia")
+	@PreAuthorize("hasRole('SUPERADMIN')")
+	@Operation(
+			summary = "Incorporar un documento a la base de conocimiento de la IA",
+			description = "Solo documentos PDF o Word .docx (admiteIa=true en el listado). Envía el archivo al servicio de IA, "
+					+ "que lo fragmenta e indexa, y responde cuando termina: puede tardar minutos. Si ya estaba incorporado, "
+					+ "lo reindexa. 400 si el formato no se admite o el servicio rechaza el documento; 503 si el servicio de "
+					+ "IA no está disponible (el documento queda en estadoIa=ERROR).")
+	public DiccionarioDocumentoResponse incorporarAIa(@PathVariable Long id) {
+		return diccionarioIaService.incorporar(id);
+	}
+
+	@DeleteMapping("/{id}/ia")
+	@PreAuthorize("hasRole('SUPERADMIN')")
+	@Operation(
+			summary = "Retirar un documento de la base de conocimiento de la IA",
+			description = "Pide al servicio de IA que borre sus fragmentos y deja estadoIa en null. Sobre un documento que "
+					+ "no estaba incorporado no hace nada. 503 si el servicio de IA no está disponible (el documento sigue "
+					+ "incorporado).")
+	public DiccionarioDocumentoResponse retirarDeIa(@PathVariable Long id) {
+		return diccionarioIaService.retirar(id);
 	}
 }

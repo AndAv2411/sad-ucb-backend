@@ -1,0 +1,62 @@
+' Estilo común de los diagramas de la tesis (Times New Roman, impresión en blanco y negro legible).
+' Sin separador de espacios de nombres: los puntos de «(1.1 y 1.2)» no deben crear paquetes anidados.
+set namespaceSeparator none
+skinparam dpi 200
+skinparam maxMessageSize 140
+skinparam wrapWidth 240
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam roundCorner 4
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam class {
+  BackgroundColor #F2F6FB
+  BorderColor #2F5597
+  HeaderBackgroundColor #DCE6F2
+  AttributeFontSize 12
+}
+skinparam package {
+  BorderColor #666666
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam note {
+  BackgroundColor #FFFBE6
+  BorderColor #B39B3A
+  FontSize 11
+}
+skinparam usecase {
+  BackgroundColor #F2F6FB
+  BorderColor #2F5597
+  BackgroundColor<<por implementar>> #FFFFFF
+  BorderColor<<por implementar>> #8C8C8C
+}
+skinparam actor {
+  BorderColor #2F5597
+  BackgroundColor #FFFFFF
+}
+skinparam rectangle {
+  BorderColor #555555
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam sequence {
+  LifeLineBorderColor #7F7F7F
+  ParticipantBackgroundColor #F2F6FB
+  ParticipantBorderColor #2F5597
+  ActorBorderColor #2F5597
+  GroupBorderColor #7F7F7F
+}
+skinparam node {
+  BackgroundColor #F2F6FB
+  BorderColor #2F5597
+}
+skinparam database {
+  BackgroundColor #F2F6FB
+  BorderColor #2F5597
+}
+skinparam artifact {
+  BackgroundColor #FFFFFF
+  BorderColor #2F5597
+}

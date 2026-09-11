@@ -10,6 +10,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
+import java.util.Map;
+import java.util.Set;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,6 +20,18 @@ import lombok.Setter;
 @Getter
 @Setter
 public class DiccionarioDocumento {
+
+	private static final Map<String, String> MIME_POR_EXTENSION = Map.of(
+			"pdf", "application/pdf",
+			"doc", "application/msword",
+			"docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+			"xls", "application/vnd.ms-excel",
+			"xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+	/** Formatos de los que el servicio de IA extrae el texto: PDF y Word .docx (no el .doc binario ni Excel). */
+	private static final Set<String> MIME_ADMITIDOS_POR_IA = Set.of(
+			"application/pdf",
+			"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -48,10 +62,37 @@ public class DiccionarioDocumento {
 	@Column(name = "subido_en", nullable = false, updatable = false)
 	private OffsetDateTime subidoEn;
 
+	/** Null si el documento no forma parte de la base de conocimiento de la IA. */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "estado_ia", length = 20)
+	private EstadoIndexacionIa estadoIa;
+
+	/** Cuántos fragmentos tiene hoy en la base de la IA. */
+	@Column(name = "fragmentos_ia")
+	private Integer fragmentosIa;
+
 	@PrePersist
 	void alCrear() {
 		if (subidoEn == null) {
 			subidoEn = OffsetDateTime.now();
 		}
+	}
+
+	/**
+	 * El MIME real guardado al subir. Las filas DOCUMENTO anteriores a la columna tipo_mime (V8) no lo tienen:
+	 * para esas se deduce de la extensión del nombre.
+	 */
+	public String tipoMimeEfectivo() {
+		if (tipoMime != null) {
+			return tipoMime;
+		}
+		int puntoIdx = nombre == null ? -1 : nombre.lastIndexOf('.');
+		String extension = puntoIdx < 0 ? "" : nombre.substring(puntoIdx + 1).toLowerCase();
+		return MIME_POR_EXTENSION.getOrDefault(extension, "application/octet-stream");
+	}
+
+	/** Si se puede incorporar a la base de conocimiento de la IA. */
+	public boolean admiteIa() {
+		return categoria == CategoriaDiccionario.DOCUMENTO && MIME_ADMITIDOS_POR_IA.contains(tipoMimeEfectivo());
 	}
 }

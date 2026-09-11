@@ -8,10 +8,10 @@
 
 ## Estado actual
 
-**Última actualización:** 9 de septiembre de 2026
+**Última actualización:** 11 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad)
-**Ojo:** `8dbeb88` ("Invitaciones") es el último commit — todo lo de las sesiones del 7-8 de septiembre (cambio de password, fix del smoke test de CI, el lote de 4 correcciones de evaluaciones/diccionario, y `PUT .../miembros/{usuarioId}` + `DELETE /invitaciones/{id}`) ya está subido. Queda sin commitear el lote nuevo del 9 de septiembre (dos correcciones en `materialidad`/`naturaleza_entidad`, migraciones `V15`+`V16`) — ver "Notas de la última sesión" para el detalle. Código, tests y documentación ya verificados, solo falta que el usuario los suba. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
+**Ojo:** `35f3bad` ("Correccion decimales") es el último commit: todo el código y las migraciones hasta `V16` están subidos. Queda sin commitear: la base de conocimiento de la IA gestionada desde el diccionario (migración `V17`, `shared/ia/`, `POST/DELETE /diccionario/{id}/ia`, 13 tests nuevos; 11 de septiembre), el arreglo de 404/405/400 en vez de 500 (`ErroresDeSpringMvcTest`, 3 tests) y `docs/tesis/` (10 y 11 de septiembre), con las fuentes regenerables del documento de tesis «Escenarios de casos de uso y diagramas UML actualizados»; ver "Notas de la última sesión". Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
 ### Completado
 
@@ -430,6 +430,11 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-09-01 / 2026-09-03 | Agregar miembros a un proyecto pasa a ser por **invitación con consentimiento** (email → aceptar/rechazar), no agregado directo por `usuarioId` | Gap real encontrado al rehacer el mockup de "Nuevo proyecto": `GET /usuarios` (única forma de resolver un id) es SUPERADMIN-only, así que un miembro normal no podía buscar a un colega. Recomendado el 2026-09-01, implementado el 2026-09-03 (ver nota de sesión) — `POST /proyectos/{id}/miembros` por `usuarioId` sigue existiendo (no se sacó), pero la invitación por email es el camino recomendado desde el frontend |
 | 2026-09-03 | "Progreso %" mide sub-fases con contenido cargado (`estado != null`), no sub-fases aprobadas | El propio mockup mostraba 100% junto a "En revisión" — imposible si el % midiera aprobación. Sin confirmación formal de los tutores, pero la evidencia ya apuntaba a esta lectura; decisión del usuario para cerrar el placeholder |
 | 2026-09-03 | Sin límite máximo de miembros por proyecto; sin mínimo exigido en la creación; pero no se puede dejar un proyecto sin ningún revisor o sin ningún operativo una vez que ya llegó a tener ambos | Sin ambos roles, `preparar`/`aprobar` quedan bloqueados para cualquiera que no sea SUPERADMIN. No se exige el balance en la creación a propósito, para no chocar con el flujo de "crear solo, invitar al equipo después" recién construido |
+| 2026-09-11 | La base de conocimiento de la IA (RAG) se gestiona desde el diccionario: el SUPERADMIN marca qué documentos indexa la IA (`POST/DELETE /diccionario/{id}/ia`), en vez de la "carga inicial" única de `POST /ia/indexar-nia` | Decisión del usuario, que además aprobó la migración `V17`. Una sola fuente (la IA cita lo mismo que el estudiante puede abrir), actualizable sin programador después de la tesis, y ya comprometida en el documento de tesis (caso de uso del Superadministrador y RNF-06). Solo la base normativa necesita gestión: los datos del proyecto los arma el backend en cada consulta |
+| 2026-09-11 | La indexación es síncrona: el backend espera al servicio de IA dentro de la misma petición (tope `sad-ucb.ia.timeout-respuesta`, 5 min; el frontend espera 6) | En Cloud Run, con CPU asignada solo durante las peticiones, el trabajo en segundo plano después de responder se queda sin CPU. Así no hacen falta colas ni Cloud Tasks; el estado (`INDEXANDO`/`INDEXADO`/`ERROR`) se confirma por pasos, sin sostener una transacción mientras se espera |
+| 2026-09-11 | `nia_fragmento.documento_id` con `ON DELETE CASCADE` | Única excepción a "un solo escritor" en `nia_fragmento`: el cascade borra los fragmentos cuando Spring elimina el documento del diccionario, aunque la IA esté caída. El código Java nunca toca esa tabla |
+| 2026-09-11 | `IaClient` con dos implementaciones (`HttpIaClient`, `IaNoConfiguradaClient`) elegidas por `sad-ucb.ia.url`, sin `@ConditionalOnProperty` | Mismo patrón que `StorageService`. La propiedad siempre existe (vacía por defecto), así que la condición la daría por activa; se elige en `IaClientConfig`. Sin URL, la IA responde 503 (degradación elegante). El mismo cliente servirá para los dos puntos del candado |
+| 2026-09-11 | El multipart hacia la IA se arma con `LinkedMultiValueMap` + `HttpEntity`, no con `MultipartBodyBuilder` | `MultipartBodyBuilder` carga tipos de reactive-streams, que este backend no tiene: `NoClassDefFoundError` encontrado en los tests |
 
 ---
 
@@ -478,6 +483,15 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [x] ~~No había forma de cancelar una invitación pendiente~~ — resuelto 2026-09-08: `DELETE /invitaciones/{id}`, mismo permiso que crearla (cualquier miembro del proyecto, no solo quien la mandó), 409 si ya fue respondida
 - [x] ~~`materialidad.porcentaje_seleccionado`/`porcentaje_desempeno` no podían guardar porcentajes decimales~~ — resuelto 2026-09-09, reportado desde el frontend con evidencia numérica (1,5 % se guardaba como 2 %): columnas `NUMERIC(5,2)` para un valor que viaja en fracción, ampliadas a `NUMERIC(5,4)` (migración `V15`). De paso resolvió la inconsistencia de que `valorCalculado` (calculado del valor sin truncar) y el porcentaje persistido (truncado) contaban dos historias distintas
 - [x] ~~`naturaleza_entidad.estructura_propiedad` era `VARCHAR(60)`~~ — resuelto 2026-09-09, mismo reporte: sus hermanas de la misma tabla ya eran `TEXT`. Migración `V16`
+- [ ] **Servicio Python de IA — indexación de la base normativa** (anotado 2026-09-11): implementar `POST /ia/documentos/{documento_id}` (parte multipart `archivo`; extraer el texto de PDF/DOCX, fragmentar, embeddings con un modelo multilingüe de 384 dimensiones, reemplazo atómico de los fragmentos de ese `documento_id`; responde `{fragmentos}`) y `DELETE /ia/documentos/{documento_id}` (`{eliminados}`, idempotente). Tiene que aceptar cuerpos con `Transfer-Encoding: chunked`, que es como los manda Spring (uvicorn los soporta). Contrato completo en `HANDOFF.md` §7
+- [ ] **Despliegue de la IA** (anotado 2026-09-11): el timeout de petición de Cloud Run del backend y del servicio de IA tiene que superar `sad-ucb.ia.timeout-respuesta` (5 min). Si el servicio de IA exige IAM, agregar al `HttpIaClient` un interceptor que adjunte un ID token de la cuenta de servicio (`google-auth-library` ya viene con `google-cloud-storage`). Configurar `SAD_UCB_IA_URL`
+- [x] ~~`DELETE /api/v1/usuarios/` (con barra final) respondía 500~~ — resuelto el 2026-09-11, a pedido del usuario:
+  - **Causa:** no era el método. Desde Spring 6 la barra final ya no equivale a la ruta sin ella, así que `/usuarios/` no coincide con ningún endpoint y Spring la busca como recurso estático (`NoResourceFoundException`). Por eso cualquier ruta inexistente daba 500 a un usuario autenticado.
+  - **Arreglo:** tres handlers de la misma familia que los del 2026-09-08:
+    - `NoResourceFoundException` → 404 "Ruta inexistente";
+    - `HttpRequestMethodNotSupportedException` → 405, con el encabezado `Allow`;
+    - `HttpMessageNotReadableException` (JSON mal formado) → 400 "Cuerpo inválido".
+  - **Verificación:** los tres casos daban 500, confirmado corriendo los tests antes del arreglo. Tests en `ErroresDeSpringMvcTest`.
 
 Ver `HANDOFF.md` sección 14 para la lista completa de puntos abiertos con los tutores.
 
@@ -876,3 +890,98 @@ Tests nuevos: `MaterialidadControllerTest.porcentajesFraccionariosNoSeTruncanAlP
 `HANDOFF.md` ganó tres notas nuevas en "Contenido de fases": el bug de precisión de `materialidad` con el arreglo aplicado, el riesgo transversal de respuestas de `PUT` no reflejando lo persistido, y el cambio de `estructura_propiedad` a `TEXT`.
 
 Pendiente inmediato: sin commit — dos migraciones nuevas (`V15`, `V16`), dos entidades y dos archivos de test tocados quedan para que el usuario los suba.
+
+---
+
+**Sesión del 10 de septiembre — escenarios de casos de uso y diagramas UML actualizados para la tesis (sin cambios de código).** Antes de esta sesión el usuario subió todo lo del 9 de septiembre (`35f3bad`). El informe de avance de Taller de Grado II (norma `INS-Nor-01`, Apéndice C, Actividad 2) pide «el diseño de interfaces junto con el escenario de casos de uso (la interfaz es la respuesta del sistema a las interacciones del usuario)». El documento se armó a partir del sistema real (backend y frontend), no de los documentos de diseño de mayo:
+- **Casos de uso:** 41 (37 implementados y 4 por implementar, los de IA), en formato expandido de dos columnas (Larman); cada respuesta del sistema cita su figura del maquetado (13–34, 32b).
+- **Actores:** con los nombres de los roles implementados, más una tabla de equivalencia con los actores del diseño inicial (decisión del usuario).
+- **Resto del documento:** flujos alternos comunes (FA-1 a FA-6), catálogo, anexo de trazabilidad RF-01..13 / HU-01..23 → CU y anexo de correspondencia con los 80 servicios de la API (77 cubiertos por algún CU y 3 solo API, justificados).
+- **Diagramas actualizados:** a pedido del usuario se rehicieron también los demás UML de la tesis que ya no calzaban con lo implementado:
+  - clases: 6 diagramas desde las 28 entidades JPA reales;
+  - secuencia de IA/RAG: diseño de `HANDOFF.md` §7, por implementar;
+  - secuencia del MPA: flujo real con Apache POI, borrador y versión final;
+  - despliegue: arquitectura objetivo de `HANDOFF.md` §2–3.
+
+  Cada figura lleva un párrafo con lo que cambió respecto de la versión de diseño.
+- **Fuentes y generación:** las fuentes están en `docs/tesis/`, con un README que explica cómo regenerar.
+  - `datos/` es la fuente única: los códigos CU se asignan por orden y en los textos se citan como `{cu:id}`.
+  - `uml/` tiene los diagramas escritos a mano.
+  - `generar.py` renderiza con PlantUML 1.2026.8 (motor smetana, sin Graphviz) y arma el `.docx` con python-docx en el formato de la tesis (Times New Roman 12, 1,5, tablas y figuras APA 7).
+  - Valida referencias cruzadas, cobertura de la API contra los `*Controller.java` y figuras citadas.
+- **Entregable y verificación:** `C:\Users\andre\Downloads\SAD-UCB_Escenarios_casos_de_uso_y_UML.docx`. Se verificó abriéndolo con Word (exportación a PDF sin pedido de reparación) y revisando las páginas renderizadas. Todas las figuras quedan a una escala ≥ 0,63, es decir, con letra efectiva de 8 pt o más.
+- **Al implementar la IA:** actualizar `datos/m2_admin.py` y `datos/m6_fase4.py` (cambiar `estado` y pasar `endpoints_planeados` a `endpoints`) y `uml/secuencia_ia.puml`, y regenerar.
+- **Hallazgos de paso, sin corregir porque no se pidió:**
+  - `MuestreoService.java:275` responde «Ejecutá el muestreo antes de confirmarlo.», en voseo, contra la convención de tuteo de `HANDOFF.md` §15.
+  - El texto del C4 de componentes del documento de tesis también quedó desactualizado ("4 fases", "Rollback", "Estudiante o Docente"), y la Actividad 3 del mismo informe pide C4 con sus cuatro niveles.
+
+Pendiente inmediato: sin commit — `docs/tesis/` queda para que el usuario decida si lo sube.
+
+**Misma sesión — versión resumida.** El usuario pidió un producto mucho más corto y general: con el detallado, la tesis rondaría las 200 páginas, y el tutor pidió que no fueran excesivas. Se agregaron `generar_resumen.py` y `datos/resumen.py`:
+- **Casos de uso:** 12 generales, 9 con escenario compacto. Hallazgos, evaluación del equipo y asistencia de IA van descritos en un párrafo; la IA se modela como «extend» de riesgos y de muestreo.
+- **Figuras:** 5, que reemplazan 1 a 1 las Figuras 5 a 9 del documento de tesis: casos de uso, clases del dominio simplificado, secuencia de IA, secuencia del MPA y despliegue. Así los UML no suman páginas netas.
+- **Resultado:** 16 páginas, con todas las figuras a escala ≥ 0,67.
+
+Entregable: `Downloads\SAD-UCB_Casos_de_uso_y_UML_resumen.docx`. El detallado de 81 páginas (`generar.py`) queda solo como referencia.
+
+**Ajuste pedido por el usuario (misma sesión):**
+- **Superadministrador:** sus funciones se separaron en 4 casos de uso: cuentas, diccionario, supervisar y eliminar proyectos, y cargar la base normativa de la IA. En total quedan 15 casos de uso y 12 escenarios.
+- **Redacción:** todo va en presente, como descripción del sistema completo, sin marcas de "por implementar" para la IA ni para el despliegue. El estado real de implementación sigue en este archivo, no en el documento de tesis.
+- **Despliegue:** se agregó Firebase Hosting para el frontend. Es una recomendación mía, porque el hosting del SPA seguía sin decidir (ver `NEXT_STEPS.md` del frontend, Tanda D); el usuario debe confirmarla.
+- **Resultado:** 17 páginas. Entregable: `Downloads\SAD-UCB_Casos_de_uso_y_UML_resumen_v2.docx`.
+
+**Sesión del 11 de septiembre — base de conocimiento de la IA desde el diccionario, y documento de tesis v4.**
+
+El usuario preguntó dónde se gestionan los documentos que usa el RAG. Se aclaró que solo la base normativa (las NIA) necesita gestión, porque los datos del proyecto los arma el backend en cada consulta. El usuario eligió gestionarla desde el frontend, reusando el diccionario, aprobó la `V17` y pidió implementarlo ya. Sobre el hosting confirmó dejar todo en Google (backend, IA y base) con Firebase Hosting para el frontend; se descartó Neon.
+
+Backend:
+- `V17__diccionario_documento_base_ia.sql`: `diccionario_documento.estado_ia` (`NULL`/`INDEXANDO`/`INDEXADO`/`ERROR`) y `fragmentos_ia`; `nia_fragmento.documento_id` NOT NULL con `ON DELETE CASCADE`.
+- `shared/ia/`: `IaClient`, `HttpIaClient` (RestClient sobre el cliente HTTP del JDK en HTTP/1.1), `IaNoConfiguradaClient`, `IaProperties` y `IaClientConfig`.
+- `DiccionarioIaService` + `POST/DELETE /api/v1/diccionario/{id}/ia` (SUPERADMIN). `DiccionarioDocumentoResponse` gana `admiteIa`, `estadoIa` y `fragmentosIa`. El mapa de MIME por extensión pasó del service a la entidad (`tipoMimeEfectivo()`, `admiteIa()`), sin cambiar la descarga.
+- `GlobalExceptionHandler`: `IaNoDisponibleException` → 503 y `DocumentoNoProcesableException` → 400.
+- `HANDOFF.md` §7: contrato nuevo del servicio de IA y nota `[ACTUALIZACIÓN 2026-09-11]`, que incluye el modelo de embeddings multilingüe.
+- **Tests:** 209/209 con `mvn clean test` desde cero. Hay 13 nuevos: 4 en `DiccionarioControllerTest`, sin IA configurada, y 9 en `DiccionarioIaControllerTest`, contra un servidor HTTP del JDK que hace de servicio de IA. Cubren el multipart real, 500→503, 422→400 con el motivo, el timeout, la reindexación y el retiro.
+- **Verificación manual** con curl contra la app real (perfil dev + IA falsa en Python en `:8099`):
+  - Flyway aplicó la `V17` en la base de Docker.
+  - `admiteIa` es correcto: PDF sí; Excel y video no.
+  - Incorporar deja el documento en `INDEXADO` con fragmentos, y el multipart llega con `Transfer-Encoding: chunked`.
+  - Un PDF rechazado por la IA da 400 con el detail en UTF-8; Excel y video, 400 sin llamar a la IA.
+  - Un usuario normal recibe 403 en POST/DELETE, pero ve el estado.
+  - Retirar hace llegar el DELETE a la IA, y borrar el documento borra sus fragmentos por la cascada.
+  - Con la IA caída se obtiene 503 y `ERROR`, que se limpia sin la IA.
+  - Limpieza: se borraron los documentos de prueba y se desactivaron dos cuentas `prueba-ia-*@ucb.edu.bo` (borrado lógico).
+
+Frontend (repo aparte): `BaseIaDocumento.vue` en la tarjeta del diccionario, cliente con `TIMEOUT_IA_MS` (6 min) y 448 tests. Detalle en su `NEXT_STEPS.md`.
+
+Documento de tesis v4 (`Downloads\SAD-UCB_Casos_de_uso_y_UML_resumen_v4.docx`), con los cambios que pidió el usuario. El v3 de la misma mañana quedó como intermedio: estaba abierto en Word y no se podía sobrescribir.
+- Escenarios de los 15 casos de uso. Se agregaron CU-13 (hallazgos), CU-14 (evaluación) y CU-15 (asistencia de IA); este último detalla el enmascaramiento: qué se enmascara, la tabla de correspondencias en memoria y la restitución.
+- El CU-05 pasa a llamarse "Gestionar la base normativa de la IA" y se hace desde el diccionario.
+- Diagrama de casos de uso sin cruces: actores apilados con generalizaciones `-left-`/`-right-` y la extensión a la derecha. El orden vive en `datos/resumen.py` (`ORDEN_ACTORES`, `ORDEN_DIAGRAMA`).
+- Diagrama de clases detallado en tres vistas (`uml/resumen_clases_1..3.puml`), con atributos y enumeraciones, a escala 0,69–0,72. Reemplaza al `resumen_clases.puml` único.
+- Secuencia de IA con el enmascaramiento explícito y una nota RNF-07.
+- Resultado: 16 tablas y 7 figuras. No se exportó a PDF con Word porque el usuario cortó esa automatización; se verificó con python-docx y mirando cada PNG. El detallado (`generar.py`) valida sin errores: 82 servicios, 79 cubiertos y 3 solo API.
+
+Hallazgos de paso:
+- `DELETE /usuarios/` daba 500. Se corrigió al final de la sesión, a pedido del usuario (ver abajo).
+- Sin corregir: en el frontend, `type-check` y `lint` fallan por errores previos en `ErrorDeCarga.spec.ts`, `EstadoVacio.spec.ts` y `escapeEnDialogos.spec.ts` (ya estaban en `526862f`), así que `npm run build` falla por ellos.
+
+Pendiente inmediato: los commits del usuario en los dos repos. La app quedó detenida; la base de Docker sigue corriendo.
+
+**Misma sesión — 404, 405 y 400 en vez de 500.** El usuario pidió corregir el 500 de `DELETE /usuarios/`. La traza mostró que la causa no era el método: desde Spring 6 la barra final ya no equivale a la ruta sin ella, así que `/usuarios/` no coincide con ningún endpoint y Spring la busca como recurso estático (`NoResourceFoundException`). Cualquier ruta inexistente daba 500 a un usuario autenticado.
+
+Se agregaron tres handlers en `GlobalExceptionHandler`, de la misma familia que los del 2026-09-08:
+- `NoResourceFoundException` → 404 "Ruta inexistente", con la ruta pedida en el detalle.
+- `HttpRequestMethodNotSupportedException` → 405 "Método no permitido", con el encabezado `Allow`.
+- `HttpMessageNotReadableException` (JSON mal formado) → 400 "Cuerpo inválido".
+
+**Tests:** los tres casos daban 500, confirmado corriendo `ErroresDeSpringMvcTest` antes del arreglo. 212/212 con `mvn clean test` desde cero.
+
+**Verificación manual** con curl contra la app real:
+- `DELETE /usuarios/` → 404.
+- `DELETE /usuarios` → 405, con `Allow: POST, GET`.
+- `GET /api/v1/no-existe` → 404.
+- Login con el JSON cortado → 400.
+- Lo demás sigue igual: una ruta inexistente sin sesión da 401, la contraseña incorrecta da 401 y una ruta normal da 200.
+- Ningún "Error no controlado" en el log de la corrida.
+
+La app quedó detenida.

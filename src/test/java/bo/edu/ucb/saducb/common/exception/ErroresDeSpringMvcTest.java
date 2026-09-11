@@ -1,0 +1,105 @@
+package bo.edu.ucb.saducb.common.exception;
+
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * Excepciones estándar de Spring MVC que, sin un handler propio, caían en el catch-all de GlobalExceptionHandler y
+ * respondían 500: esa clase no extiende ResponseEntityExceptionHandler, así que Spring no les da su status por defecto.
+ * Mismo problema que el de las tres corregidas el 2026-09-08 en POST /diccionario.
+ */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class ErroresDeSpringMvcTest {
+
+	private static final String PASSWORD = "clave12345";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	// Encontrado el 2026-09-11 con DELETE /usuarios/: desde Spring 6 la barra final ya no equivale a /usuarios, así que
+	// la ruta no coincide con ningún endpoint y Spring la busca como recurso estático (NoResourceFoundException).
+	@Test
+	void rutaInexistenteDevuelve404() throws Exception {
+		String token = crearSuperadminYObtenerToken();
+
+		mockMvc.perform(delete("/api/v1/usuarios/").header("Authorization", "Bearer " + token))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.title").value("Ruta inexistente"))
+				.andExpect(jsonPath("$.detail").value(containsString("/api/v1/usuarios/")));
+
+		mockMvc.perform(get("/api/v1/no-existe").header("Authorization", "Bearer " + token))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.title").value("Ruta inexistente"));
+	}
+
+	// La ruta existe pero no admite ese método: 405, con el encabezado Allow que exige la especificación de HTTP.
+	@Test
+	void metodoNoAdmitidoDevuelve405ConLosMetodosPermitidos() throws Exception {
+		String token = crearSuperadminYObtenerToken();
+
+		mockMvc.perform(delete("/api/v1/usuarios").header("Authorization", "Bearer " + token))
+				.andExpect(status().isMethodNotAllowed())
+				.andExpect(jsonPath("$.status").value(405))
+				.andExpect(header().string("Allow", allOf(containsString("GET"), containsString("POST"))));
+	}
+
+	// Un cuerpo que no es JSON válido es un error del cliente, no del servidor.
+	@Test
+	void jsonMalFormadoDevuelve400() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\": "))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.status").value(400));
+	}
+
+	private String crearSuperadminYObtenerToken() throws Exception {
+		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Superadmin errores MVC");
+		usuario.setEmail(email);
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.SUPERADMIN);
+		usuario.setActivo(true);
+		usuarioRepository.save(usuario);
+
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"email":"%s","password":"%s"}""".formatted(email, PASSWORD)))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+}

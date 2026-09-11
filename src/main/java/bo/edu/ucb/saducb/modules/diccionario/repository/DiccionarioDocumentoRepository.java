@@ -2,12 +2,28 @@ package bo.edu.ucb.saducb.modules.diccionario.repository;
 
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.entity.DiccionarioDocumento;
+import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface DiccionarioDocumentoRepository extends JpaRepository<DiccionarioDocumento, Long> {
 
 	List<DiccionarioDocumento> findByCategoriaOrderBySubidoEnDesc(CategoriaDiccionario categoria);
 
 	List<DiccionarioDocumento> findAllByOrderBySubidoEnDesc();
+
+	/**
+	 * Cambia solo el estado de IA, sin cargar ni reescribir el resto del documento. Lo usa DiccionarioIaService,
+	 * que no sostiene una transacción mientras espera al servicio de IA: cada cambio se confirma apenas ocurre.
+	 * Si el documento se eliminó en el medio, no actualiza nada, cuando un save lo volvería a crear.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE DiccionarioDocumento d SET d.estadoIa = :estado, d.fragmentosIa = :fragmentos WHERE d.id = :id")
+	int actualizarEstadoIa(
+			@Param("id") Long id, @Param("estado") EstadoIndexacionIa estado, @Param("fragmentos") Integer fragmentos);
 }

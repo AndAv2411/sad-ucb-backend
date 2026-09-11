@@ -42,3 +42,13 @@ sad-ucb:
       bucket: ${GCS_BUCKET:sad-ucb-dev}
   diccionario:
     tipos-mime-permitidos: application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  ia:
+    # URL base del servicio de IA (Python/FastAPI; en producción, Cloud Run con ingreso interno). Vacía = IA
+    # deshabilitada: sus endpoints responden 503 y el resto del sistema sigue igual (degradación elegante,
+    # HANDOFF.md §7).
+    url: ${SAD_UCB_IA_URL:}
+    timeout-conexion: 5s
+    # Tope para esperar la respuesta. Indexar una norma larga puede tardar y se hace dentro de la misma
+    # petición (en Cloud Run la CPU se corta al responder), así que el timeout de petición del backend en
+    # Cloud Run tiene que ser mayor que este.
+    timeout-respuesta: ${SAD_UCB_IA_TIMEOUT_RESPUESTA:5m}

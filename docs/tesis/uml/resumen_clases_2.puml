@@ -1,0 +1,142 @@
+@startuml
+!pragma layout smetana
+!include estilo.iuml
+hide empty members
+' Izquierda a derecha: Fase a la izquierda y el contenido de cada sub-fase en una columna, para que la vista entre alta
+' y angosta en una página vertical.
+left to right direction
+
+' Vista 2 de 3 del modelo de dominio: contenido de las sub-fases.
+class Fase <<ver la vista 1>>
+
+class EntornoExterno {
+  - sectorEconomico : String
+  - marcoRegulatorioEspecifico : String
+  - factoresEconomicosActuales : String
+}
+class EntornoExternoCompetidor {
+  - razonSocial : String
+}
+class NaturalezaEntidad {
+  - actividadPrincipal : String
+  - estructuraPropiedad : String
+  - principalesClientes : String
+}
+class AlcanceObjetivo {
+  - objetivoPrincipal : String
+  - objetivosEspecificos : String
+  - alcanceTrabajo : String
+}
+class EquipoEncargo {
+  - nombre : String
+  - cargo : String
+  - responsabilidad : String
+}
+class TiempoRecurso {
+  - presupuesto : BigDecimal
+  - fechaInicio : LocalDate
+  - fechaFin : LocalDate
+  - fechaTrabajoCampoInicio : LocalDate
+  - fechaTrabajoCampoFin : LocalDate
+  - fechaReunionCierreGerencia : LocalDate
+}
+class TiempoRecursoSucursal {
+  - nombreSucursal : String
+}
+class TiempoRecursoEntregable {
+  - tipoEntregable : TipoEntregable
+}
+enum TipoEntregable {
+  DICTAMEN
+  CARTA_CONTROL_INTERNO
+  INFORME_FISCAL
+}
+class Materialidad {
+  - empresaPie : boolean
+  - puntoReferencia : String
+  - valorBase : BigDecimal
+  - porcentajeSeleccionado : BigDecimal
+  - valorCalculado : BigDecimal
+  - valorRedondeado : BigDecimal
+  - porcentajeDesempeno : BigDecimal
+  - valorDesempenoRedondeado : BigDecimal
+}
+class Muestreo {
+  - valorMonetarioPoblacion : BigDecimal
+  - materialidadEjecucion : BigDecimal
+  - factorConfianza : String
+  - riesgoIncorreccionMaterial : RiesgoIncorreccionMaterial
+  - intervaloMuestreoCalculado : BigDecimal
+  - tamanoMuestra : Integer
+}
+enum RiesgoIncorreccionMaterial {
+  ALTO
+  MODERADO
+  BAJO
+}
+class PoblacionElemento {
+  - numeroFila : Integer
+  - codigo : String
+  - cliente : String
+  - saldo : BigDecimal
+  - candidatoIa : boolean
+  - seleccionado : boolean
+}
+class MuestreoElemento {
+  - tipo : TipoMuestreoElemento
+  - numeroRegistro : Integer
+  - saldo : BigDecimal
+}
+enum TipoMuestreoElemento {
+  PARTIDA_ESPECIFICA
+  ALEATORIO
+}
+class Riesgo {
+  - descripcion : String
+  - categoria : String [0..1]
+  - manejoRiesgo : ManejoRiesgo [0..1]
+  - impacto : Short «1 a 5»
+  - probabilidad : Short «1 a 5»
+  - /puntuacion : Short
+  - referenciaNia : String [0..1]
+  - sugeridoPorIa : boolean
+}
+enum ManejoRiesgo {
+  MITIGAR
+  ACEPTAR
+  TRANSFERIR
+  EVITAR
+}
+class Mpa {
+  - bloqueado : boolean
+  - fechaBloqueo : OffsetDateTime [0..1]
+}
+
+Fase "1" *-- "0..1" EntornoExterno : 1.1
+EntornoExterno "1" *-- "0..*" EntornoExternoCompetidor : competidores >
+Fase "1" *-- "0..1" NaturalezaEntidad : 1.2
+Fase "1" *-- "0..1" AlcanceObjetivo : 2.1
+AlcanceObjetivo "1" *-- "0..*" EquipoEncargo : equipo >
+Fase "1" *-- "0..1" TiempoRecurso : 2.2
+TiempoRecurso "1" *-- "0..*" TiempoRecursoSucursal
+TiempoRecurso "1" *-- "0..*" TiempoRecursoEntregable
+Fase "1" *-- "0..1" Materialidad : 4.1
+Fase "1" *-- "0..1" Muestreo : 4.2
+Muestreo "1" *-- "0..*" PoblacionElemento : población >
+Muestreo "1" *-- "0..*" MuestreoElemento : muestra >
+Fase "1" *-- "0..*" Riesgo : 4.3
+Fase "1" *-- "0..1" Mpa : 5.2
+
+' Solo diagramación: cada enumeración en la columna de las clases hijas, junto a la clase que la usa, para no abrir
+' una columna más a la derecha.
+TiempoRecurso -[hidden]- TipoEntregable
+Muestreo -[hidden]- RiesgoIncorreccionMaterial
+Muestreo -[hidden]- TipoMuestreoElemento
+Riesgo -[hidden]- ManejoRiesgo
+
+note bottom of PoblacionElemento
+  candidatoIa (lo sugirió la IA) y
+  seleccionado (lo decidió el usuario)
+  son independientes.
+end note
+@enduml

@@ -1,0 +1,71 @@
+@startuml
+!include estilo.iuml
+autonumber
+skinparam responseMessageBelowArrow true
+hide footbox
+
+actor "Miembro del\nproyecto" as U
+participant "Frontend\n(Vue 3)" as FE
+box "Backend (Spring Boot)" #F7F9FC
+  participant "RiesgoController" as C
+  participant "IaService\n«por implementar»" as IA
+  participant "Enmascarador\n«por implementar»" as ENM
+end box
+box "Servicio de IA\n(Python · FastAPI · LangChain)" #FAF7FC
+  participant "API /ia" as PY
+end box
+database "PostgreSQL 18\n+ pgvector" as DB
+participant "API de Gemini\n(GEMINI_MODEL)" as GEM
+
+== 1. Solicitud y autorización ==
+U -> FE : «Sugerencias IA» (4.3)
+FE -> C : POST /api/v1/fases/{id}/\nriesgos/sugerencias-ia
+C -> C : esMiembroDeFase(id)\n[ProyectoSecurity]
+C -> IA : sugerirRiesgos(faseId,\nusuarioId)
+IA -> DB : verificar que la sub-fase\nno esté aprobada
+
+== 2. Contexto del proyecto ==
+IA -> DB : perfil de la entidad (1.1 y 1.2)\ny cuestionarios de CI (3.1)
+DB --> IA : contexto del proyecto
+
+== 3. Confidencialidad ({cu:enmascarar}) ==
+IA -> ENM : enmascarar(contexto)
+ENM --> IA : contexto enmascarado +\ncorrespondencias (en memoria)
+
+newpage
+
+== 4. Recuperación aumentada por generación (RAG) ==
+IA -> PY : POST /ia/sugerir-riesgos
+PY -> DB : fragmentos NIA por similitud\n(nia_fragmento, top_k)
+DB --> PY : fragmentos NIA
+PY -> GEM : generateContent(contexto\n+ NIA + instrucciones)
+GEM --> PY : riesgos propuestos (JSON)
+PY --> IA : sugerencias + prompt usado
+alt el servicio de IA no responde (tiempo de espera)
+  IA --> C : asistencia no disponible
+  C --> FE : aviso
+  FE --> U : «La asistencia de IA no está\ndisponible»: continúa manualmente
+else respuesta recibida
+  IA -> DB : INSERT rag_consulta_log\n(SUGERENCIA_RIESGO)
+  IA -> ENM : revelar(sugerencias)
+  ENM --> IA : sugerencias con\ndatos reales
+end
+
+newpage
+
+== 5. Candado pedagógico: decide el usuario ==
+IA --> C : sugerencias (aún sin guardar)
+C --> FE : 200 OK
+FE --> U : sugerencias con marca «IA»\ny referencia NIA
+U -> FE : acepta, edita o descarta\ncada sugerencia
+FE -> C : confirmar las aceptadas
+C -> DB : INSERT riesgo\n(sugerido_por_ia = TRUE)
+C --> FE : 201 Created
+FE --> U : matriz y mapa de calor\nactualizados
+
+note over U, GEM
+  Los candidatos a partidas específicas (4.2, {cu:ia-candidatos}) siguen el mismo patrón:
+  POST …/muestreo/candidatos-ia → POST /ia/candidatos-muestreo; la IA marca candidato_ia
+  y la selección de partidas (seleccionado) la decide el usuario.
+end note
+@enduml

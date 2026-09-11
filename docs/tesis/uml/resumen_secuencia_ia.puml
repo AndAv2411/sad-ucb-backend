@@ -1,0 +1,43 @@
+@startuml
+!include estilo.iuml
+autonumber
+skinparam responseMessageBelowArrow true
+hide footbox
+
+actor "Miembro del\nproyecto" as U
+participant "Frontend\n(Vue 3)" as FE
+participant "Backend\n(Spring Boot)" as BE
+participant "Servicio de IA\n(FastAPI · LangChain)" as IA
+database "PostgreSQL 18\n+ pgvector" as DB
+participant "API de\nGemini" as GEM
+
+U -> FE : «Sugerencias IA» (4.3)
+FE -> BE : POST /fases/{id}/riesgos/\nsugerencias-ia
+BE -> BE : verifica permisos y que la\nsub-fase no esté aprobada
+BE -> DB : contexto: perfil de la entidad\ny cuestionarios de CI
+BE -> BE : enmascara: razón social, nombres\ny códigos de clientes → ENTIDAD,\nCLIENTE_001… (tabla de\ncorrespondencias solo en memoria)
+BE -> IA : POST /ia/sugerir-riesgos\n(contexto enmascarado)
+IA -> DB : fragmentos NIA por\nsimilitud (pgvector)
+IA -> GEM : consulta (contexto\nenmascarado + NIA)
+GEM --> IA : riesgos propuestos
+IA --> BE : sugerencias (con marcadores)
+BE -> DB : registra la consulta enmascarada\ny la respuesta (rag_consulta_log)
+BE -> BE : restituye los valores reales\ncon la tabla y la descarta
+BE --> FE : sugerencias (sin guardar)
+FE --> U : sugerencias con marca «IA»
+U -> FE : acepta, edita o descarta
+FE -> BE : confirma las aceptadas
+BE -> DB : guarda los riesgos\n(sugerido_por_ia = TRUE)
+
+' La nota ocupa todo el ancho: sin esto se ajustaría a 240 px y partiría las líneas escritas a mano.
+skinparam wrapWidth 1200
+note over U, GEM
+  **Enmascarado (RNF-07).** El backend conoce los valores sensibles por la columna en que se guardan
+  (razón social de la entidad y de sus competidores, equipo del encargo, nombres y códigos de clientes)
+  y los reemplaza en todo el contexto por marcadores estables. Los montos no se enmascaran: sin los
+  nombres no identifican a nadie. La tabla de correspondencias nunca se guarda, así que ni el servicio
+  de IA ni Gemini ven datos reales.
+  Si el servicio de IA no responde, el sistema lo informa, descarta la tabla y el usuario continúa
+  manualmente. Los candidatos a partidas específicas del muestreo (4.2) siguen el mismo patrón.
+end note
+@enduml

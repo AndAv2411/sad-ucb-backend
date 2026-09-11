@@ -2,8 +2,13 @@ package bo.edu.ucb.saducb.modules.diccionario.dto;
 
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.entity.DiccionarioDocumento;
+import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
 import java.time.OffsetDateTime;
 
+/**
+ * admiteIa: si el documento se puede incorporar a la base de conocimiento de la IA (PDF o Word .docx).
+ * estadoIa: null si no forma parte de esa base. fragmentosIa: cuántos fragmentos tiene en ella.
+ */
 public record DiccionarioDocumentoResponse(
 		Long id,
 		CategoriaDiccionario categoria,
@@ -11,7 +16,10 @@ public record DiccionarioDocumentoResponse(
 		String descripcion,
 		String url,
 		Long subidoPor,
-		OffsetDateTime subidoEn) {
+		OffsetDateTime subidoEn,
+		boolean admiteIa,
+		EstadoIndexacionIa estadoIa,
+		Integer fragmentosIa) {
 
 	/** Para VIDEO, url es el enlace externo tal cual se guardó; para DOCUMENTO, el endpoint de descarga. */
 	public static DiccionarioDocumentoResponse desde(DiccionarioDocumento d) {
@@ -19,6 +27,15 @@ public record DiccionarioDocumentoResponse(
 				? d.getUrlStorage()
 				: "/api/v1/diccionario/" + d.getId() + "/download";
 		return new DiccionarioDocumentoResponse(
-				d.getId(), d.getCategoria(), d.getNombre(), d.getDescripcion(), url, d.getSubidoPor(), d.getSubidoEn());
+				d.getId(),
+				d.getCategoria(),
+				d.getNombre(),
+				d.getDescripcion(),
+				url,
+				d.getSubidoPor(),
+				d.getSubidoEn(),
+				d.admiteIa(),
+				d.getEstadoIa(),
+				d.getFragmentosIa());
 	}
 }

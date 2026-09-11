@@ -1,0 +1,80 @@
+@startuml
+!pragma layout smetana
+!include estilo.iuml
+hide empty members
+
+class Usuario <<definida en otro diagrama>>
+class Proyecto <<definida en otro diagrama>>
+class Fase <<definida en otro diagrama>>
+
+package "Seguimiento y soporte" {
+  class Notificacion {
+    - mensaje : String
+    - leido : boolean
+    - creadoEn : OffsetDateTime
+  }
+  class Evaluacion {
+    - nota : BigDecimal «0 a 100»
+    - comentario : String [0..1]
+    - evaluadoPor : Usuario
+    - creadoEn : OffsetDateTime
+  }
+  class AuditoriaLog <<solo inserción>> {
+    - accion : String
+    - detalle : JSON
+    - creadoEn : OffsetDateTime
+  }
+  class DiccionarioDocumento {
+    - categoria : CategoriaDiccionario
+    - nombre : String
+    - descripcion : String [0..1]
+    - urlStorage : String
+    - tipoMime : String [0..1]
+    - nombreArchivoOriginal : String [0..1]
+    - subidoPor : Usuario
+    - subidoEn : OffsetDateTime
+  }
+  enum CategoriaDiccionario {
+    DOCUMENTO
+    VIDEO
+  }
+}
+
+package "IA y RAG (por implementar)" {
+  class RagConsultaLog <<solo inserción>> {
+    - tipoConsulta : String
+    - prompt : String
+    - respuesta : String
+    - creadoEn : OffsetDateTime
+  }
+  class NiaFragmento <<escrita por el servicio de IA>> {
+    - titulo : String
+    - contenido : String
+    - embedding : vector(384)
+    - niaReferencia : String
+    - creadoEn : OffsetDateTime
+  }
+}
+
+Notificacion "0..*" --> "1" Usuario : destinatario >
+Notificacion "0..*" --> "0..1" Proyecto
+Notificacion "0..*" --> "0..1" Fase
+Proyecto "1" *-- "0..*" Evaluacion
+Evaluacion "0..*" --> "1" Usuario : evaluado >
+AuditoriaLog "0..*" --> "0..1" Usuario : autor >
+AuditoriaLog "0..*" --> "0..1" Proyecto
+RagConsultaLog "0..*" --> "0..1" Usuario
+RagConsultaLog "0..*" --> "0..1" Proyecto
+' Solo diagramación: apila el paquete de IA debajo del de seguimiento para que el diagrama no sea tan ancho.
+Evaluacion -[hidden]down-> RagConsultaLog
+AuditoriaLog -[hidden]down-> NiaFragmento
+
+note bottom of RagConsultaLog
+  tipoConsulta: SUGERENCIA_RIESGO
+  o CANDIDATO_MUESTREO
+end note
+note bottom of NiaFragmento
+  Índice HNSW por
+  similitud coseno
+end note
+@enduml

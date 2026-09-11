@@ -104,7 +104,7 @@ Ambos servicios comparten la misma base de datos. Para evitar corrupción y cond
 
 | Tabla | Escribe | Lee |
 |---|---|---|
-| `nia_fragmento` (embeddings) | **Servicio Python** (indexación y retrieval) | Solo Python |
+| `nia_fragmento` (embeddings) | **Servicio Python** (indexación y retrieval). Única excepción: el `ON DELETE CASCADE` de `documento_id` (V17) borra los fragmentos cuando Spring elimina el documento del diccionario | Solo Python |
 | `rag_consulta_log` | **Spring Boot** (registra la consulta al recibir la respuesta) | Spring Boot |
 | Las otras 26 tablas | **Spring Boot** | Spring Boot |
 
@@ -280,11 +280,23 @@ POST /ia/candidatos-muestreo
   { elementos: [ {numero_fila, codigo, cliente, saldo} ], materialidad }
   → { candidatos: [ { numero_fila, motivo } ], prompt_usado }
 
-POST /ia/indexar-nia        (solo superadmin, carga inicial de NIA)
-GET  /health
+POST   /ia/documentos/{documento_id}   multipart, parte "archivo" (PDF o Word .docx)
+  → { fragmentos }        reemplaza de forma atómica los fragmentos previos de ese documento
+DELETE /ia/documentos/{documento_id}
+  → { eliminados }        idempotente: 200 con 0 si no había fragmentos
+GET    /health
 ```
 
 Recomendaciones para el cliente HTTP en Spring: usa `RestClient` (Spring 6+) con timeout explícito (la IA puede tardar), reintentos limitados, y **degradación elegante** — si el servicio de IA está caído, el usuario debe poder seguir trabajando manualmente. La IA es un asistente opcional, nunca un bloqueante del flujo.
+
+> **[ACTUALIZACIÓN 2026-09-11] Base de conocimiento de la IA gestionada desde el diccionario.** En vez de una carga inicial única (el antiguo `POST /ia/indexar-nia`, reemplazado en el contrato de arriba), el SUPERADMIN elige desde el diccionario (Figura 18) qué documentos consulta la IA: `POST /api/v1/diccionario/{id}/ia` los incorpora o reindexa, y `DELETE /api/v1/diccionario/{id}/ia` los retira. Solo se admiten PDF o Word `.docx` (campo `admiteIa` del listado). Así la IA cita lo mismo que el estudiante puede abrir, y la base se actualiza sin programador. Lo que el servicio Python tiene que respetar:
+>
+> - **Esquema (V17):** `nia_fragmento.documento_id` (NOT NULL, FK a `diccionario_documento` con `ON DELETE CASCADE`) y, en `diccionario_documento`, `estado_ia` (`NULL`/`INDEXANDO`/`INDEXADO`/`ERROR`) y `fragmentos_ia`. El estado lo lleva Spring y los fragmentos solo Python. Única excepción a "un solo escritor": el cascade borra los fragmentos al eliminar el documento, aunque el servicio de IA esté caído.
+> - **Reemplazo atómico:** reindexar un documento borra sus fragmentos e inserta los nuevos en una sola transacción. Si falla, quedan los anteriores, y Spring conserva `fragmentos_ia`.
+> - **Síncrono:** Spring espera la respuesta dentro de la misma petición (`sad-ucb.ia.timeout-respuesta`, 5 min por defecto). En Cloud Run, con CPU solo durante las peticiones, el trabajo en segundo plano después de responder se queda sin CPU; por eso no hay colas. El timeout de petición de Cloud Run tiene que ser mayor que ese tope, tanto en el backend como en el servicio de IA.
+> - **Errores:** 400/413/415/422 con `{"detail": "..."}` (el formato de FastAPI) describen un problema del documento, y ese `detail` le llega al usuario como 400 "Documento no procesable". Cualquier otra respuesta, un timeout o la falta de conexión se traducen a 503 "Servicio de IA no disponible".
+> - **Modelo de embeddings:** `vector(384)` fija la dimensión. Las NIA están en español, así que conviene un modelo multilingüe de 384 dimensiones (`paraphrase-multilingual-MiniLM-L12-v2`) en lugar de `all-MiniLM-L6-v2`, entrenado casi solo en inglés.
+> - **Configuración:** `SAD_UCB_IA_URL` (vacía = IA deshabilitada: `IaNoConfiguradaClient` responde 503) y `SAD_UCB_IA_TIMEOUT_RESPUESTA`. El cliente vive en `shared/ia/` (`IaClient`, `HttpIaClient`) y es el mismo que usarán los dos puntos del candado.
 
 ---
 
