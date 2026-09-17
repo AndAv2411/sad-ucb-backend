@@ -217,6 +217,42 @@ class ProyectoControllerTest {
 		assertThat(listaAdmin).contains(marcaB);
 	}
 
+	// El listado y el panel traen el progreso de cada proyecto (2026-09-16): cuántas sub-fases hay, cuántas se
+	// aprobaron y cuántas se iniciaron (estado != null, aprobadas incluidas).
+	@Test
+	void listadoYPanelTraenElProgresoDeFases() throws Exception {
+		Usuario operativo = crearUsuario(RolSistema.USUARIO);
+		String tokenOperativo = token(operativo.getEmail());
+		Long proyectoId = crearProyecto(tokenOperativo, "SENIOR", "[]");
+		Usuario revisor = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + tokenOperativo)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())))
+				.andExpect(status().isCreated());
+		String tokenRevisor = token(revisor.getEmail());
+
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		// 1.1 aprobada, 1.2 preparada, el resto sin iniciar.
+		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/preparar").header("Authorization", "Bearer " + tokenOperativo));
+		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/v1/fases/" + fases.get(1).getId() + "/preparar").header("Authorization", "Bearer " + tokenOperativo))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + tokenOperativo))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].id").value(proyectoId))
+				.andExpect(jsonPath("$.content[0].fasesTotal").value(11))
+				.andExpect(jsonPath("$.content[0].fasesAprobadas").value(1))
+				.andExpect(jsonPath("$.content[0].fasesIniciadas").value(2));
+
+		mockMvc.perform(get("/api/v1/dashboard").header("Authorization", "Bearer " + tokenOperativo))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.proyectosRecientes[0].fasesAprobadas").value(1))
+				.andExpect(jsonPath("$.proyectosRecientes[0].fasesIniciadas").value(2));
+	}
+
 	private Long crearProyectoConDatos(String token, String nombre, String razonSocial) throws Exception {
 		String body = """
 				{"nombre":"%s","razonSocial":"%s","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\

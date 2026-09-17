@@ -1120,3 +1120,14 @@ A pedido del usuario. Materialidad, la configuración del muestreo y los riesgos
 
   Cada uno comprueba que con la versión devuelta se guarda, que con una vieja da 409 y que los datos no cambian. **Suite completa: 237 tests, 0 fallos.**
 - **Verificación en vivo** con el frontend: en las tres pantallas, la escritura de la otra persona queda intacta y aparece el aviso de conflicto.
+
+### Sesión 16 de septiembre — progreso de fases en el listado de proyectos (hecho desde la sesión del frontend)
+
+Pedido del usuario: un porcentaje de progreso total en `/proyectos`. Sin datos en el listado, el frontend habría tenido que pedir el índice de fases de cada proyecto de la página (10 peticiones más).
+
+- **`ProyectoListItemResponse`** suma `fasesTotal`, `fasesAprobadas` y `fasesIniciadas` (`estado != null`, aprobadas incluidas). Son conteos crudos a propósito: el frontend decide que el porcentaje cuenta aprobadas.
+  - `desde(Proyecto)` pasó a `desde(Proyecto, ProgresoFases)`; un `null` da ceros.
+- **`FaseRepository.contarProgreso`**: un `SELECT new ProgresoFases(...)` con `COUNT` y `SUM(CASE …)` agrupado por proyecto, sobre los ids de la página.
+  - `progresoPorProyecto` lo devuelve como mapa y evita la consulta si no hay ids.
+  - Lo usan `ProyectoService.listar` y `DashboardService.obtener`, así que `proyectosRecientes` también lo trae.
+- **Test:** `listadoYPanelTraenElProgresoDeFases` (1.1 aprobada y 1.2 preparada → 11 / 1 / 2 en el listado y en el panel). **Suite completa: 238 tests, 0 fallos.**

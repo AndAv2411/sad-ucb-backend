@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.modules.dashboard.service;
 
 import bo.edu.ucb.saducb.modules.dashboard.dto.DashboardResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.ProgresoFases;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.notificacion.repository.NotificacionRepository;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoListItemResponse;
 import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
@@ -19,15 +21,22 @@ public class DashboardService {
 
 	private final ProyectoRepository proyectoRepository;
 	private final NotificacionRepository notificacionRepository;
+	private final FaseRepository faseRepository;
 
-	public DashboardService(ProyectoRepository proyectoRepository, NotificacionRepository notificacionRepository) {
+	public DashboardService(
+			ProyectoRepository proyectoRepository,
+			NotificacionRepository notificacionRepository,
+			FaseRepository faseRepository) {
 		this.proyectoRepository = proyectoRepository;
 		this.notificacionRepository = notificacionRepository;
+		this.faseRepository = faseRepository;
 	}
 
 	public DashboardResponse obtener(Long usuarioId) {
 		List<Proyecto> misProyectos =
 				proyectoRepository.findRecientesPorMiembro(usuarioId, PageRequest.ofSize(PROYECTOS_RECIENTES));
+		Map<Long, ProgresoFases> progreso =
+				faseRepository.progresoPorProyecto(misProyectos.stream().map(Proyecto::getId).toList());
 
 		Map<String, Long> contadores = new LinkedHashMap<>();
 		for (EstadoProyecto estado : EstadoProyecto.values()) {
@@ -40,6 +49,10 @@ public class DashboardService {
 		long noLeidas = notificacionRepository.countByUsuarioIdAndLeidoFalse(usuarioId);
 
 		return new DashboardResponse(
-				misProyectos.stream().map(ProyectoListItemResponse::desde).toList(), contadores, noLeidas);
+				misProyectos.stream()
+						.map(p -> ProyectoListItemResponse.desde(p, progreso.get(p.getId())))
+						.toList(),
+				contadores,
+				noLeidas);
 	}
 }

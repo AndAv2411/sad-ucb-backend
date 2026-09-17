@@ -12,6 +12,7 @@ import bo.edu.ucb.saducb.common.exception.UltimoMiembroException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
 import bo.edu.ucb.saducb.modules.fase.FaseCatalogo;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseIndiceResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.ProgresoFases;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseResumenResponse;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
@@ -128,7 +129,9 @@ public class ProyectoService {
 				? proyectoRepository.buscar(patron, estado, periodoNormalizado, sinPeriodo, pageable)
 				: proyectoRepository.buscarPorMiembro(
 						usuarioId, patron, estado, periodoNormalizado, sinPeriodo, pageable);
-		return proyectos.map(ProyectoListItemResponse::desde);
+		Map<Long, ProgresoFases> progreso =
+				faseRepository.progresoPorProyecto(proyectos.map(Proyecto::getId).getContent());
+		return proyectos.map(p -> ProyectoListItemResponse.desde(p, progreso.get(p.getId())));
 	}
 
 	// GET /proyectos/periodos: mismo autoscoping que listar() — SUPERADMIN ve todos los períodos
