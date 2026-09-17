@@ -2,8 +2,10 @@ package bo.edu.ucb.saducb.common.exception;
 
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -54,7 +56,8 @@ class ErroresDeSpringMvcTest {
 		mockMvc.perform(delete("/api/v1/usuarios/").header("Authorization", "Bearer " + token))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.title").value("Ruta inexistente"))
-				.andExpect(jsonPath("$.detail").value(containsString("/api/v1/usuarios/")));
+				// La ruta pedida no se repite en la respuesta (criterio del 2026-09-16, ver GlobalExceptionHandler).
+				.andExpect(jsonPath("$.detail").value("La ruta solicitada no existe."));
 
 		mockMvc.perform(get("/api/v1/no-existe").header("Authorization", "Bearer " + token))
 				.andExpect(status().isNotFound())
@@ -80,6 +83,46 @@ class ErroresDeSpringMvcTest {
 						.content("{\"email\": "))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.status").value(400));
+	}
+
+	// Los tres siguientes fijan que los errores estándar de Spring MVC no devuelvan su mensaje crudo: en inglés,
+	// nombrando tipos de Java o repitiendo el valor recibido. Antes del 2026-09-16 lo hacían los tres.
+
+	@Test
+	void parametroFaltanteNoExponeElMensajeDeSpring() throws Exception {
+		String token = crearSuperadminYObtenerToken();
+
+		mockMvc.perform(multipart("/api/v1/diccionario").header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("Falta el parámetro 'categoria'."))
+				.andExpect(jsonPath("$.detail").value(not(containsString("Required"))))
+				.andExpect(jsonPath("$.detail").value(not(containsString("String"))));
+	}
+
+	@Test
+	void tipoDeContenidoNoSoportadoNoExponeElMensajeDeSpring() throws Exception {
+		String token = crearSuperadminYObtenerToken();
+
+		mockMvc.perform(post("/api/v1/diccionario")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(not(containsString("Content-Type"))))
+				.andExpect(jsonPath("$.detail").value(not(containsString("not supported"))));
+	}
+
+	@Test
+	void valorInvalidoNoSeRepiteEnLaRespuesta() throws Exception {
+		String token = crearSuperadminYObtenerToken();
+
+		mockMvc.perform(multipart("/api/v1/diccionario")
+						.param("categoria", "VALOR_QUE_NO_EXISTE")
+						.param("nombre", "x")
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("El parámetro 'categoria' tiene un valor inválido."))
+				.andExpect(jsonPath("$.detail").value(not(containsString("VALOR_QUE_NO_EXISTE"))));
 	}
 
 	private String crearSuperadminYObtenerToken() throws Exception {

@@ -1,6 +1,5 @@
 package bo.edu.ucb.saducb.common.exception;
 
-import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +19,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+/**
+ * Traduce excepciones a ProblemDetail.
+ *
+ * Criterio para el texto de {@code detail} (2026-09-16): **no exponer cómo está armado el sistema**. Nada de mensajes
+ * crudos de Spring en inglés (que nombran tipos de Java), rutas internas del storage ni valores recibidos devueltos
+ * tal cual. Lo que sirve para diagnosticar va al log del servidor; al cliente le llega lo justo para corregir la
+ * petición. Los nombres de parámetros sí se mencionan: son parte del contrato público de la API.
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -112,6 +119,9 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(ArchivoNoEncontradoException.class)
 	public ProblemDetail manejarArchivoNoEncontrado(ArchivoNoEncontradoException ex) {
+		// Un registro que apunta a un archivo inexistente es una inconsistencia que conviene investigar: la ruta va al
+		// log, no a la respuesta.
+		log.warn("Archivo referenciado en la base pero ausente en el storage: {}", ex.getRutaObjeto());
 		return problema(HttpStatus.NOT_FOUND, "Archivo no encontrado", ex.getMessage());
 	}
 
@@ -175,14 +185,23 @@ public class GlobalExceptionHandler {
 	// así que Spring no les da su status por defecto (415/400) automáticamente. Encontradas en
 	// POST /diccionario (multipart sin Content-Type correcto, sin campos, o con categoria inválida),
 	// pero son de aplicación general a cualquier endpoint con @RequestParam.
+	// Antes se devolvía ex.getMessage() tal cual: "Content-Type 'application/json' is not supported".
 	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
 	public ProblemDetail manejarMediaTypeNoSoportado(HttpMediaTypeNotSupportedException ex) {
-		return problema(HttpStatus.BAD_REQUEST, "Tipo de contenido no soportado", ex.getMessage());
+		return problema(
+				HttpStatus.BAD_REQUEST,
+				"Tipo de contenido no soportado",
+				"El formato de la petición no es el que espera esta operación.");
 	}
 
+	// Antes: "Required request parameter 'nombre' for method parameter type String is not present" — en inglés y
+	// nombrando el tipo de Java del parámetro.
 	@ExceptionHandler(MissingServletRequestParameterException.class)
 	public ProblemDetail manejarParametroFaltante(MissingServletRequestParameterException ex) {
-		return problema(HttpStatus.BAD_REQUEST, "Falta un parámetro requerido", ex.getMessage());
+		return problema(
+				HttpStatus.BAD_REQUEST,
+				"Falta un parámetro requerido",
+				"Falta el parámetro '" + ex.getParameterName() + "'.");
 	}
 
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -190,7 +209,9 @@ public class GlobalExceptionHandler {
 		return problema(
 				HttpStatus.BAD_REQUEST,
 				"Parámetro inválido",
-				"El parámetro '" + ex.getName() + "' recibió un valor inválido: " + ex.getValue());
+				// Sin devolver el valor recibido: repetir en la respuesta lo que mandó el cliente no le aporta nada y es
+				// una mala costumbre con entradas que nadie validó.
+				"El parámetro '" + ex.getName() + "' tiene un valor inválido.");
 	}
 
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
@@ -204,8 +225,8 @@ public class GlobalExceptionHandler {
 	// Ruta inexistente. Desde Spring 6 la barra final ya no equivale a la ruta sin ella (/usuarios/ no es /usuarios),
 	// y una ruta que no coincide con ningún endpoint se busca como recurso estático.
 	@ExceptionHandler(NoResourceFoundException.class)
-	public ProblemDetail manejarRutaInexistente(NoResourceFoundException ex, HttpServletRequest request) {
-		return problema(HttpStatus.NOT_FOUND, "Ruta inexistente", "La ruta " + request.getRequestURI() + " no existe.");
+	public ProblemDetail manejarRutaInexistente(NoResourceFoundException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Ruta inexistente", "La ruta solicitada no existe.");
 	}
 
 	// La ruta existe, pero no admite ese método. Va con el encabezado Allow, que la especificación de HTTP exige en un
@@ -215,7 +236,7 @@ public class GlobalExceptionHandler {
 		ProblemDetail problema = problema(
 				HttpStatus.METHOD_NOT_ALLOWED,
 				"Método no permitido",
-				"La ruta existe, pero no admite el método " + ex.getMethod() + ".");
+				"Esta operación no admite el método utilizado.");
 		return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(ex.getHeaders()).body(problema);
 	}
 
@@ -294,7 +315,7 @@ public class GlobalExceptionHandler {
 		return problema(
 				HttpStatus.INTERNAL_SERVER_ERROR,
 				"Error interno",
-				"Ocurrió un error inesperado. Si el problema persiste, contactá al equipo responsable del sistema.");
+				"Ocurrió un error inesperado. Si el problema persiste, contacta al equipo responsable del sistema.");
 	}
 
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {

@@ -74,7 +74,9 @@ public class JwtService {
 		}
 		String tipo = claims.get(CLAIM_TIPO, String.class);
 		if (!tipoEsperado.name().equals(tipo)) {
-			throw new TokenInvalidoException("El token no es del tipo esperado: " + tipoEsperado);
+			// Mismo mensaje que un token inválido o vencido: decir qué tipo se esperaba le explica a quien prueba
+			// tokens cómo distingue el sistema los access de los refresh.
+			throw new TokenInvalidoException("El token es inválido o expiró");
 		}
 		return claims;
 	}

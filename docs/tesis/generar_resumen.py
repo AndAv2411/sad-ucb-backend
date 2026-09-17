@@ -102,7 +102,7 @@ def puml_casos_de_uso():
 
 def tabla_actores(d):
     t = d.nueva_tabla("Actores del sistema", [3.4, 9.2, 3.4])
-    t.encabezado(["Actor", "Descripción", "Equivalencia en el diseño inicial"])
+    t.encabezado(["Actor", "Descripción", "Correspondencia en la cátedra"])
     for actor, descripcion, equivalencia in R.ACTORES:
         r = t.fila()
         t.escribir(r.cells[0], actor, negrita=True)

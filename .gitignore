@@ -36,3 +36,7 @@ build/
 
 ### SAD-UCB ###
 /data/
+
+# Documento de tesis: se guarda en la raíz para poder consultarlo, pero no se versiona.
+# El comodín cubre las tildes y las versiones siguientes (T2, T3...).
+/Avil*s_Camacho_Andr*s_*.pdf

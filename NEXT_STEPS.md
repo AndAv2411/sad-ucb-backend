@@ -8,10 +8,22 @@
 
 ## Estado actual
 
-**Última actualización:** 11 de septiembre de 2026
+**Última actualización:** 16 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
-**Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad)
-**Ojo:** `35f3bad` ("Correccion decimales") es el último commit: todo el código y las migraciones hasta `V16` están subidos. Queda sin commitear: la base de conocimiento de la IA gestionada desde el diccionario (migración `V17`, `shared/ia/`, `POST/DELETE /diccionario/{id}/ia`, 13 tests nuevos; 11 de septiembre), el arreglo de 404/405/400 en vez de 500 (`ErroresDeSpringMvcTest`, 3 tests) y `docs/tesis/` (10 y 11 de septiembre), con las fuentes regenerables del documento de tesis «Escenarios de casos de uso y diagramas UML actualizados»; ver "Notas de la última sesión". Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
+**Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos)
+**Ojo:** el último commit del backend es `79158df` («base de conocimiento de la IA desde el diccionario y 404/405/400 en vez de 500»), y el del frontend, `964486b`. El código, las migraciones hasta `V17` y la primera versión de `docs/tesis/` están subidos.
+
+Queda sin commitear **código** (16 de septiembre, hecho desde la sesión del frontend, ver "Notas de la última sesión"):
+- `GlobalExceptionHandler`, `ArchivoNoEncontradoException` y `JwtService`: los mensajes de error ya no exponen detalles internos;
+- `ErroresDeSpringMvcTest` actualizado y `ArchivoNoEncontradoExceptionTest` nuevo. Suite completa: 216 tests, 0 fallos.
+
+Y en `docs/tesis/` (11 de septiembre):
+- CU-05 renombrado a «Gestionar la base de conocimientos de la IA»;
+- las referencias al maquetado, con la numeración de la tesis (Figuras 15 a 37);
+- el modelo C4 (`uml/c4_*.puml`);
+- el generador de la Figura 2 (`figura_propuesta.py`).
+
+Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
 ### Completado
 
@@ -435,6 +447,7 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-09-11 | `nia_fragmento.documento_id` con `ON DELETE CASCADE` | Única excepción a "un solo escritor" en `nia_fragmento`: el cascade borra los fragmentos cuando Spring elimina el documento del diccionario, aunque la IA esté caída. El código Java nunca toca esa tabla |
 | 2026-09-11 | `IaClient` con dos implementaciones (`HttpIaClient`, `IaNoConfiguradaClient`) elegidas por `sad-ucb.ia.url`, sin `@ConditionalOnProperty` | Mismo patrón que `StorageService`. La propiedad siempre existe (vacía por defecto), así que la condición la daría por activa; se elige en `IaClientConfig`. Sin URL, la IA responde 503 (degradación elegante). El mismo cliente servirá para los dos puntos del candado |
 | 2026-09-11 | El multipart hacia la IA se arma con `LinkedMultiValueMap` + `HttpEntity`, no con `MultipartBodyBuilder` | `MultipartBodyBuilder` carga tipos de reactive-streams, que este backend no tiene: `NoClassDefFoundError` encontrado en los tests |
+| 2026-09-16 | El `detail` de los errores **no expone cómo está armado el sistema**: nada de mensajes crudos de Spring (en inglés y nombrando tipos de Java), rutas internas del storage ni valores recibidos devueltos tal cual. Lo que sirve para diagnosticar va al log | Pedido del usuario por seguridad, a partir del mismo cambio en el frontend (su mensaje de red decía "¿El backend está corriendo en :8080?"). Los nombres de parámetros **sí** se mencionan: son parte del contrato público de la API y sin ellos no se sabe qué corregir. El login ya cumplía: responde "Email o contraseña incorrectos" en los dos casos |
 
 ---
 
@@ -442,6 +455,8 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 
 Anota aquí lo que se dejó a medias para no olvidarlo.
 
+- [ ] **Decidir si registro e invitaciones deben dejar de confirmar qué correos tienen cuenta** (2026-09-16). `EmailYaRegistradoException` ("Ya existe un usuario registrado con el email…") en `POST /auth/register` y `UsuarioNoEncontradoPorEmailException` ("No existe una cuenta con el correo…") al invitar permiten averiguar qué correos están registrados. Se dejó igual a propósito: cambiarlo afecta cómo funcionan esas dos pantallas, así que es una decisión de producto del usuario, no un cambio de redacción
+- [ ] Los errores de Bean Validation salen con el mensaje por defecto en inglés ("must be less than or equal to 100"). No exponen nada interno. Si se traducen, **mantener el formato `campo: mensaje` separado por `;`**, que el frontend parsea para marcar cada campo
 - [x] ~~Validar todo el `pom.xml` contra Maven Central~~ — resuelto 2026-08-31: las 5 dependencias con versión fijada a mano (`springdoc-openapi-starter-webmvc-ui:3.1.0`, `jjwt-*:0.12.6`, `google-cloud-storage:2.42.0`, `poi-ooxml:5.4.0`, `caffeine:3.1.8`) existen y son resolubles — confirmado contra `repo1.maven.org/.../maven-metadata.xml` de cada una. El resto no tiene versión propia (la gestiona el BOM de `spring-boot-starter-parent:4.1.0`). Gaps frente a la última versión real: springdoc al día; jjwt/poi/caffeine un minor atrás; `google-cloud-storage` bastante atrás (2.42.0 vs 2.72.0, pero nunca se probó contra un bucket real, ver el ítem de deuda técnica de GCS). Decisión: no actualizar sin una razón concreta — todo funciona y está probado con las versiones actuales, y subir de versión cerca del deadline es riesgo sin beneficio claro
 - [x] ~~Definir la escala de nota en `evaluacion`~~ — resuelto 2026-08-28 (escala 0-100) e implementado en el Sprint 7A: migración `V5` amplía `nota` a `NUMERIC(5,2)` y agrega el `CHECK`
 - [x] ~~Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo~~ — resuelto 2026-08-26 analizando tres Excel reales de la cátedra (dos casos prácticos de MUM + un ejemplo de ranking aleatorio); ver detalle en la sección del Sprint 6 arriba
@@ -985,3 +1000,42 @@ Se agregaron tres handlers en `GlobalExceptionHandler`, de la misma familia que 
 - Ningún "Error no controlado" en el log de la corrida.
 
 La app quedó detenida.
+
+**Misma sesión — correcciones de consistencia del documento de tesis.** El usuario dejó el perfil T2 en la raíz del repo (`Avilés_Camacho_Andrés_T2_Perfil.pdf`, sin versionar). Pidió detectar lo que no coincide con el sistema, cambiando solo la redacción de requerimientos e historias de usuario y sin mencionar cambios.
+
+El entregable es `Downloads\SAD-UCB_Correcciones_de_consistencia.docx`, generado por un script del scratchpad. Para cada apartado da el subtítulo real y el texto recomendado, e incluye las tablas RF, RNF y HU completas y las figuras nuevas.
+
+Cambios en `docs/tesis`:
+- **CU-05:** pasa a llamarse «Gestionar la base de conocimientos de la IA», como el objetivo 3, y cita HU-22, que ahora describe esa función.
+- **`datos/resumen.py`:**
+  - cita el maquetado con la numeración de la tesis (Figuras 15 a 37), respetando el orden en que las pantallas están en el documento: 34 carga de población, 35 configuración de muestreo, 36 resultado de la muestra y 37 población importada;
+  - sus textos no aluden a versiones anteriores del diseño;
+  - la tabla de actores usa la columna «Correspondencia en la cátedra».
+- **Referencias de los escenarios revisadas una a una:** HU-03 (definición del encargo) pasó de CU-07 a CU-06, CU-04 cita HU-20 por el registro de la eliminación en la bitácora y CU-01 cita las Figuras 15 a 17 y 30. Con eso, los 13 RF y las 23 HU quedan citados por algún caso de uso.
+- **Las quince tablas de escenarios (13 a 27) van completas en el documento de correcciones**, generadas desde `datos/resumen.py`, en vez de una lista de reemplazos de números de figura.
+- **Modelo C4 nuevo:** `c4/workspace.dsl`, en Structurizr DSL, que es la herramienta con la que el usuario hizo los diagramas originales. Se valida con `structurizr-cli` y se exporta desde Structurizr Lite; el comando está en el README. El nivel 4 son los diagramas de clases.
+
+Pendiente del usuario:
+- aplicar las correcciones en el documento;
+- rehacer el BPMN en Bizagi, sin habilitación secuencial de fases;
+- confirmar con la cátedra las NIA del alcance (315, 320, 330, 500 y 530).
+
+También se regeneró la Figura 2 («Propuesta de solución») con el texto de las correcciones. La genera `docs/tesis/figura_propuesta.py`, con Pillow y la fuente Calibri de Windows, y la deja en `build/figuras/`.
+
+**Sesión 16 de septiembre — mensajes de error sin detalles internos (hecho desde la sesión del frontend).** El usuario pidió, por seguridad, que el mensaje del frontend sin conexión dejara de decir "¿El backend está corriendo en :8080?", y después que se corrigiera lo mismo en los mensajes que genera este backend. Se editó este repo directamente; `GlobalExceptionHandler.java` no tenía cambios pendientes de otra sesión.
+
+Cambios en `GlobalExceptionHandler` (con una nota del criterio sobre la clase):
+- `MissingServletRequestParameterException`: de "Required request parameter 'nombre' for method parameter type String is not present" a "Falta el parámetro 'nombre'.";
+- `HttpMediaTypeNotSupportedException`: de "Content-Type '…' is not supported" a "El formato de la petición no es el que espera esta operación.";
+- `MethodArgumentTypeMismatchException`: ya no repite el valor recibido ("El parámetro 'categoria' tiene un valor inválido.");
+- `NoResourceFoundException`: ya no repite la ruta pedida ("La ruta solicitada no existe."); se quitó el `HttpServletRequest` que solo servía para eso;
+- `HttpRequestMethodNotSupportedException`: "Esta operación no admite el método utilizado." (sigue mandando el encabezado `Allow`);
+- el catch-all del 500: "contactá" → "contacta".
+
+Dos más, encontrados revisando los mensajes de todas las excepciones:
+- **`ArchivoNoEncontradoException` devolvía la ruta interna del archivo en el storage.** Ahora el mensaje es "No se encontró el archivo solicitado." y la ruta queda en `getRutaObjeto()`; el handler la deja en el log con `log.warn`, que es donde sirve;
+- `JwtService`: un token del tipo equivocado decía qué tipo esperaba. Ahora usa el mismo "El token es inválido o expiró" que un token inválido o vencido.
+
+Tests: `ErroresDeSpringMvcTest` ya no espera la ruta en la respuesta, y suma tres casos (parámetro faltante, tipo de contenido y valor inválido) que fallan si vuelve a filtrarse el mensaje de Spring o el valor recibido. `ArchivoNoEncontradoExceptionTest` es nuevo. **Suite completa: 216 tests, 0 fallos.** Verificado también contra la app en vivo: `devtools` la reinició al recompilar y los seis casos responden los mensajes nuevos.
+
+Quedó anotado en deuda técnica lo que no se tocó a propósito: la enumeración de correos en registro e invitaciones (decisión de producto) y los mensajes de validación en inglés.

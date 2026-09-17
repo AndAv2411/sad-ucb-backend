@@ -29,6 +29,8 @@ Se regeneran igual (ver abajo), cambiando `generar.py` por `generar_resumen.py`.
 | `datos/trazabilidad.py` | RF-01..RF-13 y HU-01..HU-23 del documento de tesis → CU, y lo que queda fuera del catálogo |
 | `datos/textos.py`, `datos/diagramas.py` | Prosa del documento y metadatos de los diagramas UML actualizados |
 | `uml/*.puml` | Diagramas escritos a mano: clases (3), secuencia IA/RAG, secuencia MPA, despliegue |
+| `figura_propuesta.py` | Figura 2 de la tesis («Propuesta de solución»), con Pillow y la fuente Calibri de Windows; sale en `build/figuras/` |
+| `c4/workspace.dsl` | Modelo C4 en Structurizr DSL, niveles 1 a 3 (Figuras 12 a 14 de la tesis); el nivel 4 son los diagramas de clases. Es la versión que va al documento: se abre con Structurizr Lite (`docker run --rm -p 8080:8080 -v "RUTA/docs/tesis/c4:/usr/local/structurizr" structurizr/structurizr-lite`) y se exporta el PNG desde el navegador |
 | `generar.py` | Genera los diagramas de casos de uso, renderiza todo con PlantUML y arma el `.docx` |
 
 Los códigos CU **no se escriben a mano**: se asignan por orden de aparición. En los textos, un caso de uso se cita como
