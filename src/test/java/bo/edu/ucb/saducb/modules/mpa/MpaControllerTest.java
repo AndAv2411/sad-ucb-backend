@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.mpa;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -227,22 +228,140 @@ class MpaControllerTest {
 				.andExpect(jsonPath("$.fechaBloqueo").doesNotExist());
 	}
 
-	// Subir la version final marca bloqueado=true automaticamente (decision confirmada con el usuario).
-	@Test
-	void subirFinalMarcaBloqueado() throws Exception {
-		Escenario e = armarEscenario();
-		MockMultipartFile archivo = new MockMultipartFile("archivo", "mpa-final.docx",
+	private MockMultipartFile docx(String nombre) {
+		return new MockMultipartFile("archivo", nombre,
 				"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "contenido".getBytes());
+	}
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
-						.file(archivo)
+	private String revisor(Escenario e) throws Exception {
+		Usuario revisor = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())));
+		return token(revisor.getEmail());
+	}
+
+	private Long idUltimaVersionFinal(Escenario e) throws Exception {
+		String lista = mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias")
+						.param("contexto", "MPA_FINAL")
+						.param("faseId", e.faseId().toString())
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return ((Number) JsonPath.read(lista, "$[0].id")).longValue();
+	}
+
+	// Subir la versión final ya no bloquea (decisión del usuario, 2026-09-16): un documento equivocado se puede
+	// borrar y reemplazar mientras la sub-fase no esté preparada.
+	@Test
+	void subirFinalNoBloqueaYSePuedeCorregir() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+						.file(docx("equivocado.docx"))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.bloqueado").value(false))
+				.andExpect(jsonPath("$.fechaBloqueo").doesNotExist());
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + idUltimaVersionFinal(e)).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+						.file(docx("correcto.docx"))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.bloqueado").value(false));
+	}
+
+	// Preparar la sub-fase bloquea el MPA: ni subir (por /mpa/final ni por /evidencias) ni borrar la versión final.
+	@Test
+	void prepararBloqueaLaVersionFinal() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+				.file(docx("mpa-final.docx"))
+				.header("Authorization", "Bearer " + e.token()));
+		Long versionId = idUltimaVersionFinal(e);
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.bloqueado").value(true))
 				.andExpect(jsonPath("$.fechaBloqueo").isNotEmpty());
 
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+						.file(docx("otra.docx"))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("MPA bloqueado"));
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(docx("por-el-generico.docx"))
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "MPA_FINAL")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isConflict());
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + versionId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("MPA bloqueado"));
+	}
+
+	// Una observación del revisor desbloquea el MPA: es justo cuando el equipo tiene que poder reemplazar el documento.
+	@Test
+	void observarDesbloqueaElMpa() throws Exception {
+		Escenario e = armarEscenario();
+		String tokenRevisor = revisor(e);
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+				.file(docx("mpa-final.docx"))
+				.header("Authorization", "Bearer " + e.token()));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/observar")
+						.header("Authorization", "Bearer " + tokenRevisor)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"comentario\":\"Subieron la versión sin firmar\"}"))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.bloqueado").value(false));
+		mockMvc.perform(delete("/api/v1/evidencias/" + idUltimaVersionFinal(e)).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+						.file(docx("mpa-firmado.docx"))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk());
+	}
+
+	// Aprobada, el MPA sigue bloqueado (y el resto del contenido también, por validarNoAprobada).
+	@Test
+	void aprobadaSigueBloqueado() throws Exception {
+		Escenario e = armarEscenario();
+		String tokenRevisor = revisor(e);
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor));
+
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.bloqueado").value(true));
+	}
+
+	// Sobre otra sub-fase preparada, las evidencias que no son MPA_FINAL se siguen pudiendo subir como antes.
+	@Test
+	void elBloqueoNoAlcanzaAOtrasEvidencias() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase51 = faseId(e.proyectoId(), "5.1");
+		mockMvc.perform(post("/api/v1/fases/" + fase51 + "/preparar").header("Authorization", "Bearer " + e.token()));
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(docx("programa.docx"))
+						.param("faseId", fase51.toString())
+						.param("contexto", "PROGRAMA_AUDITORIA")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
 	}
 
 	// Con la fase 5.2 ya APROBADO, subir el MPA final queda bloqueado por validarNoAprobada — 409.

@@ -22,6 +22,8 @@ import bo.edu.ucb.saducb.modules.muestreo.entity.TipoMuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -31,10 +33,12 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -53,6 +57,9 @@ public class MuestreoService {
 	private final EvidenciaService evidenciaService;
 	private final PoblacionExcelParser poblacionExcelParser;
 	private final long maxTamanoBytes;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public MuestreoService(
 			MuestreoRepository muestreoRepository,
@@ -167,6 +174,10 @@ public class MuestreoService {
 			nuevo.setFaseId(faseId);
 			return nuevo;
 		});
+		if (request.version() != null && !Objects.equals(request.version(), muestreo.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para la configuración de muestreo de la fase " + faseId + " no coincide con la actual.");
+		}
 		muestreo.setValorMonetarioPoblacion(request.valorMonetarioPoblacion());
 		muestreo.setMaterialidadEjecucion(request.materialidadEjecucion());
 		muestreo.setFactorConfianza(request.factorConfianza());
@@ -178,7 +189,10 @@ public class MuestreoService {
 		// Cambiar la configuración invalida cualquier muestra ya calculada, igual que un re-upload de población.
 		muestreo.setIntervaloMuestreoCalculado(null);
 		muestreo.setTamanoMuestra(null);
-		muestreo = muestreoRepository.save(muestreo);
+		muestreo = muestreoRepository.saveAndFlush(muestreo);
+		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta tiene que ser la que el
+		// próximo PUT va a comparar (mismo motivo que en EntornoExternoService).
+		entityManager.refresh(muestreo);
 		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
 
 		return mapearConfiguracion(muestreo);
@@ -272,7 +286,7 @@ public class MuestreoService {
 		faseService.validarNoAprobada(faseId);
 		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseThrow(() -> new MuestreoNoEncontradoException(faseId));
 		if (muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId()).isEmpty()) {
-			throw new MuestreoConfiguracionInvalidaException("Ejecutá el muestreo antes de confirmarlo.");
+			throw new MuestreoConfiguracionInvalidaException("Ejecuta el muestreo antes de confirmarlo.");
 		}
 		return obtenerResultado(faseId);
 	}
@@ -323,7 +337,8 @@ public class MuestreoService {
 				m.getReduccionRiesgoPruebasControles(),
 				m.getReduccionRiesgoOtrosProcedimientos(),
 				m.getIntervaloMuestreoCalculado(),
-				m.getTamanoMuestra());
+				m.getTamanoMuestra(),
+				m.getActualizadoEn());
 	}
 
 	private void validarArchivoXlsx(MultipartFile archivo) {

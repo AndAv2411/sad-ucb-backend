@@ -8,9 +8,13 @@ import bo.edu.ucb.saducb.modules.riesgo.dto.RiesgoRequest;
 import bo.edu.ucb.saducb.modules.riesgo.dto.RiesgoResponse;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +23,9 @@ public class RiesgoService {
 
 	private final RiesgoRepository riesgoRepository;
 	private final FaseService faseService;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public RiesgoService(RiesgoRepository riesgoRepository, FaseService faseService) {
 		this.riesgoRepository = riesgoRepository;
@@ -39,6 +46,9 @@ public class RiesgoService {
 		r.setFaseId(faseId);
 		copiarCampos(r, request);
 		riesgoRepository.saveAndFlush(r);
+		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta tiene que ser la que el
+		// próximo PUT va a comparar (mismo motivo que en EntornoExternoService).
+		entityManager.refresh(r);
 		return RiesgoResponse.desde(r);
 	}
 
@@ -46,8 +56,13 @@ public class RiesgoService {
 	public RiesgoResponse actualizar(Long riesgoId, RiesgoRequest request) {
 		Riesgo r = obtenerRiesgo(riesgoId);
 		faseService.validarNoAprobada(r.getFaseId());
+		if (request.version() != null && !Objects.equals(request.version(), r.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para el riesgo " + riesgoId + " no coincide con la actual.");
+		}
 		copiarCampos(r, request);
 		riesgoRepository.saveAndFlush(r);
+		entityManager.refresh(r);
 		return RiesgoResponse.desde(r);
 	}
 

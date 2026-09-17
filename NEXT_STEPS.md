@@ -11,9 +11,9 @@
 **Última actualización:** 16 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** el último commit del backend es `42de6bc` («Emails sin distinguir mayúsculas en registro, login, cuentas e invitaciones»).
+**Ojo:** el último commit del backend es `7aa9661` («Invalidar la caché de membresía al cambiar miembros»).
 
-Queda sin commitear (16 de septiembre, ver "Notas de la última sesión"): **invalidación de `ProyectoMembresiaCache`** — `ProyectoMembresiaCache.invalidar`, sus llamadas en `ProyectoService` (crear, agregar miembro, cambiar rol, quitar miembro) e `InvitacionService.aceptar`, un comentario en `CacheConfig` y `ProyectoMembresiaCacheInvalidacionTest`. Suite completa: 230 tests, 0 fallos.
+Queda sin commitear (16 de septiembre, ver "Notas de la última sesión"): **el MPA se bloquea al preparar la 5.2, no al subir** — `MpaService` (estado derivado de la fase), `MpaBloqueadoException` y su handler, la validación en `EvidenciaService`, la documentación de `MpaController`, `MpaControllerTest`, y **borrados** `mpa/entity/Mpa.java` y `mpa/repository/MpaRepository.java`. Además, **bloqueo optimista en materialidad, configuración de muestreo y riesgo** — `version` en `MaterialidadRequest/Response`, `MuestreoConfiguracionRequest/Response`, `RiesgoRequest/Response`, la comparación en los tres servicios y un test por módulo. Suite completa: 237 tests, 0 fallos.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -441,6 +441,8 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-09-11 | El multipart hacia la IA se arma con `LinkedMultiValueMap` + `HttpEntity`, no con `MultipartBodyBuilder` | `MultipartBodyBuilder` carga tipos de reactive-streams, que este backend no tiene: `NoClassDefFoundError` encontrado en los tests |
 | 2026-09-16 | El `detail` de los errores **no expone cómo está armado el sistema**: nada de mensajes crudos de Spring (en inglés y nombrando tipos de Java), rutas internas del storage ni valores recibidos devueltos tal cual. Lo que sirve para diagnosticar va al log | Pedido del usuario por seguridad, a partir del mismo cambio en el frontend (su mensaje de red decía "¿El backend está corriendo en :8080?"). Los nombres de parámetros **sí** se mencionan: son parte del contrato público de la API y sin ellos no se sabe qué corregir. El login ya cumplía: responde "Email o contraseña incorrectos" en los dos casos |
 | 2026-09-16 | `ProyectoMembresiaCache` se invalida a mano en cada cambio de membresía, dos veces: al momento y al confirmar la transacción. El TTL de 60 s queda solo como red de seguridad | Hasta ahora nunca se invalidaba: quitar a alguien le dejaba un minuto de acceso, un rol cambiado seguía rigiendo el anterior y quien consultó un proyecto antes de aceptar la invitación recibía 403 durante un minuto. No es `@CacheEvict` porque descarta una sola vez y antes del commit; en ese intervalo una petición concurrente todavía lee la fila vieja y la vuelve a cachear |
+| 2026-09-16 | **El MPA se bloquea al preparar la sub-fase 5.2, no al subir la versión final**. `GET /mpa` deriva `bloqueado` del estado de la fase (`PREPARADO`/`APROBADO`, `fechaBloqueo` = `preparadoEn`); con la fase `PREPARADO`, subir o borrar una evidencia `MPA_FINAL` responde 409 "MPA bloqueado"; observar desbloquea. Reemplaza la decisión anterior («subir marca bloqueado automáticamente», confirmada con el usuario en el Sprint 7) | Decisión del usuario: por error humano se puede subir el documento equivocado, y quedaba como el final. Derivarlo en vez de guardarlo evita que se desincronice y hace que la observación desbloquee sola. El control va en `EvidenciaService` para que rija también por `/evidencias`. Antes `bloqueado` no impedía nada: solo era una marca |
+| 2026-09-16 | **Bloqueo optimista con `version` también en materialidad (4.1), configuración de muestreo (4.2) y edición de riesgo (4.3)**, con el mismo contrato que 1.1–2.2: `version` opcional en el request, 409 "Conflicto de edición" sin escribir si no coincide, `null` no compara | Esas tres entidades tenían `@Version` pero el DTO no la llevaba, así que solo se detectaban escrituras simultáneas en vuelo y en el resto ganaba el último sin aviso. Se descartó el bloqueo pesimista (se traba si alguien abandona la edición) y la coedición en tiempo real (desproporcionado). En muestreo la fila también cambia al subir población o ejecutar: eso hecho por otro cuenta como conflicto, a propósito |
 
 ---
 
@@ -449,6 +451,7 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 Anota aquí lo que se dejó a medias para no olvidarlo.
 
 - [ ] **Decidir si registro e invitaciones deben dejar de confirmar qué correos tienen cuenta** (2026-09-16). `EmailYaRegistradoException` ("Ya existe un usuario registrado con el email…") en `POST /auth/register` y `UsuarioNoEncontradoPorEmailException` ("No existe una cuenta con el correo…") al invitar permiten averiguar qué correos están registrados. Se dejó igual a propósito: cambiarlo afecta cómo funcionan esas dos pantallas, así que es una decisión de producto del usuario, no un cambio de redacción
+- [ ] **La tabla `mpa` del baseline quedó sin uso** (2026-09-16): el estado del MPA se deriva de la fase y se borraron su entidad y su repositorio. Las filas existentes no se leen. Quitarla necesita una migración nueva, que requiere el visto bueno del usuario; mientras tanto no molesta (`ddl-auto: validate` solo valida tablas mapeadas)
 - [ ] Los errores de Bean Validation salen con el mensaje por defecto en inglés ("must be less than or equal to 100"). No exponen nada interno. Si se traducen, **mantener el formato `campo: mensaje` separado por `;`**, que el frontend parsea para marcar cada campo
 - [x] ~~Validar todo el `pom.xml` contra Maven Central~~ — resuelto 2026-08-31: las 5 dependencias con versión fijada a mano (`springdoc-openapi-starter-webmvc-ui:3.1.0`, `jjwt-*:0.12.6`, `google-cloud-storage:2.42.0`, `poi-ooxml:5.4.0`, `caffeine:3.1.8`) existen y son resolubles — confirmado contra `repo1.maven.org/.../maven-metadata.xml` de cada una. El resto no tiene versión propia (la gestiona el BOM de `spring-boot-starter-parent:4.1.0`). Gaps frente a la última versión real: springdoc al día; jjwt/poi/caffeine un minor atrás; `google-cloud-storage` bastante atrás (2.42.0 vs 2.72.0, pero nunca se probó contra un bucket real, ver el ítem de deuda técnica de GCS). Decisión: no actualizar sin una razón concreta — todo funciona y está probado con las versiones actuales, y subir de versión cerca del deadline es riesgo sin beneficio claro
 - [x] ~~Definir la escala de nota en `evaluacion`~~ — resuelto 2026-08-28 (escala 0-100) e implementado en el Sprint 7A: migración `V5` amplía `nota` a `NUMERIC(5,2)` y agrega el `CHECK`
@@ -1069,3 +1072,51 @@ Lo encontró el frontend al arreglar un bug suyo: abrir la notificación de una 
   - **Comprobado que detectan el bug:** con `invalidar` desactivado fallan los 4.
   - **Suite completa: 230 tests, 0 fallos.**
 - **Verificación en vivo** con el frontend: invitación pendiente → aviso → diálogo → aceptar → detalle del proyecto sin 403.
+
+### Sesión 16 de septiembre — el MPA se bloquea al preparar, no al subir (hecho desde la sesión del frontend)
+
+Pedido del usuario: por error humano se puede subir el documento equivocado, y `POST /mpa/final` bloqueaba el MPA en el mismo paso. Ahora el bloqueo llega al marcar la sub-fase como preparada, y el frontend lo confirma antes nombrando los archivos que se entregan.
+
+- **Hallazgo:** `mpa.bloqueado` no impedía nada. Era solo una marca: se podía seguir subiendo y borrando versiones finales con el MPA "bloqueado". Lo único que frenaba cambios era `validarNoAprobada`.
+- **`MpaService`:**
+  - `obtenerEstado` deriva el bloqueo de la fase: `true` con `PREPARADO` o `APROBADO`, y `fechaBloqueo = preparadoEn`.
+  - `subirFinal` solo delega en `EvidenciaService.subir` y devuelve el estado.
+  - La observación del revisor desbloquea sola, sin código aparte.
+- **`EvidenciaService.validarMpaNoBloqueado`:** con contexto `MPA_FINAL` y fase `PREPARADO`, lanza `MpaBloqueadoException` (409, "MPA bloqueado").
+  - Se llama en los dos `subir` y en `eliminar`, así que rige también por `/evidencias`.
+  - `APROBADO` sigue cubierto por `validarNoAprobada`.
+  - No alcanza a otros contextos ni a otras sub-fases.
+- **Borrados** `Mpa.java` y `MpaRepository.java`, que quedaron sin uso. La tabla sigue en la base; anotado en deuda técnica.
+- **Tests** en `MpaControllerTest`: 5 nuevos en lugar de `subirFinalMarcaBloqueado`.
+  - `subirFinalNoBloqueaYSePuedeCorregir`: sube, borra y vuelve a subir.
+  - `prepararBloqueaLaVersionFinal`: 409 por `/mpa/final`, por `/evidencias` y al borrar.
+  - `observarDesbloqueaElMpa`.
+  - `aprobadaSigueBloqueado`.
+  - `elBloqueoNoAlcanzaAOtrasEvidencias`.
+  - **Suite completa: 234 tests, 0 fallos.**
+- **Verificación en vivo** con el frontend:
+  - subir no bloquea;
+  - la confirmación nombra el archivo;
+  - "Cancelar" no prepara;
+  - preparar bloquea (409 por API);
+  - observar desbloquea.
+
+### Sesión 16 de septiembre — bloqueo optimista en 4.1, 4.2 y 4.3 (hecho desde la sesión del frontend)
+
+A pedido del usuario. Materialidad, la configuración del muestreo y los riesgos tenían `@Version` sobre `actualizado_en`, pero sus DTO no llevaban `version`: dos personas con el formulario abierto se pisaban sin aviso, y el 409 solo aparecía si las escrituras coincidían en vuelo.
+
+- **Contrato**, igual que en `EntornoExternoService`:
+  - `OffsetDateTime version` al final de `MaterialidadRequest`, `MaterialidadResponse`, `MuestreoConfiguracionRequest`, `MuestreoConfiguracionResponse`, `RiesgoRequest` y `RiesgoResponse`;
+  - si llega y no coincide con `actualizadoEn` → `OptimisticLockingFailureException` → 409 "Conflicto de edición", antes de escribir nada;
+  - `null` no compara, así que los clientes viejos siguen funcionando.
+- **`saveAndFlush` + `entityManager.refresh`** en `MaterialidadService.actualizar`, `MuestreoService.actualizarConfiguracion` y `RiesgoService.crear/actualizar`. Postgres redondea `actualizado_en` a microsegundos, y sin releer la versión devuelta no coincidiría con la guardada.
+- **En el riesgo, la versión solo cuenta al editar**; al crear se ignora.
+- **En muestreo, la fila también cambia al subir población y al ejecutar.** Que otra persona haga cualquiera de las dos cuenta como conflicto para quien configura, a propósito.
+- **Voseo corregido:** "Ejecutá el muestreo antes de confirmarlo" → "Ejecuta…".
+- **Tests:** uno por módulo:
+  - `versionDesactualizadaDaConflictoYNoAlteraLosDatos`;
+  - `editarConVersionDesactualizadaDaConflictoYNoAlteraElRiesgo`;
+  - `configuracionConVersionDesactualizadaDaConflictoYNoAlteraLosDatos`.
+
+  Cada uno comprueba que con la versión devuelta se guarda, que con una vieja da 409 y que los datos no cambian. **Suite completa: 237 tests, 0 fallos.**
+- **Verificación en vivo** con el frontend: en las tres pantallas, la escritura de la otra persona queda intacta y aparece el aviso de conflicto.

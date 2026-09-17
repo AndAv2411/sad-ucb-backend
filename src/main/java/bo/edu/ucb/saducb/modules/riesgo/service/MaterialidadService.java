@@ -5,8 +5,12 @@ import bo.edu.ucb.saducb.modules.riesgo.dto.MaterialidadRequest;
 import bo.edu.ucb.saducb.modules.riesgo.dto.MaterialidadResponse;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Objects;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +19,9 @@ public class MaterialidadService {
 
 	private final MaterialidadRepository materialidadRepository;
 	private final FaseService faseService;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public MaterialidadService(MaterialidadRepository materialidadRepository, FaseService faseService) {
 		this.materialidadRepository = materialidadRepository;
@@ -35,6 +42,10 @@ public class MaterialidadService {
 			nueva.setFaseId(faseId);
 			return nueva;
 		});
+		if (request.version() != null && !Objects.equals(request.version(), m.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para la materialidad de la fase " + faseId + " no coincide con la actual.");
+		}
 
 		m.setEmpresaPie(request.empresaPie());
 		m.setPuntoReferencia(request.puntoReferencia());
@@ -56,7 +67,10 @@ public class MaterialidadService {
 		// no el valor calculado sin redondear.
 		m.setValorDesempenoCalculado(multiplicar(request.valorRedondeado(), request.porcentajeDesempeno()));
 
-		materialidadRepository.save(m);
+		m = materialidadRepository.saveAndFlush(m);
+		// Postgres redondea actualizado_en a microsegundos: releer la fila para devolver la versión que un próximo
+		// PUT va a comparar, no la del reloj de la JVM (mismo motivo que en EntornoExternoService).
+		entityManager.refresh(m);
 		return responder(m);
 	}
 
@@ -88,6 +102,7 @@ public class MaterialidadService {
 				m.getValorRedondeado(),
 				m.getPorcentajeDesempeno(),
 				m.getValorDesempenoCalculado(),
-				m.getValorDesempenoRedondeado());
+				m.getValorDesempenoRedondeado(),
+				m.getActualizadoEn());
 	}
 }

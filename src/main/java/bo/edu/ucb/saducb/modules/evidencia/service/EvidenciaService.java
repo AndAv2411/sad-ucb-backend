@@ -4,11 +4,13 @@ import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.EvidenciaNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
+import bo.edu.ucb.saducb.common.exception.MpaBloqueadoException;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.evidencia.dto.EvidenciaResponse;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
+import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
@@ -57,6 +59,7 @@ public class EvidenciaService {
 			MultipartFile archivo, Long faseId, ContextoEvidencia contexto, Long cicloId, Long usuarioId) {
 		faseService.validarNoAprobada(faseId);
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		validarMpaNoBloqueado(fase, contexto);
 		validarArchivo(archivo);
 
 		byte[] contenido;
@@ -85,6 +88,7 @@ public class EvidenciaService {
 			Long usuarioId) {
 		faseService.validarNoAprobada(faseId);
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		validarMpaNoBloqueado(fase, contexto);
 		validarArchivo(contenido, tipoMime);
 		return guardar(fase, faseId, contexto, cicloId, usuarioId, contenido, nombreArchivo, tipoMime);
 	}
@@ -150,9 +154,22 @@ public class EvidenciaService {
 		Evidencia evidencia = obtenerEvidencia(id);
 		if (evidencia.getFaseId() != null) {
 			faseService.validarNoAprobada(evidencia.getFaseId());
+			faseRepository.findById(evidencia.getFaseId())
+					.ifPresent(fase -> validarMpaNoBloqueado(fase, evidencia.getContexto()));
 		}
 		storageService.borrar(evidencia.getUrlStorage());
 		evidenciaRepository.delete(evidencia);
+	}
+
+	/**
+	 * Con la sub-fase preparada, la versión final del MPA ya no se toca (decisión del usuario, 2026-09-16): lo que se
+	 * entregó a revisión es lo que el revisor lee. Aprobada ya lo impide {@code validarNoAprobada}; observada vuelve a
+	 * poder cambiarse. Ver {@code MpaService}.
+	 */
+	private void validarMpaNoBloqueado(Fase fase, ContextoEvidencia contexto) {
+		if (contexto == ContextoEvidencia.MPA_FINAL && fase.getEstado() == EstadoFase.PREPARADO) {
+			throw new MpaBloqueadoException();
+		}
 	}
 
 	private Evidencia obtenerEvidencia(Long id) {

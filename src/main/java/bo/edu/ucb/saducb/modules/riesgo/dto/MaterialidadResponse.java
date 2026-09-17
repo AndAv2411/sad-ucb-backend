@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.riesgo.dto;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 
 public record MaterialidadResponse(
 		boolean empresaPie,
@@ -15,9 +16,11 @@ public record MaterialidadResponse(
 		BigDecimal valorRedondeado,
 		BigDecimal porcentajeDesempeno,
 		BigDecimal valorDesempenoCalculado,
-		BigDecimal valorDesempenoRedondeado) {
+		BigDecimal valorDesempenoRedondeado,
+		/** Para el bloqueo optimista: se devuelve tal cual en el próximo PUT. {@code null} sin fila todavía. */
+		OffsetDateTime version) {
 
 	public static MaterialidadResponse vacio() {
-		return new MaterialidadResponse(false, null, null, null, null, null, null, null, null, null, null, null, null);
+		return new MaterialidadResponse(false, null, null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 }

@@ -482,4 +482,41 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist())
 				.andExpect(jsonPath("$.tamanoMuestra").doesNotExist());
 	}
+
+	// Bloqueo optimista del cuestionario (2026-09-16): con la versión del último guardado funciona; con una vieja
+	// da 409 y no escribe nada.
+	@Test
+	void configuracionConVersionDesactualizadaDaConflictoYNoAlteraLosDatos() throws Exception {
+		Escenario e = armarEscenario();
+		String primera = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":500.00,"factorConfianza":"3","version":null}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").isNotEmpty())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String versionVieja = JsonPath.read(primera, "$.version");
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":700.00,"factorConfianza":"3","version":"%s"}""".formatted(versionVieja)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":1.00,"factorConfianza":"9","version":"%s"}""".formatted(versionVieja)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Conflicto de edición"));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadEjecucion").value(700.00));
+	}
 }

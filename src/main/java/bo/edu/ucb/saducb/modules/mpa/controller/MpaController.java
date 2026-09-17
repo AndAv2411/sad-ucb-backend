@@ -38,7 +38,10 @@ public class MpaController {
 	}
 
 	@GetMapping("/mpa")
-	@Operation(summary = "Ver el estado del MPA", description = "200 con bloqueado=false si todavía no se subió la versión final.")
+	@Operation(
+			summary = "Ver el estado del MPA",
+			description = "bloqueado=true mientras la sub-fase esté PREPARADO o APROBADO; fechaBloqueo es cuándo se "
+					+ "preparó. Una observación del revisor lo desbloquea. Nunca 404.")
 	public MpaResponse obtenerEstado(@PathVariable Long id) {
 		return mpaService.obtenerEstado(id);
 	}
@@ -58,7 +61,10 @@ public class MpaController {
 	}
 
 	@PostMapping(value = "/mpa/final", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-	@Operation(summary = "Subir la versión final del MPA", description = "Marca el MPA como bloqueado automáticamente.")
+	@Operation(
+			summary = "Subir la versión final del MPA",
+			description = "No bloquea nada: se pueden subir y borrar versiones hasta preparar la sub-fase. Con la "
+					+ "sub-fase PREPARADO responde 409 (MPA bloqueado).")
 	public MpaResponse subirFinal(
 			@PathVariable Long id, @RequestParam MultipartFile archivo, @AuthenticationPrincipal CustomUserDetails principal) {
 		return mpaService.subirFinal(id, archivo, principal.getUsuario().getId());

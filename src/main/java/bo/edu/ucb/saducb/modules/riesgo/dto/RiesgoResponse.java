@@ -17,7 +17,9 @@ public record RiesgoResponse(
 		String comentarios,
 		boolean sugeridoPorIa,
 		String referenciaNia,
-		OffsetDateTime creadoEn) {
+		OffsetDateTime creadoEn,
+		/** Para el bloqueo optimista al editar: se devuelve tal cual en el PUT. */
+		OffsetDateTime version) {
 
 	public static RiesgoResponse desde(Riesgo r) {
 		return new RiesgoResponse(
@@ -33,6 +35,7 @@ public record RiesgoResponse(
 				r.getComentarios(),
 				r.isSugeridoPorIa(),
 				r.getReferenciaNia(),
-				r.getCreadoEn());
+				r.getCreadoEn(),
+				r.getActualizadoEn());
 	}
 }

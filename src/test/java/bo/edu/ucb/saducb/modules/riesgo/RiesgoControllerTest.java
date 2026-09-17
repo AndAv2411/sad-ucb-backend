@@ -153,6 +153,45 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.puntuacion").value(25));
 	}
 
+	// Bloqueo optimista al editar (2026-09-16): el PUT lleva la versión que vino en el listado o en el último
+	// guardado. Con la vigente funciona; con una vieja —alguien editó el riesgo mientras tanto— da 409 y no escribe.
+	@Test
+	void editarConVersionDesactualizadaDaConflictoYNoAlteraElRiesgo() throws Exception {
+		Escenario e = armarEscenario();
+		String creado = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(2, 2)))
+				.andExpect(jsonPath("$.version").isNotEmpty())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(creado, "$.id")).longValue();
+		String versionVieja = JsonPath.read(creado, "$.version");
+
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(conVersion(crearRiesgoJson(4, 4), versionVieja)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.puntuacion").value(16))
+				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
+
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(conVersion(crearRiesgoJson(1, 1), versionVieja)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Conflicto de edición"));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/riesgos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$[0].puntuacion").value(16));
+	}
+
+	private String conVersion(String json, String version) {
+		return json.substring(0, json.lastIndexOf('}')) + ",\"version\":\"" + version + "\"}";
+	}
+
 	// DELETE saca el riesgo de la base de verdad — deja de aparecer en el listado de la fase.
 	@Test
 	void eliminarRiesgo() throws Exception {

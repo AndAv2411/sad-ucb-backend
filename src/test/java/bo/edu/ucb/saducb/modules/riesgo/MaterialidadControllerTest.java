@@ -214,4 +214,45 @@ class MaterialidadControllerTest {
 		copiaB.setPuntoReferencia("Editado por B (stale)");
 		assertThrows(OptimisticLockingFailureException.class, () -> materialidadRepository.save(copiaB));
 	}
+
+	// Bloqueo optimista de punta a punta (2026-09-16): el PUT lleva la versión con la que se abrió el formulario.
+	// Con la que devolvió el último guardado funciona (la releída desde la fila, no la del reloj de la JVM); con
+	// una vieja —alguien guardó mientras tanto— da 409 y no escribe nada.
+	@Test
+	void versionDesactualizadaDaConflictoYNoAlteraLosDatos() throws Exception {
+		Escenario e = armarEscenario();
+		String primera = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"empresaPie":false,"puntoReferencia":"Ingresos","valorBase":100.00,"version":null}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").isNotEmpty())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String versionVieja = JsonPath.read(primera, "$.version");
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"empresaPie":false,"puntoReferencia":"Utilidad","valorBase":200.00,"version":"%s"}"""
+								.formatted(versionVieja)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"empresaPie":true,"puntoReferencia":"Deberia ser rechazado","valorBase":1.00,"version":"%s"}"""
+								.formatted(versionVieja)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Conflicto de edición"));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.puntoReferencia").value("Utilidad"))
+				.andExpect(jsonPath("$.valorBase").value(200.00));
+	}
 }

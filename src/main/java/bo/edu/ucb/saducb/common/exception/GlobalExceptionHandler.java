@@ -126,6 +126,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Transición inválida", ex.getMessage());
 	}
 
+	@ExceptionHandler(MpaBloqueadoException.class)
+	public ProblemDetail manejarMpaBloqueado(MpaBloqueadoException ex) {
+		return problema(HttpStatus.CONFLICT, "MPA bloqueado", ex.getMessage());
+	}
+
 	@ExceptionHandler(NotificacionNoEncontradaException.class)
 	public ProblemDetail manejarNotificacionNoEncontrada(NotificacionNoEncontradaException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Notificación no encontrada", ex.getMessage());
