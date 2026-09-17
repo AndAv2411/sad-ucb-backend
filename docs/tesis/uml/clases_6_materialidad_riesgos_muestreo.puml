@@ -74,6 +74,10 @@ package "Riesgos (4.3)" {
     - impacto : Short «1 a 5»
     - probabilidad : Short «1 a 5»
     - /puntuacion : Short «impacto × probabilidad»
+    - /riesgoInherente : NivelRiesgo «banda de puntuacion»
+    - riesgoControl : NivelRiesgo [0..1]
+    - /riesgoIncorreccionMaterial : NivelRiesgo «inherente × control»
+    - riesgoDeteccion : NivelRiesgo [0..1]
     - estrategiaControl : String [0..1]
     - comentarios : String [0..1]
     - sugeridoPorIa : boolean
@@ -87,6 +91,18 @@ package "Riesgos (4.3)" {
     TRANSFERIR
     EVITAR
   }
+  enum NivelRiesgo {
+    ALTO
+    MODERADO
+    BAJO
+  }
+  note bottom of NivelRiesgo
+    Modelo de riesgo de auditoría (NIA 200/315/330).
+    El inherente y el de incorrección material se derivan,
+    no se guardan. Mismo vocabulario que
+    RiesgoIncorreccionMaterial del muestreo, que el auditor
+    copia a mano de una sub-fase a la otra.
+  end note
 }
 
 Fase "1" *-- "0..1" Materialidad : 4.1

@@ -151,16 +151,20 @@ CASOS = [
             ("A", "En la sub-fase 3.1 o 3.2, el miembro presiona «Nuevo ciclo»."),
             ("S", "El sistema muestra un diálogo con Nombre (obligatorio) y Descripción."),
             ("A", "El miembro escribe el nombre del ciclo y, si lo desea, su descripción, y confirma."),
-            ("S", "El sistema crea el ciclo en el catálogo del proyecto, muestra «Ciclo creado» y lo deja "
-                  "seleccionado."),
+            ("S", "El sistema crea el ciclo en el catálogo del proyecto, muestra «Ciclo creado» y lo agrega a la "
+                  "pantalla, listo para recibir su archivo."),
         ],
         alternos=[
             ("3a", "El nombre está vacío: «Escribe un nombre para el ciclo.». Regresa al paso 3."),
             ("4a", "Ya existe un ciclo con ese nombre en el proyecto: el sistema lo informa («Ciclo de auditoría "
                    "duplicado») y no lo crea."),
+            ("5a", "Renombrar: el miembro presiona «Renombrar», cambia el nombre o la descripción y guarda."),
+            ("5b", "Eliminar: el miembro presiona «Eliminar ciclo» y confirma; el sistema elimina el ciclo del "
+                   "catálogo del proyecto. Los archivos no se borran: quedan sin ciclo y dejan de emparejarse."),
         ],
-        postcondiciones=["El ciclo queda disponible en los selectores de las sub-fases 3.1 y 3.2."],
-        endpoints=["GET /api/v1/proyectos/{id}/ciclos", "POST /api/v1/proyectos/{id}/ciclos"],
+        postcondiciones=["El ciclo queda disponible en las sub-fases 3.1 y 3.2, que comparten el catálogo."],
+        endpoints=["GET /api/v1/proyectos/{id}/ciclos", "POST /api/v1/proyectos/{id}/ciclos",
+                   "PUT /api/v1/ciclos/{id}", "DELETE /api/v1/ciclos/{id}"],
     ),
     dict(
         id="subir-ci",
@@ -170,26 +174,30 @@ CASOS = [
         proposito="Documentar la evaluación del control interno con los cuestionarios y flujogramas elaborados por el "
                   "equipo, asociados a su ciclo de negocio.",
         resumen=(
-            "En la sub-fase 3.1 (cuestionarios) o 3.2 (flujogramas), el miembro elige un ciclo y sube el archivo. El "
-            "sistema lo registra como papel de trabajo del ciclo, lo que permite emparejar el cuestionario y el "
-            "flujograma de un mismo ciclo."
+            "La sub-fase 3.1 (cuestionarios) o 3.2 (flujogramas) se organiza por ciclo de negocio: el miembro sube el "
+            "archivo desde el ciclo al que pertenece. El sistema lo registra como papel de trabajo de ese ciclo y "
+            "muestra si el cuestionario y el flujograma del ciclo ya están los dos."
         ),
         rf=["RF-06", "RF-07"], hu=["HU-10"], figuras=["25", "26"],
         estado="Implementado",
         precondiciones=[_PRE_FORM],
         normal=[
             ("A", "El miembro abre la sub-fase 3.1 Cuestionarios de control interno (o 3.2 Flujogramas)."),
-            ("S", "El sistema muestra el selector de ciclo («Todos los ciclos» y los ciclos del proyecto) y la lista de "
-                  "archivos con nombre, ciclo, autor y fecha (Figura 25 o Figura 26)."),
-            ("A", "El miembro elige el ciclo, presiona «Subir archivo» y selecciona el archivo."),
+            ("S", "El sistema muestra un bloque por cada ciclo del proyecto, con sus archivos (nombre, autor y fecha), "
+                  "lo que hay del mismo ciclo en la otra sub-fase y su estado: «Completo» o «Falta el flujograma» "
+                  "(Figura 25 o Figura 26)."),
+            ("A", "En el bloque del ciclo que corresponde, el miembro presiona «Subir cuestionario» (o «Subir "
+                  "flujograma») y selecciona el archivo."),
             ("S", "El sistema valida el tamaño (hasta 25 MB) y el formato (PDF, imagen, Word o Excel), almacena el archivo "
                   "asociado a la sub-fase, al ciclo y al tipo de papel de trabajo, registra autor y fecha, y muestra "
                   "«Archivo cargado. Se subió X.»."),
         ],
         alternos=[
+            ("2c", "Todavía no hay ciclos: el sistema explica qué es un ciclo y ofrece crear el primero "
+                   "({cu:crear-ciclo})."),
             ("3a", "El ciclo todavía no existe: el miembro lo crea ({cu:crear-ciclo})."),
-            ("3b", "El miembro no elige ningún ciclo: el archivo se sube sin asociar («…no se emparejan entre "
-                   "sub-fases.»)."),
+            ("3b", "Hay archivos subidos sin ciclo (de antes de este diseño): se listan aparte, con el aviso de que no "
+                   "se emparejan; para emparejarlos hay que volver a subirlos dentro de un ciclo."),
             ("4a", "El archivo supera el tamaño máximo: «El archivo pesa X. El máximo es 25 MB.». Regresa al paso 3."),
             ("4b", "El formato no está permitido: «Formato no permitido. Se aceptan PDF, imágenes, Word y Excel.». "
                    "Regresa al paso 3."),

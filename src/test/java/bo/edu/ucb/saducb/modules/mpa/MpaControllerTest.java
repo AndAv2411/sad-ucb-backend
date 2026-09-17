@@ -147,7 +147,8 @@ class MpaControllerTest {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"descripcion":"%s","categoria":"Financiero","manejoRiesgo":"MITIGAR","impacto":4,"probabilidad":3,\
-						"estrategiaControl":"Revision periodica","comentarios":null,"referenciaNia":"NIA 315"}"""
+						"estrategiaControl":"Revision periodica","comentarios":null,"referenciaNia":"NIA 315",\
+						"riesgoControl":"MODERADO","riesgoDeteccion":"BAJO"}"""
 						.formatted(descripcionUnicaRiesgo)));
 
 		String nombreUnicoCiclo = "Ventas " + UUID.randomUUID();
@@ -192,6 +193,10 @@ class MpaControllerTest {
 		assertThat(texto).contains(nombreUnicoEquipo);
 		assertThat(texto).contains("15000.00");
 		assertThat(texto).contains(descripcionUnicaRiesgo);
+		// El modelo de riesgo de auditoría también queda en el documento: 4x3 = 12 → inherente Moderado,
+		// con control Moderado da incorrección material Moderada, y el auditor aceptó detección Baja.
+		assertThat(texto).contains("RI / RC → RIM (RD)");
+		assertThat(texto).contains("Moderado / Moderado → Moderado (RD Bajo)");
 		assertThat(texto).contains("Anexo: Flujogramas de ciclos de negocio");
 		assertThat(texto).contains(nombreUnicoFlujograma);
 		assertThat(texto).contains(nombreUnicoCiclo);

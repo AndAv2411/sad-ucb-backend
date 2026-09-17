@@ -106,6 +106,94 @@ class RiesgoControllerTest {
 				"referenciaNia":"NIA 315"}""".formatted(impacto, probabilidad);
 	}
 
+	private String crearRiesgoJson(int impacto, int probabilidad, String riesgoControl, String riesgoDeteccion) {
+		return """
+				{"descripcion":"Riesgo de prueba","categoria":"Financiero","manejoRiesgo":"MITIGAR",\
+				"impacto":%d,"probabilidad":%d,"estrategiaControl":"Revision periodica","comentarios":null,\
+				"referenciaNia":"NIA 315","riesgoControl":"%s","riesgoDeteccion":%s}"""
+				.formatted(impacto, probabilidad, riesgoControl,
+						riesgoDeteccion == null ? "null" : "\"" + riesgoDeteccion + "\"");
+	}
+
+	// Modelo de riesgo de auditoría (2026-09-17): el inherente sale de impacto x probabilidad (5x3 = 15 → ALTO),
+	// el de control lo manda el auditor, y el de incorrección material lo deriva el servidor.
+	@Test
+	void crearRiesgoDerivaInherenteEIncorreccionMaterial() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(5, 3, "MODERADO", "BAJO")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.riesgoInherente").value("ALTO"))
+				.andExpect(jsonPath("$.riesgoControl").value("MODERADO"))
+				.andExpect(jsonPath("$.riesgoIncorreccionMaterial").value("ALTO"))
+				.andExpect(jsonPath("$.riesgoDeteccion").value("BAJO"));
+	}
+
+	// Un riesgo cargado antes de que existiera el modelo (o anotado sin valorar) sigue funcionando: los niveles
+	// llegan vacíos en vez de inventados. Es lo que prueba que la migración V19 no rompió lo que ya estaba.
+	@Test
+	void riesgoSinValorarDevuelveNivelesNulos() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(2, 2)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.riesgoInherente").value("BAJO"))
+				.andExpect(jsonPath("$.riesgoControl").doesNotExist())
+				.andExpect(jsonPath("$.riesgoIncorreccionMaterial").doesNotExist())
+				.andExpect(jsonPath("$.riesgoDeteccion").doesNotExist());
+	}
+
+	// Bajar el riesgo de control recalcula el de incorrección material en el acto: es derivado, no guardado.
+	@Test
+	void cambiarElRiesgoDeControlRecalculaElDerivado() throws Exception {
+		Escenario e = armarEscenario();
+		String creado = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(5, 3, "ALTO", "BAJO")))
+				.andExpect(jsonPath("$.riesgoIncorreccionMaterial").value("ALTO"))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(creado, "$.id")).longValue();
+
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(5, 3, "BAJO", "MODERADO")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.riesgoIncorreccionMaterial").value("MODERADO"));
+	}
+
+	// El auditor puede apartarse de la sugerencia: con incorrección material ALTA el sistema sugiere detección BAJA,
+	// pero si manda ALTA se guarda ALTA. El sistema sugiere, no decide.
+	@Test
+	void elRiesgoDeDeteccionSeGuardaAunqueSeAparteDeLaSugerencia() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(5, 5, "ALTO", "ALTO")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.riesgoIncorreccionMaterial").value("ALTO"))
+				.andExpect(jsonPath("$.riesgoDeteccion").value("ALTO"));
+	}
+
+	// El vocabulario se valida en el borde HTTP: "MEDIO" no existe (es ALTO/MODERADO/BAJO).
+	@Test
+	void nivelDeRiesgoInvalidoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(3, 3, "MEDIO", null)))
+				.andExpect(status().isBadRequest());
+	}
+
 	// La lista de riesgos de una fase recién creada está vacía — no hay seeding de riesgos como con las fases.
 	@Test
 	void listaVaciaAntesDeCrear() throws Exception {

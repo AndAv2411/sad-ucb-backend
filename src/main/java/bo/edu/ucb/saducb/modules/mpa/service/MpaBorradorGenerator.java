@@ -7,7 +7,9 @@ import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.entity.NivelRiesgo;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
+import bo.edu.ucb.saducb.modules.riesgo.service.ModeloRiesgoAuditoria;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -159,8 +161,16 @@ public class MpaBorradorGenerator {
 		if (riesgos.isEmpty()) {
 			placeholder(doc, SIN_DATOS);
 		} else {
-			XWPFTable tabla = doc.createTable(riesgos.size() + 1, 5);
-			encabezadosTabla(tabla, "Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación");
+			// El .docx se lee fuera del sistema, así que las siglas se explican antes de la tabla.
+			parrafo(doc, "Modelo de riesgo de auditoría (NIA 200): RI = riesgo inherente, valorado por impacto y "
+					+ "probabilidad; RC = riesgo de control; RIM = riesgo de incorrección material, combinación de "
+					+ "ambos; RD = riesgo de detección aceptado. A mayor RIM, menor RD aceptable y mayor alcance de "
+					+ "las pruebas sustantivas.");
+			// Seis columnas y no ocho: POI reparte el ancho en partes iguales, y con una más la
+			// descripción —lo único que alguien lee de corrido— queda en una tira de palabras cortadas.
+			XWPFTable tabla = doc.createTable(riesgos.size() + 1, 6);
+			encabezadosTabla(
+					tabla, "Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación", "RI / RC → RIM (RD)");
 			for (int i = 0; i < riesgos.size(); i++) {
 				Riesgo r = riesgos.get(i);
 				filaTabla(tabla, i + 1,
@@ -168,7 +178,8 @@ public class MpaBorradorGenerator {
 						textoOVacio(r.getCategoria()),
 						r.getManejoRiesgo() == null ? "" : r.getManejoRiesgo().toString(),
 						textoOVacio(r.getImpacto()) + " x " + textoOVacio(r.getProbabilidad()),
-						textoOVacio(r.getPuntuacion()));
+						textoOVacio(r.getPuntuacion()),
+						modeloDeRiesgo(r));
 			}
 		}
 
@@ -181,6 +192,26 @@ public class MpaBorradorGenerator {
 				placeholder(doc, "☐ " + nombreArchivo);
 			}
 		}
+	}
+
+	/** "Alto / Moderado → Alto (RD Bajo)", o "(pendiente)" mientras el riesgo no esté valorado del todo. */
+	private String modeloDeRiesgo(Riesgo r) {
+		NivelRiesgo inherente = ModeloRiesgoAuditoria.inherenteDe(r.getPuntuacion());
+		NivelRiesgo incorreccion = ModeloRiesgoAuditoria.incorreccionMaterial(inherente, r.getRiesgoControl());
+		if (incorreccion == null) {
+			return "(pendiente)";
+		}
+		String deteccion = r.getRiesgoDeteccion() == null ? "sin definir" : etiqueta(r.getRiesgoDeteccion());
+		return etiqueta(inherente) + " / " + etiqueta(r.getRiesgoControl()) + " → " + etiqueta(incorreccion)
+				+ " (RD " + deteccion + ")";
+	}
+
+	private String etiqueta(NivelRiesgo nivel) {
+		return switch (nivel) {
+			case ALTO -> "Alto";
+			case MODERADO -> "Moderado";
+			case BAJO -> "Bajo";
+		};
 	}
 
 	private void controlInterno(XWPFDocument doc, MpaBorradorDatos datos) {

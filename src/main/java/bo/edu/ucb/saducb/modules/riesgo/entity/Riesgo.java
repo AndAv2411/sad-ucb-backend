@@ -50,6 +50,18 @@ public class Riesgo {
 	@Column(name = "puntuacion", insertable = false, updatable = false)
 	private Short puntuacion;
 
+	/**
+	 * Modelo de riesgo de auditoría (ver {@code ModeloRiesgoAuditoria}). El inherente no se guarda: se deriva de la
+	 * puntuación. El de detección sí, porque el sistema lo sugiere pero lo decide el auditor.
+	 */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "riesgo_control", length = 20)
+	private NivelRiesgo riesgoControl;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "riesgo_deteccion", length = 20)
+	private NivelRiesgo riesgoDeteccion;
+
 	@Column(name = "estrategia_control")
 	private String estrategiaControl;
 

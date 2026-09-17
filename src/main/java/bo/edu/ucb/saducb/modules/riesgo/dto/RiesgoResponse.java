@@ -1,7 +1,9 @@
 package bo.edu.ucb.saducb.modules.riesgo.dto;
 
 import bo.edu.ucb.saducb.modules.riesgo.entity.ManejoRiesgo;
+import bo.edu.ucb.saducb.modules.riesgo.entity.NivelRiesgo;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
+import bo.edu.ucb.saducb.modules.riesgo.service.ModeloRiesgoAuditoria;
 import java.time.OffsetDateTime;
 
 public record RiesgoResponse(
@@ -13,6 +15,13 @@ public record RiesgoResponse(
 		Short impacto,
 		Short probabilidad,
 		Short puntuacion,
+		/** Derivado de la puntuación, como el mapa de calor: se muestra, nunca se envía. */
+		NivelRiesgo riesgoInherente,
+		NivelRiesgo riesgoControl,
+		/** Derivado de inherente x control (ver {@code ModeloRiesgoAuditoria}): también de solo lectura. */
+		NivelRiesgo riesgoIncorreccionMaterial,
+		/** El que decidió el auditor, que puede apartarse de la sugerencia del sistema. */
+		NivelRiesgo riesgoDeteccion,
 		String estrategiaControl,
 		String comentarios,
 		boolean sugeridoPorIa,
@@ -22,6 +31,7 @@ public record RiesgoResponse(
 		OffsetDateTime version) {
 
 	public static RiesgoResponse desde(Riesgo r) {
+		NivelRiesgo inherente = ModeloRiesgoAuditoria.inherenteDe(r.getPuntuacion());
 		return new RiesgoResponse(
 				r.getId(),
 				r.getFaseId(),
@@ -31,6 +41,10 @@ public record RiesgoResponse(
 				r.getImpacto(),
 				r.getProbabilidad(),
 				r.getPuntuacion(),
+				inherente,
+				r.getRiesgoControl(),
+				ModeloRiesgoAuditoria.incorreccionMaterial(inherente, r.getRiesgoControl()),
+				r.getRiesgoDeteccion(),
 				r.getEstrategiaControl(),
 				r.getComentarios(),
 				r.isSugeridoPorIa(),

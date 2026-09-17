@@ -130,7 +130,7 @@ El proceso de planificación de auditoría se divide en 5 fases padre con sub-fa
 | **4** | Análisis de riesgos y materialidad | (fase padre) |
 | 4.1 | Cálculo de materialidad | Formulario + cálculo + subida de EEFF |
 | 4.2 | Muestreo de auditoría | 3 sub-pasos (carga población → configuración → resultado) |
-| 4.3 | Evaluación de riesgos | Matriz de riesgos + sugerencias IA + mapa de calor |
+| 4.3 | Evaluación de riesgos | Matriz de riesgos + sugerencias IA + mapa de calor + modelo de riesgo de auditoría (RI × RC → RIM → RD) |
 | **5** | Elaboración del MPA | Descarga de borrador + subida de final + programas de auditoría |
 
 ### 🔑 Seeding de fases al crear un proyecto
@@ -339,6 +339,8 @@ El script SQL definitivo está en el repositorio (`sad_ucb_postgresql.sql`). Fue
 4. **Tablas append-only para trazabilidad:** `fase_historial`, `auditoria_log`, `rag_consulta_log`. Nunca `UPDATE` ni `DELETE` sobre ellas.
 5. **pgvector en la misma BD**, no ChromaDB separado (menos infraestructura, menos costo).
 6. **`evidencia` es la tabla centralizada de TODOS los archivos**, con un campo `contexto` que clasifica el tipo. No crear tablas de archivos por módulo.
+7bis. **Modelo de riesgo de auditoría (2026-09-17).** `riesgo` guarda `riesgo_control` y `riesgo_deteccion` (`ALTO`/`MODERADO`/`BAJO`, nullables). El **riesgo inherente** es la banda de `puntuacion` —así lo valora la NIA 315, por verosimilitud y magnitud— y el de **incorrección material** es inherente × control: los dos se derivan en `ModeloRiesgoAuditoria`, no se guardan. El de detección se guarda porque el sistema lo sugiere (inverso del de incorrección material) pero lo decide el auditor. **Los cortes de las bandas (5 y 12) están duplicados en el frontend** (`src/lib/riesgo.ts`): dejaron de ser decisión de color al entrar en el documento del MPA, y los mismos nueve pares de la matriz están testeados en los dos repos.
+
 7. **`riesgo.puntuacion` es columna generada** (`impacto * probabilidad`) en PostgreSQL. No la escribas desde Java; Hibernate debe marcarla `@Generated` / `insertable=false, updatable=false`.
 8. **`equipo_encargo` y `proyecto_miembro` son tablas distintas a propósito.** La primera es un roster descriptivo de texto libre (Nombre/Cargo/Responsabilidad) de la pantalla "Alcance y objetivos"; la segunda es el RBAC real con permisos. **No las fusiones.**
 

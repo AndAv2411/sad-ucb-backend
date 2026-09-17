@@ -60,8 +60,9 @@ CASOS = [
         tipo="Primario, esencial",
         proposito="Identificar, valorar y dar seguimiento a los riesgos de auditoría.",
         resumen=(
-            "El miembro agrega, edita y elimina riesgos con su impacto y probabilidad. El sistema calcula la puntuación "
-            "de cada riesgo y mantiene actualizado el mapa de calor de 5 × 5."
+            "El miembro agrega, edita y elimina riesgos con su impacto y probabilidad, y valora el riesgo de control. "
+            "El sistema calcula la puntuación de cada riesgo, deriva el riesgo inherente y el de incorrección material, "
+            "sugiere el riesgo de detección aceptable y mantiene actualizado el mapa de calor de 5 × 5."
         ),
         rf=["RF-09"], hu=["HU-12"], figuras=["30"],
         estado="Implementado",
@@ -87,11 +88,16 @@ CASOS = [
                    "puntuación y el mapa."),
             ("5b", "Eliminar: el miembro presiona «Eliminar» y confirma; el sistema elimina el riesgo y actualiza el "
                    "mapa."),
-            ("6a", "Un riesgo sin impacto o sin probabilidad aparece «Sin evaluar» y no se cuenta en el mapa."),
+            ("3c", "El miembro valora el riesgo de control; el sistema deriva el riesgo de incorrección material "
+                   "(inherente × control) y propone el riesgo de detección aceptable, que el miembro puede ajustar."),
+            ("6a", "Un riesgo sin impacto o sin probabilidad aparece «Sin evaluar» y no se cuenta en el mapa; tampoco "
+                   "tiene riesgo inherente, así que no se deriva el de incorrección material."),
         ],
         postcondiciones=[
             "La matriz y el mapa de calor quedan actualizados.",
-            "Los riesgos alimentan la sección de valoración de riesgos del borrador del MPA.",
+            "Los riesgos alimentan la sección de valoración de riesgos del borrador del MPA, con su modelo de riesgo "
+            "de auditoría.",
+            "El riesgo de incorrección material más alto queda disponible como sugerencia para el muestreo (4.2).",
         ],
         endpoints=["GET /api/v1/fases/{id}/riesgos", "POST /api/v1/fases/{id}/riesgos",
                    "GET /api/v1/fases/{id}/riesgos/mapa-calor", "PUT /api/v1/riesgos/{id}",

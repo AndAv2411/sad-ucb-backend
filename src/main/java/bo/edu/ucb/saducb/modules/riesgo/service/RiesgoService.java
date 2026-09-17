@@ -98,6 +98,8 @@ public class RiesgoService {
 		r.setEstrategiaControl(request.estrategiaControl());
 		r.setComentarios(request.comentarios());
 		r.setReferenciaNia(request.referenciaNia());
+		r.setRiesgoControl(request.riesgoControl());
+		r.setRiesgoDeteccion(request.riesgoDeteccion());
 	}
 
 	private Riesgo obtenerRiesgo(Long id) {
