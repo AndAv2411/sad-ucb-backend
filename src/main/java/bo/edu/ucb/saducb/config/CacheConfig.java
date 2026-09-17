@@ -12,6 +12,8 @@ import org.springframework.context.annotation.Configuration;
 @EnableCaching
 public class CacheConfig {
 
+	// Las entradas de "proyectoMembresia" se descartan al cambiar una membresía
+	// (ProyectoMembresiaCache.invalidar); el TTL queda solo como red de seguridad.
 	@Bean
 	public CacheManager cacheManager() {
 		CaffeineCacheManager cacheManager = new CaffeineCacheManager("proyectoMembresia");

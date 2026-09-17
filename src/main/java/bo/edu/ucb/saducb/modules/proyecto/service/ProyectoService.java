@@ -30,6 +30,7 @@ import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import bo.edu.ucb.saducb.security.ProyectoMembresiaCache;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,16 +49,19 @@ public class ProyectoService {
 	private final ProyectoMiembroRepository proyectoMiembroRepository;
 	private final FaseRepository faseRepository;
 	private final UsuarioRepository usuarioRepository;
+	private final ProyectoMembresiaCache proyectoMembresiaCache;
 
 	public ProyectoService(
 			ProyectoRepository proyectoRepository,
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			FaseRepository faseRepository,
-			UsuarioRepository usuarioRepository) {
+			UsuarioRepository usuarioRepository,
+			ProyectoMembresiaCache proyectoMembresiaCache) {
 		this.proyectoRepository = proyectoRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
 		this.faseRepository = faseRepository;
 		this.usuarioRepository = usuarioRepository;
+		this.proyectoMembresiaCache = proyectoMembresiaCache;
 	}
 
 	@Transactional
@@ -75,7 +79,10 @@ public class ProyectoService {
 		proyecto.setCreadoPor(creadorId);
 		proyecto = proyectoRepository.save(proyecto);
 
+		// También se invalida al crear: un "no es miembro" cacheado para este id (alguien pidió el proyecto antes de
+		// que existiera) le daría 403 al creador durante un minuto.
 		proyectoMiembroRepository.save(new ProyectoMiembro(proyecto.getId(), creadorId, request.rolCreador()));
+		proyectoMembresiaCache.invalidar(proyecto.getId(), creadorId);
 		if (request.miembros() != null) {
 			for (MiembroRequest miembro : request.miembros()) {
 				if (miembro.usuarioId().equals(creadorId)) {
@@ -83,6 +90,7 @@ public class ProyectoService {
 				}
 				validarUsuarioExiste(miembro.usuarioId());
 				proyectoMiembroRepository.save(new ProyectoMiembro(proyecto.getId(), miembro.usuarioId(), miembro.rol()));
+				proyectoMembresiaCache.invalidar(proyecto.getId(), miembro.usuarioId());
 			}
 		}
 
@@ -190,6 +198,7 @@ public class ProyectoService {
 		}
 		ProyectoMiembro miembro =
 				proyectoMiembroRepository.save(new ProyectoMiembro(proyectoId, request.usuarioId(), request.rol()));
+		proyectoMembresiaCache.invalidar(proyectoId, request.usuarioId());
 		Usuario usuario = usuarioRepository.findById(request.usuarioId()).orElseThrow();
 		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
 	}
@@ -204,6 +213,7 @@ public class ProyectoService {
 				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
 		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), nuevoRol);
 		miembro.setRol(nuevoRol);
+		proyectoMembresiaCache.invalidar(proyectoId, usuarioId);
 		Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow();
 		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
 	}
@@ -218,6 +228,7 @@ public class ProyectoService {
 		}
 		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), null);
 		proyectoMiembroRepository.delete(miembro);
+		proyectoMembresiaCache.invalidar(proyectoId, usuarioId);
 	}
 
 	/**

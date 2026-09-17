@@ -18,6 +18,7 @@ import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import bo.edu.ucb.saducb.security.ProyectoMembresiaCache;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -31,18 +32,21 @@ public class InvitacionService {
 	private final ProyectoMiembroRepository proyectoMiembroRepository;
 	private final UsuarioRepository usuarioRepository;
 	private final NotificacionService notificacionService;
+	private final ProyectoMembresiaCache proyectoMembresiaCache;
 
 	public InvitacionService(
 			InvitacionProyectoRepository invitacionProyectoRepository,
 			ProyectoRepository proyectoRepository,
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			UsuarioRepository usuarioRepository,
-			NotificacionService notificacionService) {
+			NotificacionService notificacionService,
+			ProyectoMembresiaCache proyectoMembresiaCache) {
 		this.invitacionProyectoRepository = invitacionProyectoRepository;
 		this.proyectoRepository = proyectoRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
 		this.usuarioRepository = usuarioRepository;
 		this.notificacionService = notificacionService;
+		this.proyectoMembresiaCache = proyectoMembresiaCache;
 	}
 
 	@Transactional
@@ -106,6 +110,9 @@ public class InvitacionService {
 		if (!proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(invitacion.getProyectoId(), usuarioId)) {
 			proyectoMiembroRepository.save(
 					new ProyectoMiembro(invitacion.getProyectoId(), usuarioId, invitacion.getRolPropuesto()));
+			// Quien abre el aviso de la invitación ya consultó el proyecto (y cacheó "no es miembro"): sin
+			// esto, recién aceptada recibe 403 durante un minuto.
+			proyectoMembresiaCache.invalidar(invitacion.getProyectoId(), usuarioId);
 		}
 
 		return enriquecer(invitacion, proyectoRepository.findById(invitacion.getProyectoId()).orElseThrow());

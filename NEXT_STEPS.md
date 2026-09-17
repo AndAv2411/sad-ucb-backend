@@ -10,10 +10,10 @@
 
 **Última actualización:** 16 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
-**Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos)
-**Ojo:** el último commit del backend es `94e6dcc` («Seguridad»): mensajes de error sin detalles internos, el modelo C4 en Structurizr, la Figura 2 y las referencias de los escenarios de la tesis.
+**Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
+**Ojo:** el último commit del backend es `42de6bc` («Emails sin distinguir mayúsculas en registro, login, cuentas e invitaciones»).
 
-Queda sin commitear (16 de septiembre, ver "Notas de la última sesión"): **emails sin distinción de mayúsculas** — `common/Emails.java`, los cinco DTO que reciben un email, `Usuario.setEmail`, `AdminBootstrapRunner`, el 409 por índice único en `GlobalExceptionHandler`, la migración `V18__usuario_email_normalizado.sql` (ya aplicada en la base local) y sus tests. Suite completa: 226 tests, 0 fallos.
+Queda sin commitear (16 de septiembre, ver "Notas de la última sesión"): **invalidación de `ProyectoMembresiaCache`** — `ProyectoMembresiaCache.invalidar`, sus llamadas en `ProyectoService` (crear, agregar miembro, cambiar rol, quitar miembro) e `InvitacionService.aceptar`, un comentario en `CacheConfig` y `ProyectoMembresiaCacheInvalidacionTest`. Suite completa: 230 tests, 0 fallos.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -440,6 +440,7 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-09-11 | `IaClient` con dos implementaciones (`HttpIaClient`, `IaNoConfiguradaClient`) elegidas por `sad-ucb.ia.url`, sin `@ConditionalOnProperty` | Mismo patrón que `StorageService`. La propiedad siempre existe (vacía por defecto), así que la condición la daría por activa; se elige en `IaClientConfig`. Sin URL, la IA responde 503 (degradación elegante). El mismo cliente servirá para los dos puntos del candado |
 | 2026-09-11 | El multipart hacia la IA se arma con `LinkedMultiValueMap` + `HttpEntity`, no con `MultipartBodyBuilder` | `MultipartBodyBuilder` carga tipos de reactive-streams, que este backend no tiene: `NoClassDefFoundError` encontrado en los tests |
 | 2026-09-16 | El `detail` de los errores **no expone cómo está armado el sistema**: nada de mensajes crudos de Spring (en inglés y nombrando tipos de Java), rutas internas del storage ni valores recibidos devueltos tal cual. Lo que sirve para diagnosticar va al log | Pedido del usuario por seguridad, a partir del mismo cambio en el frontend (su mensaje de red decía "¿El backend está corriendo en :8080?"). Los nombres de parámetros **sí** se mencionan: son parte del contrato público de la API y sin ellos no se sabe qué corregir. El login ya cumplía: responde "Email o contraseña incorrectos" en los dos casos |
+| 2026-09-16 | `ProyectoMembresiaCache` se invalida a mano en cada cambio de membresía, dos veces: al momento y al confirmar la transacción. El TTL de 60 s queda solo como red de seguridad | Hasta ahora nunca se invalidaba: quitar a alguien le dejaba un minuto de acceso, un rol cambiado seguía rigiendo el anterior y quien consultó un proyecto antes de aceptar la invitación recibía 403 durante un minuto. No es `@CacheEvict` porque descarta una sola vez y antes del commit; en ese intervalo una petición concurrente todavía lee la fila vieja y la vuelve a cachear |
 
 ---
 
@@ -1051,3 +1052,20 @@ Quedó anotado en deuda técnica lo que no se tocó a propósito: la enumeració
   **Suite completa: 226 tests, 0 fallos.** En los logs del test del índice se ve el choque real con `usuario_email_lower_key`.
 - **Verificación en vivo:** V18 quedó aplicada en la base local (0 emails sin normalizar, los dos índices presentes) y el login con `"  ADMIN@UCB.EDU.BO "` responde 200.
 - **El frontend no necesita cambios:** normalizar es responsabilidad del backend.
+
+### Sesión 16 de septiembre — caché de membresía sin invalidar (hecho desde la sesión del frontend)
+
+Lo encontró el frontend al arreglar un bug suyo: abrir la notificación de una invitación llevaba al detalle del proyecto y daba 403. Ahora se responde en un diálogo, y aceptar lleva al proyecto. **Pero aterrizaba igual en 403:** la lista de notificaciones ya había pedido el proyecto (para mostrar su nombre) cuando la persona todavía no era miembro, y ese "no es miembro" quedaba cacheado 60 s. Por API, sin consultar el proyecto antes de aceptar, entraba directo: eso lo aisló.
+
+- **Causa:** `ProyectoMembresiaCache.rolDe` es `@Cacheable` (Caffeine, TTL 60 s) y **ningún código invalidaba la caché**. Además del caso de la invitación:
+  - un miembro quitado conservaba el acceso hasta un minuto (lo más serio);
+  - un rol cambiado seguía rigiendo el anterior;
+  - un proyecto recién creado podía dar 403 al creador si ese id ya se había pedido antes de existir.
+- **Arreglo, con autorización del usuario:** `ProyectoMembresiaCache.invalidar(proyectoId, usuarioId)`, llamado en `ProyectoService.crear` (creador y miembros iniciales), `agregarMiembro`, `cambiarRolMiembro`, `eliminarMiembro` e `InvitacionService.aceptar`.
+  - Descarta la entrada al momento y otra vez en `afterCommit`: una petición concurrente que llegue antes del commit todavía lee la fila vieja y la vuelve a cachear.
+  - No se invalida al borrar un proyecto: con el proyecto borrado el servicio responde 404 igual, y los ids no se reutilizan.
+- **Tests:** `ProyectoMembresiaCacheInvalidacionTest`, 4 tests (aceptar invitación, agregar miembro, quitar miembro, cambiar rol en las dos direcciones).
+  - Cada uno consulta antes con el permiso viejo para dejarlo cacheado; sin eso pasarían aunque no se invalidara nada.
+  - **Comprobado que detectan el bug:** con `invalidar` desactivado fallan los 4.
+  - **Suite completa: 230 tests, 0 fallos.**
+- **Verificación en vivo** con el frontend: invitación pendiente → aviso → diálogo → aceptar → detalle del proyecto sin 403.
