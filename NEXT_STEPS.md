@@ -11,17 +11,9 @@
 **Última actualización:** 16 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos)
-**Ojo:** el último commit del backend es `79158df` («base de conocimiento de la IA desde el diccionario y 404/405/400 en vez de 500»), y el del frontend, `964486b`. El código, las migraciones hasta `V17` y la primera versión de `docs/tesis/` están subidos.
+**Ojo:** el último commit del backend es `94e6dcc` («Seguridad»): mensajes de error sin detalles internos, el modelo C4 en Structurizr, la Figura 2 y las referencias de los escenarios de la tesis.
 
-Queda sin commitear **código** (16 de septiembre, hecho desde la sesión del frontend, ver "Notas de la última sesión"):
-- `GlobalExceptionHandler`, `ArchivoNoEncontradoException` y `JwtService`: los mensajes de error ya no exponen detalles internos;
-- `ErroresDeSpringMvcTest` actualizado y `ArchivoNoEncontradoExceptionTest` nuevo. Suite completa: 216 tests, 0 fallos.
-
-Y en `docs/tesis/` (11 de septiembre):
-- CU-05 renombrado a «Gestionar la base de conocimientos de la IA»;
-- las referencias al maquetado, con la numeración de la tesis (Figuras 15 a 37);
-- el modelo C4 (`uml/c4_*.puml`);
-- el generador de la Figura 2 (`figura_propuesta.py`).
+Queda sin commitear (16 de septiembre, ver "Notas de la última sesión"): **emails sin distinción de mayúsculas** — `common/Emails.java`, los cinco DTO que reciben un email, `Usuario.setEmail`, `AdminBootstrapRunner`, el 409 por índice único en `GlobalExceptionHandler`, la migración `V18__usuario_email_normalizado.sql` (ya aplicada en la base local) y sus tests. Suite completa: 226 tests, 0 fallos.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1039,3 +1031,23 @@ Dos más, encontrados revisando los mensajes de todas las excepciones:
 Tests: `ErroresDeSpringMvcTest` ya no espera la ruta en la respuesta, y suma tres casos (parámetro faltante, tipo de contenido y valor inválido) que fallan si vuelve a filtrarse el mensaje de Spring o el valor recibido. `ArchivoNoEncontradoExceptionTest` es nuevo. **Suite completa: 216 tests, 0 fallos.** Verificado también contra la app en vivo: `devtools` la reinició al recompilar y los seis casos responden los mensajes nuevos.
 
 Quedó anotado en deuda técnica lo que no se tocó a propósito: la enumeración de correos en registro e invitaciones (decisión de producto) y los mensajes de validación en inglés.
+
+**Misma fecha, después del commit `94e6dcc` — emails sin distinción de mayúsculas.** El usuario preguntó si se comprueba que un correo ya tenga cuenta. Sí se comprobaba (`existsByEmail` en el registro y en el alta y edición por SUPERADMIN, más el `UNIQUE` de `usuario.email`), pero comparando el texto exacto: «ana@ucb.edu.bo» y «Ana@ucb.edu.bo» podían ser dos cuentas, el login fallaba con otra capitalización que la del registro y una invitación respondía que el correo no tenía cuenta. El usuario pidió corregirlo como fuera más conveniente.
+
+- **`common/Emails.normalizar`:** sin espacios alrededor y en minúsculas, con `Locale.ROOT`.
+- **Dónde se aplica:** en el constructor compacto de `RegisterRequest`, `LoginRequest`, `UsuarioCreateRequest`, `UsuarioUpdateRequest` e `InvitacionRequest`, así que la validación y los servicios ya reciben el email normalizado y las consultas por email exacto siguen sirviendo. También en `Usuario.setEmail`, que reemplaza al setter de Lombok para cubrir cualquier otro camino, y en el email de configuración de `AdminBootstrapRunner`.
+- **`V18__usuario_email_normalizado.sql`:**
+  - se detiene con un mensaje claro si dos cuentas solo difieren en mayúsculas o espacios, porque unificarlas es una decisión humana;
+  - normaliza los emails existentes: en la base local eran 5 de 130, sin choques;
+  - crea `usuario_email_lower_key`, un índice único sobre `lower(email)`. Se conserva `usuario_email_key`, que es el índice de las búsquedas exactas.
+- **Registros simultáneos:** los dos pasan el `existsByEmail` y el segundo choca con el índice al insertar. `GlobalExceptionHandler` ahora traduce esa `DataIntegrityViolationException` (constraint `usuario_email_key` o `usuario_email_lower_key`) al mismo 409 «Email duplicado». Cualquier otra violación de integridad sigue yendo al 500 genérico.
+- **Tests:** 10 nuevos.
+  - `EmailsTest`;
+  - en `AuthControllerTest`: registro con mayúsculas y espacios, login con otra capitalización, duplicado con otra capitalización, y el 409 del índice (se inserta por SQL una fila en mayúsculas para que `existsByEmail` no la vea, sin depender del timing);
+  - en `UsuarioControllerTest`: alta duplicada y edición del propio email en mayúsculas;
+  - en `InvitacionControllerTest`: invitación con otra capitalización;
+  - en `AdminBootstrapRunnerTest`: email de configuración con mayúsculas.
+  
+  **Suite completa: 226 tests, 0 fallos.** En los logs del test del índice se ve el choque real con `usuario_email_lower_key`.
+- **Verificación en vivo:** V18 quedó aplicada en la base local (0 emails sin normalizar, los dos índices presentes) y el login con `"  ADMIN@UCB.EDU.BO "` responde 200.
+- **El frontend no necesita cambios:** normalizar es responsabilidad del backend.

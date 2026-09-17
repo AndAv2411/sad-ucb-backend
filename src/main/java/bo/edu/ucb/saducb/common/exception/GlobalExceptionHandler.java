@@ -1,8 +1,11 @@
 package bo.edu.ucb.saducb.common.exception;
 
 import java.net.URI;
+import java.util.Set;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -31,6 +34,9 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	// El UNIQUE original sobre el texto exacto y el índice sobre lower(email) de V18.
+	private static final Set<String> CONSTRAINTS_DE_EMAIL = Set.of("usuario_email_key", "usuario_email_lower_key");
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ProblemDetail manejarValidacion(MethodArgumentNotValidException ex) {
@@ -67,6 +73,27 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(EmailYaRegistradoException.class)
 	public ProblemDetail manejarEmailDuplicado(EmailYaRegistradoException ex) {
 		return problema(HttpStatus.CONFLICT, "Email duplicado", ex.getMessage());
+	}
+
+	// Dos registros simultáneos con el mismo email pasan los dos el existsByEmail de los servicios, y el segundo choca
+	// con un índice único al insertar. Es el mismo conflicto que EmailYaRegistradoException y se responde igual;
+	// cualquier otra violación de integridad sigue siendo un error inesperado.
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	public ProblemDetail manejarViolacionDeIntegridad(DataIntegrityViolationException ex) {
+		String constraint = nombreDeConstraint(ex);
+		if (constraint != null && CONSTRAINTS_DE_EMAIL.contains(constraint)) {
+			return problema(HttpStatus.CONFLICT, "Email duplicado", "Ya existe un usuario registrado con ese email.");
+		}
+		return manejarErrorNoControlado(ex);
+	}
+
+	private static String nombreDeConstraint(Throwable ex) {
+		for (Throwable causa = ex; causa != null; causa = causa.getCause()) {
+			if (causa instanceof ConstraintViolationException violacion) {
+				return violacion.getConstraintName();
+			}
+		}
+		return null;
 	}
 
 	@ExceptionHandler(ProyectoNoEncontradoException.class)

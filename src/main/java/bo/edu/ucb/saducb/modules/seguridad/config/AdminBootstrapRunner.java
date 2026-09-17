@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.seguridad.config;
 
+import bo.edu.ucb.saducb.common.Emails;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
@@ -45,7 +46,8 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 		this.usuarioRepository = usuarioRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.nombre = nombre;
-		this.email = email;
+		// Normalizado para que BOOTSTRAP_ADMIN_EMAIL encuentre la cuenta aunque se configure con otra capitalización.
+		this.email = Emails.normalizar(email);
 		this.password = password;
 	}
 

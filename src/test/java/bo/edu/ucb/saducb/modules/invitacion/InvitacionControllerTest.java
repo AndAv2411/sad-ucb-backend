@@ -103,6 +103,20 @@ class InvitacionControllerTest {
 				.andExpect(jsonPath("$.usuarioInvitadoId").value(invitado.getId()));
 	}
 
+	// El email de la invitación se busca sin distinguir mayúsculas: escrito con otra capitalización, encuentra la cuenta.
+	@Test
+	void invitarConElEmailEnOtraCapitalizacionEncuentraLaCuenta() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario invitado = crearUsuario();
+
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(invitacionJson(" " + invitado.getEmail().toUpperCase(), "JUNIOR")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.usuarioInvitadoId").value(invitado.getId()));
+	}
+
 	// Invitar a un email que no corresponde a ninguna cuenta registrada — 404, no se manda invitacion al aire.
 	@Test
 	void emailInexistenteDevuelve404() throws Exception {

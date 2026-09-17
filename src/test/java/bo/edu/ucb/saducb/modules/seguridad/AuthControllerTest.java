@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -37,6 +38,9 @@ class AuthControllerTest {
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	private String emailUnico() {
 		return "test-" + UUID.randomUUID() + "@ucb.edu.bo";
@@ -99,6 +103,62 @@ class AuthControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(loginJson(email, "clave-incorrecta")))
 				.andExpect(status().isUnauthorized());
+	}
+
+	// El email se guarda sin espacios y en minúsculas, y el login lo encuentra aunque se escriba con otra
+	// capitalización que la del registro.
+	@Test
+	void registroNormalizaElEmailYElLoginNoDistingueMayusculas() throws Exception {
+		String email = emailUnico();
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Ana Pérez", "  " + email.toUpperCase() + " ", PASSWORD)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.email").value(email));
+
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(email, PASSWORD)))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson("Test" + email.substring("test".length()), PASSWORD)))
+				.andExpect(status().isOk());
+	}
+
+	// Un email que ya tiene cuenta, escrito con otra capitalización, sigue siendo el mismo: 409 y no se crea otra.
+	@Test
+	void registroConUnEmailExistenteEnOtraCapitalizacionDevuelve409() throws Exception {
+		String email = emailUnico();
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Ana Pérez", email, PASSWORD)))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Otra Ana", email.toUpperCase(), PASSWORD)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Email duplicado"));
+
+		assertThat(usuarioRepository.findByEmail(email)).get().extracting(Usuario::getNombre).isEqualTo("Ana Pérez");
+	}
+
+	// Red de la base (V18): si el existsByEmail del servicio no ve la otra cuenta —lo que pasa con dos registros
+	// simultáneos—, el índice único sobre lower(email) la rechaza igual, y la respuesta es el mismo 409, no un 500.
+	// Para provocarlo sin depender del timing, la fila existente se inserta por SQL con mayúsculas: así el
+	// existsByEmail, que compara el texto exacto, no la encuentra.
+	@Test
+	void indiceUnicoSobreElEmailEnMinusculasDevuelve409() throws Exception {
+		String email = emailUnico();
+		jdbcTemplate.update("INSERT INTO usuario (nombre, email, password_hash) VALUES (?, ?, ?)",
+				"Insertado por SQL", email.toUpperCase(), passwordEncoder.encode(PASSWORD));
+
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Ana Pérez", email, PASSWORD)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Email duplicado"));
 	}
 
 	// /auth/me sin header Authorization rechaza con 401 (ruta protegida por el filtro JWT, no por @PreAuthorize).

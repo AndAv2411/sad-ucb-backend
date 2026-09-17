@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.seguridad.entity;
 
+import bo.edu.ucb.saducb.common.Emails;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -58,6 +59,12 @@ public class Usuario {
 	 */
 	@Column(name = "token_generacion", nullable = false)
 	private int tokenGeneracion = 0;
+
+	// Reemplaza al setter de Lombok: cualquier camino que asigne un email (servicios, bootstrap de rescate, tests)
+	// lo guarda en su forma canónica, aunque no haya pasado por un DTO.
+	public void setEmail(String email) {
+		this.email = Emails.normalizar(email);
+	}
 
 	@PrePersist
 	void alCrear() {

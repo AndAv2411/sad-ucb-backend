@@ -112,6 +112,23 @@ class AdminBootstrapRunnerTest {
 						&& u.getPasswordHash().equals("hash")));
 	}
 
+	// BOOTSTRAP_ADMIN_EMAIL configurado con mayúsculas o espacios encuentra la cuenta guardada en minúsculas, en vez
+	// de intentar crear otra que chocaría con el índice único.
+	@Test
+	void buscaLaCuentaConElEmailDeLaConfiguracionNormalizado() {
+		when(usuarioRepository.existsByRolSistemaAndActivoTrue(RolSistema.SUPERADMIN)).thenReturn(false);
+		Usuario existente = new Usuario();
+		existente.setEmail(EMAIL);
+		existente.setRolSistema(RolSistema.USUARIO);
+		when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.of(existente));
+		when(passwordEncoder.encode(PASSWORD)).thenReturn("hash");
+
+		runner(" " + EMAIL.toUpperCase() + " ", PASSWORD).run();
+
+		assertThat(existente.getRolSistema()).isEqualTo(RolSistema.SUPERADMIN);
+		verify(usuarioRepository).save(existente);
+	}
+
 	// El caso "fallar rápido y ruidosamente": sin SUPERADMIN activo y sin configuración de rescate
 	// (email/password vacíos), la aplicación no debe arrancar — el mensaje tiene que decir qué
 	// variables faltan, para que quien despliega sepa exactamente qué configurar.

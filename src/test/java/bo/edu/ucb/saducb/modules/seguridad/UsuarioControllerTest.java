@@ -120,6 +120,39 @@ class UsuarioControllerTest {
 				.andExpect(jsonPath("$.email").value(nuevoEmail));
 	}
 
+	// El alta por SUPERADMIN aplica la misma regla que el registro: un email existente escrito con otra
+	// capitalización es duplicado.
+	@Test
+	void crearUsuarioConUnEmailExistenteEnOtraCapitalizacionDevuelve409() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
+		crearUsuarioPlano("Existente", email, true);
+
+		mockMvc.perform(post("/api/v1/usuarios")
+						.header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"nombre":"Duplicado","email":"%s","password":"%s","rolSistema":"USUARIO"}"""
+								.formatted(email.toUpperCase(), PASSWORD)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Email duplicado"));
+	}
+
+	// Reescribir el propio email con otra capitalización no es cambiarlo: no choca consigo mismo y queda en minúsculas.
+	@Test
+	void actualizarConElPropioEmailEnMayusculasNoEsDuplicado() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
+		Usuario objetivo = crearUsuarioPlano("Objetivo", email, true);
+
+		mockMvc.perform(put("/api/v1/usuarios/" + objetivo.getId())
+						.header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(actualizarJson("Objetivo", email.toUpperCase(), RolSistema.USUARIO, true)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.email").value(email));
+	}
+
 	// DELETE /usuarios/{id} es borrado lógico (activo=false), no físico — el usuario ya no puede loguearse después.
 	@Test
 	void eliminarUsuarioLoDesactivaYNoPuedeLoguearseMas() throws Exception {
