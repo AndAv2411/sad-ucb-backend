@@ -11,8 +11,10 @@ class Fase <<ver la vista 1>>
 
 class EntornoExterno {
   - sectorEconomico : String
-  - marcoRegulatorioEspecifico : String
+  - marcoRegulatorio : String
+  - marcoNormativo : String
   - factoresEconomicosActuales : String
+  - objetivosEstrategias : String
 }
 class EntornoExternoCompetidor {
   - razonSocial : String

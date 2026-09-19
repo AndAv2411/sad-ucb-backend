@@ -37,8 +37,10 @@ package "Flujo de aprobación" {
 package "Conocimiento de la entidad (1.1 y 1.2)" {
   class EntornoExterno {
     - sectorEconomico : String
-    - marcoRegulatorioEspecifico : String
+    - marcoRegulatorio : String «entorno legal del negocio»
+    - marcoNormativo : String «normas contables y de auditoría»
     - factoresEconomicosActuales : String
+    - objetivosEstrategias : String
     - actualizadoEn : OffsetDateTime «version»
   }
   class EntornoExternoCompetidor {

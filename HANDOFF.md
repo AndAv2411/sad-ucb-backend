@@ -119,7 +119,7 @@ El proceso de planificación de auditoría se divide en 5 fases padre con sub-fa
 | Código | Nombre | Tipo de contenido |
 |---|---|---|
 | **1** | Conocimiento y comprensión de la entidad | (fase padre) |
-| 1.1 | Entorno externo | Formulario + lista de competidores |
+| 1.1 | Entorno externo | Formulario + lista de competidores. **[ACTUALIZACIÓN — 2026-09-19]** El formulario distingue **marco regulatorio** (leyes y entes que rigen a la entidad: ASFI, Ley 393, SIN) de **marco normativo** (bajo qué normas se preparan los estados financieros —NIIF— y se auditan —NIA—); eran un solo campo hasta la migración `V20`, que renombró la columna y agregó el segundo junto con `objetivos_estrategias`. Los dos marcos llenan el numeral 10 del borrador del MPA, que antes nacía siempre con `[Completar]` |
 | 1.2 | Naturaleza de la entidad | Formulario + **subida de análisis de riesgo** |
 | **2** | Alcance y objetivos | (fase padre) |
 | 2.1 | Alcance y objetivos | Formulario + equipo del encargo |

@@ -72,7 +72,7 @@ CASOS = [
             ("S", "El sistema muestra la matriz de riesgos y el mapa de calor (Figura 30)."),
             ("A", "El miembro presiona «Agregar riesgo» e ingresa la descripción, la categoría, el manejo (Mitigar, "
                   "Aceptar, Transferir o Evitar), el impacto y la probabilidad (de 1 a 5), la estrategia de control, la "
-                  "referencia NIA y comentarios."),
+                  "referencia normativa —una NIA, un marco de control como COSO o una norma sectorial— y comentarios."),
             ("S", "El sistema muestra una vista previa de la puntuación (impacto × probabilidad) y su banda."),
             ("A", "El miembro confirma."),
             ("S", "El sistema registra el riesgo, calcula su puntuación y actualiza la matriz y el mapa de calor, que "

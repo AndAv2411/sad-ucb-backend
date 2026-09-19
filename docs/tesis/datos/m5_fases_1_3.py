@@ -8,7 +8,8 @@ CASOS = [
         nombre="Registrar el entorno externo (1.1)",
         actores=["Miembro del proyecto"],
         tipo="Primario, esencial",
-        proposito="Documentar el entorno económico y regulatorio en el que opera la entidad auditada.",
+        proposito="Documentar el entorno económico, el marco regulatorio y el marco normativo de la entidad auditada, "
+                  "junto con sus objetivos y estrategias de negocio.",
         resumen=(
             "El miembro completa el formulario de la sub-fase 1.1 con la lista de competidores. El sistema lo guarda "
             "completo y lo deja disponible para el borrador del MPA."
@@ -18,8 +19,11 @@ CASOS = [
         precondiciones=[_PRE_FORM],
         normal=[
             ("A", "El miembro abre la sub-fase 1.1 Entorno externo."),
-            ("S", "El sistema muestra el formulario con Sector económico, Marco regulatorio específico, Factores "
-                  "económicos actuales y la lista «Competidores», con los datos guardados previamente (Figura 21)."),
+            ("S", "El sistema muestra el formulario con Sector económico, Marco regulatorio, Marco normativo, Factores "
+                  "económicos actuales, Objetivos, estrategias y riesgos del negocio, y la lista «Competidores», con los "
+                  "datos guardados previamente y un texto de ayuda que distingue el marco regulatorio —las leyes y entes "
+                  "que rigen a la entidad— del marco normativo —las normas contables y de auditoría aplicables— "
+                  "(Figura 21)."),
             ("A", "El miembro completa los campos y agrega los competidores con «Agregar», indicando la razón social de "
                   "cada uno."),
             ("A", "El miembro presiona «Guardar»."),
@@ -34,7 +38,8 @@ CASOS = [
             ("2a", "La sub-fase está aprobada: el formulario se muestra en solo lectura (FA-6)."),
         ],
         postcondiciones=["El entorno externo queda registrado y disponible para el borrador del MPA "
-                         "({cu:mpa-borrador})."],
+                         "({cu:mpa-borrador}): el marco regulatorio y el marco normativo llenan el numeral 10 «Normas y "
+                         "disposiciones legales aplicables»."],
         endpoints=["GET /api/v1/fases/{id}/entorno-externo", "PUT /api/v1/fases/{id}/entorno-externo"],
     ),
     dict(

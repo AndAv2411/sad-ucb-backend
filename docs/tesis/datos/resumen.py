@@ -326,7 +326,7 @@ CASOS = [
             ("A", "Abre la sub-fase 4.3 Evaluación de riesgos."),
             ("S", "Muestra la matriz de riesgos y el mapa de calor (Figura 32)."),
             ("A", "Agrega un riesgo con su descripción, categoría, manejo, impacto y probabilidad (de 1 a 5), estrategia "
-                  "de control y referencia NIA."),
+                  "de control y referencia normativa."),
             ("S", "Calcula la puntuación (impacto × probabilidad) y actualiza la matriz y el mapa de calor."),
         ],
         alternos=[

@@ -41,8 +41,10 @@ public class EntornoExternoService {
 				.findByFaseId(faseId)
 				.map(entidad -> new EntornoExternoResponse(
 						entidad.getSectorEconomico(),
-						entidad.getMarcoRegulatorioEspecifico(),
+						entidad.getMarcoRegulatorio(),
+						entidad.getMarcoNormativo(),
 						entidad.getFactoresEconomicosActuales(),
+						entidad.getObjetivosEstrategias(),
 						competidorRepository.findByEntornoExternoIdOrderByOrden(entidad.getId()).stream()
 								.map(c -> new CompetidorDto(c.getRazonSocial(), c.getOrden()))
 								.toList(),
@@ -64,8 +66,10 @@ public class EntornoExternoService {
 					"La versión enviada para el entorno externo de la fase " + faseId + " no coincide con la actual.");
 		}
 		entidad.setSectorEconomico(request.sectorEconomico());
-		entidad.setMarcoRegulatorioEspecifico(request.marcoRegulatorioEspecifico());
+		entidad.setMarcoRegulatorio(request.marcoRegulatorio());
+		entidad.setMarcoNormativo(request.marcoNormativo());
 		entidad.setFactoresEconomicosActuales(request.factoresEconomicosActuales());
+		entidad.setObjetivosEstrategias(request.objetivosEstrategias());
 		entidad = entornoExternoRepository.saveAndFlush(entidad);
 		// Postgres redondea actualizado_en a microsegundos; releer desde la fila real evita que la
 		// version devuelta (con la precision original del reloj de la JVM) no coincida despues con la
@@ -81,8 +85,10 @@ public class EntornoExternoService {
 
 		return new EntornoExternoResponse(
 				entidad.getSectorEconomico(),
-				entidad.getMarcoRegulatorioEspecifico(),
+				entidad.getMarcoRegulatorio(),
+				entidad.getMarcoNormativo(),
 				entidad.getFactoresEconomicosActuales(),
+				entidad.getObjetivosEstrategias(),
 				competidores,
 				entidad.getActualizadoEn());
 	}

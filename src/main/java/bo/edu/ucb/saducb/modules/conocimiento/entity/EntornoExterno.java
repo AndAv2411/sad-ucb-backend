@@ -28,11 +28,19 @@ public class EntornoExterno {
 	@Column(name = "sector_economico")
 	private String sectorEconomico;
 
-	@Column(name = "marco_regulatorio_especifico")
-	private String marcoRegulatorioEspecifico;
+	/** Entorno legal del NEGOCIO: quién regula a la entidad y qué le exige (ASFI, Ley 393, SIN). */
+	@Column(name = "marco_regulatorio")
+	private String marcoRegulatorio;
+
+	/** Marco técnico del TRABAJO: bajo qué normas se preparan (NIIF) y se auditan (NIA). */
+	@Column(name = "marco_normativo")
+	private String marcoNormativo;
 
 	@Column(name = "factores_economicos_actuales")
 	private String factoresEconomicosActuales;
+
+	@Column(name = "objetivos_estrategias")
+	private String objetivosEstrategias;
 
 	@Version
 	@Column(name = "actualizado_en", nullable = false)

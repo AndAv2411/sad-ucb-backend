@@ -126,7 +126,9 @@ class MpaControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"sectorEconomico":"Comercio de ferreteria","marcoRegulatorioEspecifico":"NIA","factoresEconomicosActuales":"Inflacion","competidores":[]}"""));
+						{"sectorEconomico":"Comercio de ferreteria","marcoRegulatorio":"Ley 393 y circulares de ASFI",\
+						"marcoNormativo":"NIIF para las PYMES; auditoria bajo NIA","factoresEconomicosActuales":"Inflacion",\
+						"objetivosEstrategias":"Duplicar la red de sucursales","competidores":[]}"""));
 
 		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "2.1") + "/alcance-objetivo")
 				.header("Authorization", "Bearer " + e.token())
@@ -190,6 +192,15 @@ class MpaControllerTest {
 
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("Comercio de ferreteria");
+		assertThat(texto).contains("Duplicar la red de sucursales");
+		// Los dos marcos se imprimen UNA sola vez, en el numeral 10 (la sección que el MPA tiene para
+		// eso); el numeral 1 solo remite. Duplicarlos haría divergir las dos copias en cuanto alguien
+		// edite el .docx en Word.
+		assertThat(texto).contains("10. Normas y disposiciones legales aplicables");
+		assertThat(texto).contains("ver el numeral 10");
+		assertThat(texto.indexOf("Ley 393 y circulares de ASFI"))
+				.isGreaterThan(texto.indexOf("10. Normas y disposiciones legales aplicables"));
+		assertThat(texto).contains("NIIF para las PYMES; auditoria bajo NIA");
 		assertThat(texto).contains(nombreUnicoEquipo);
 		assertThat(texto).contains("15000.00");
 		assertThat(texto).contains(descripcionUnicaRiesgo);
@@ -219,6 +230,10 @@ class MpaControllerTest {
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("pendiente");
 		assertThat(texto).contains("[Completar]");
+		// El numeral 10 imprime sus dos etiquetas aun sin datos: el auditor ve qué se espera ahí en vez
+		// de una sección vacía, y el numeral 1 marca el hueco en vez de remitir a una sección sin nada.
+		assertThat(texto).contains("Marco normativo");
+		assertThat(texto).doesNotContain("ver el numeral 10");
 		assertThat(texto).contains("No se subieron flujogramas todavía");
 		assertThat(texto).contains("No se subió una imagen del mapa de calor todavía");
 	}

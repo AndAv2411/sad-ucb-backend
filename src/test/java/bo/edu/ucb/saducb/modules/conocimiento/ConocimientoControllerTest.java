@@ -114,8 +114,8 @@ class ConocimientoControllerTest {
 	void guardarYReemplazarCompetidores() throws Exception {
 		Escenario e = armarEscenario();
 		String body1 = """
-				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":"Ley de comercio",\
-				"factoresEconomicosActuales":"Inflacion moderada",\
+				{"sectorEconomico":"Retail","marcoRegulatorio":"Ley de comercio","marcoNormativo":null,\
+				"factoresEconomicosActuales":"Inflacion moderada","objetivosEstrategias":null,\
 				"competidores":[{"razonSocial":"Competidor A","orden":1},{"razonSocial":"Competidor B","orden":2}]}""";
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 						.header("Authorization", "Bearer " + e.token())
@@ -125,8 +125,9 @@ class ConocimientoControllerTest {
 				.andExpect(jsonPath("$.competidores.length()").value(2));
 
 		String body2 = """
-				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":"Ley de comercio",\
-				"factoresEconomicosActuales":"Inflacion moderada","competidores":[{"razonSocial":"Competidor C","orden":1}]}""";
+				{"sectorEconomico":"Retail","marcoRegulatorio":"Ley de comercio","marcoNormativo":null,\
+				"factoresEconomicosActuales":"Inflacion moderada","objetivosEstrategias":null,\
+				"competidores":[{"razonSocial":"Competidor C","orden":1}]}""";
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
@@ -137,6 +138,35 @@ class ConocimientoControllerTest {
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/entorno-externo").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.competidores.length()").value(1));
+	}
+
+	// Pedido de la cátedra (2026-09-19): el marco regulatorio (leyes y entes que rigen a la entidad) y el
+	// marco normativo (normas contables y de auditoría del encargo) son campos distintos y cada uno viaja
+	// en su propia clave. EntornoExternoResponse es un record posicional con los dos String contiguos:
+	// invertirlos compila sin ninguna advertencia, así que los valores son distintos y reconocibles a
+	// propósito. Se comprueba sobre el PUT y sobre un GET posterior porque son dos mapeos distintos: el
+	// PUT devuelve la entidad en memoria y el GET la relee de la base.
+	@Test
+	void guardaLosDosMarcosYLosObjetivosPorSeparado() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"sectorEconomico":"Servicios financieros","marcoRegulatorio":"Ley 393 y circulares de ASFI",\
+				"marcoNormativo":"NIIF para las PYMES; auditoria bajo NIA",\
+				"factoresEconomicosActuales":"Tipo de cambio fijo","objetivosEstrategias":"Crecer en cartera PYME",\
+				"competidores":[]}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.marcoRegulatorio").value("Ley 393 y circulares de ASFI"))
+				.andExpect(jsonPath("$.marcoNormativo").value("NIIF para las PYMES; auditoria bajo NIA"))
+				.andExpect(jsonPath("$.objetivosEstrategias").value("Crecer en cartera PYME"));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/entorno-externo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.marcoRegulatorio").value("Ley 393 y circulares de ASFI"))
+				.andExpect(jsonPath("$.marcoNormativo").value("NIIF para las PYMES; auditoria bajo NIA"))
+				.andExpect(jsonPath("$.objetivosEstrategias").value("Crecer en cartera PYME"));
 	}
 
 	// Caso simple sin lista hija: guardar naturaleza de la entidad y releerla devuelve los mismos datos.
@@ -223,8 +253,8 @@ class ConocimientoControllerTest {
 	void guardarConVersionNullNuncaComparaAunqueYaExistaUnaVersionPrevia() throws Exception {
 		Escenario e = armarEscenario();
 		String body = """
-				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":null,"factoresEconomicosActuales":null,\
-				"competidores":[],"version":null}""";
+				{"sectorEconomico":"Retail","marcoRegulatorio":null,"marcoNormativo":null,\
+				"factoresEconomicosActuales":null,"objetivosEstrategias":null,"competidores":[],"version":null}""";
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
@@ -248,8 +278,8 @@ class ConocimientoControllerTest {
 	void versionDesactualizadaDaConflictoYNoAlteraLosDatosNiLaListaHija() throws Exception {
 		Escenario e = armarEscenario();
 		String primerBody = """
-				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":"Ley de comercio",\
-				"factoresEconomicosActuales":"Inflacion moderada",\
+				{"sectorEconomico":"Retail","marcoRegulatorio":"Ley de comercio","marcoNormativo":null,\
+				"factoresEconomicosActuales":"Inflacion moderada","objetivosEstrategias":null,\
 				"competidores":[{"razonSocial":"Competidor A","orden":1}],"version":null}""";
 		String primeraRespuesta = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 						.header("Authorization", "Bearer " + e.token())
@@ -262,8 +292,9 @@ class ConocimientoControllerTest {
 		String versionVieja = JsonPath.read(primeraRespuesta, "$.version");
 
 		String segundoBody = """
-				{"sectorEconomico":"Manufactura","marcoRegulatorioEspecifico":"Ley de comercio",\
-				"factoresEconomicosActuales":"Inflacion moderada",\
+				{"sectorEconomico":"Manufactura","marcoRegulatorio":"Ley de comercio",\
+				"marcoNormativo":"NIIF para las PYMES","factoresEconomicosActuales":"Inflacion moderada",\
+				"objetivosEstrategias":"Abrir dos sucursales en 2027",\
 				"competidores":[{"razonSocial":"Competidor B","orden":1},{"razonSocial":"Competidor C","orden":2}],\
 				"version":"%s"}""".formatted(versionVieja);
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
@@ -276,8 +307,9 @@ class ConocimientoControllerTest {
 
 		// Reusar versionVieja (ya obsoleta desde el segundo guardado) da 409 y no debe alterar nada.
 		String tercerBody = """
-				{"sectorEconomico":"Deberia ser rechazado","marcoRegulatorioEspecifico":null,\
-				"factoresEconomicosActuales":null,"competidores":[],"version":"%s"}""".formatted(versionVieja);
+				{"sectorEconomico":"Deberia ser rechazado","marcoRegulatorio":null,"marcoNormativo":null,\
+				"factoresEconomicosActuales":null,"objetivosEstrategias":null,"competidores":[],\
+				"version":"%s"}""".formatted(versionVieja);
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
@@ -287,6 +319,7 @@ class ConocimientoControllerTest {
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/entorno-externo").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.sectorEconomico").value("Manufactura"))
+				.andExpect(jsonPath("$.marcoNormativo").value("NIIF para las PYMES"))
 				.andExpect(jsonPath("$.competidores.length()").value(2));
 	}
 
@@ -296,7 +329,8 @@ class ConocimientoControllerTest {
 	void bloqueoOptimistaRechazaLaSegundaEscrituraConcurrente() throws Exception {
 		Escenario e = armarEscenario();
 		String body = """
-				{"sectorEconomico":"Retail","marcoRegulatorioEspecifico":null,"factoresEconomicosActuales":null,"competidores":[]}""";
+				{"sectorEconomico":"Retail","marcoRegulatorio":null,"marcoNormativo":null,\
+				"factoresEconomicosActuales":null,"objetivosEstrategias":null,"competidores":[]}""";
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)

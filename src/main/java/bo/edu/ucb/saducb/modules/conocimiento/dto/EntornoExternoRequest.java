@@ -5,8 +5,10 @@ import java.util.List;
 
 public record EntornoExternoRequest(
 		String sectorEconomico,
-		String marcoRegulatorioEspecifico,
+		String marcoRegulatorio,
+		String marcoNormativo,
 		String factoresEconomicosActuales,
+		String objetivosEstrategias,
 		List<CompetidorDto> competidores,
 		OffsetDateTime version) {
 }

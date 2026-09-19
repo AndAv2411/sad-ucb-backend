@@ -41,7 +41,9 @@ public class MpaBorradorGenerator {
 			materialidad(doc, datos);
 			valoracionDeRiesgo(doc, datos);
 			controlInterno(doc, datos);
-			seccionesSugeridas(doc);
+			origenYMetodologia(doc);
+			normasAplicables(doc, datos);
+			honorariosYFacturacion(doc);
 			aprobacion(doc);
 
 			ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -69,8 +71,13 @@ public class MpaBorradorGenerator {
 		subtitulo(doc, "1. Antecedentes y conocimiento del negocio");
 		EntornoExterno ee = datos.entornoExterno();
 		parrafoOPlaceholder(doc, "Sector económico: " + textoO(ee, EntornoExterno::getSectorEconomico));
-		parrafoOPlaceholder(doc, "Marco regulatorio específico: " + textoO(ee, EntornoExterno::getMarcoRegulatorioEspecifico));
+		// El texto completo de los dos marcos va en el numeral 10, que es la sección que el MPA tiene
+		// para eso. Acá solo la remisión: el .docx se edita a mano en Word antes de entregarse, y dos
+		// copias del mismo párrafo divergen a la primera corrección.
+		parrafoOPlaceholder(doc, "Marco regulatorio y normativo: " + remisionMarcos(ee));
 		parrafoOPlaceholder(doc, "Factores económicos actuales: " + textoO(ee, EntornoExterno::getFactoresEconomicosActuales));
+		parrafoOPlaceholder(doc, "Objetivos, estrategias y riesgos del negocio: "
+				+ textoO(ee, EntornoExterno::getObjetivosEstrategias));
 		if (datos.competidores().isEmpty()) {
 			placeholder(doc, "Competidores: " + SIN_DATOS);
 		} else {
@@ -231,15 +238,39 @@ public class MpaBorradorGenerator {
 		}
 	}
 
-	private void seccionesSugeridas(XWPFDocument doc) {
+	private void origenYMetodologia(XWPFDocument doc) {
 		subtitulo(doc, "8. Origen de la auditoría");
 		placeholder(doc, "[Completar]");
 		subtitulo(doc, "9. Metodología y técnicas de auditoría");
 		placeholder(doc, "[Completar]");
+	}
+
+	private void normasAplicables(XWPFDocument doc, MpaBorradorDatos datos) {
 		subtitulo(doc, "10. Normas y disposiciones legales aplicables");
-		placeholder(doc, "[Completar]");
+		EntornoExterno ee = datos.entornoExterno();
+		// Las etiquetas explican la diferencia entre los dos marcos dentro del propio documento: el
+		// .docx lo lee un docente fuera del sistema, sin los textos de ayuda del formulario a mano.
+		// Mismo criterio que la leyenda de siglas de la sección 6.
+		parrafoOPlaceholder(doc, "Marco regulatorio — leyes, entes reguladores y obligaciones sectoriales "
+				+ "que rigen a la entidad: " + textoO(ee, EntornoExterno::getMarcoRegulatorio));
+		parrafoOPlaceholder(doc, "Marco normativo — normas con las que se preparan los estados financieros "
+				+ "y normas de auditoría aplicables: " + textoO(ee, EntornoExterno::getMarcoNormativo));
+		placeholder(doc, "[Completar] con las demás disposiciones que apliquen al encargo.");
+	}
+
+	private void honorariosYFacturacion(XWPFDocument doc) {
 		subtitulo(doc, "11. Honorarios y facturación");
 		placeholder(doc, "[Completar]");
+	}
+
+	/**
+	 * Remisión al numeral 10 cuando hay al menos un marco cargado. Con los dos vacíos devuelve "" para
+	 * que la sección 1 marque el hueco como siempre, en vez de mandar al lector a una sección vacía.
+	 */
+	private String remisionMarcos(EntornoExterno ee) {
+		boolean hayAlguno = !textoO(ee, EntornoExterno::getMarcoRegulatorio).isBlank()
+				|| !textoO(ee, EntornoExterno::getMarcoNormativo).isBlank();
+		return hayAlguno ? "ver el numeral 10." : "";
 	}
 
 	private void aprobacion(XWPFDocument doc) {
