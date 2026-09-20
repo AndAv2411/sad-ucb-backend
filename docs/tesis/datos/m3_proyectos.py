@@ -17,7 +17,7 @@ CASOS = [
         precondiciones=["El usuario tiene una sesión iniciada."],
         normal=[
             ("A", "El usuario inicia sesión o selecciona «Panel» en la barra de navegación."),
-            ("S", "El sistema muestra el panel (Figura 15; Figura 20 para el Superadministrador, que además ve "
+            ("S", "El sistema muestra el panel (Figura 15; Figura 20 para el Administrador del sistema, que además ve "
                   "«Usuarios» en la barra) con el saludo, el botón «Nuevo proyecto» y tres tarjetas: «Proyectos por "
                   "estado» (Por iniciar, En proceso, En revisión y Terminado), «Proyectos recientes» (hasta cinco) y "
                   "«Notificaciones» (hasta tres sin leer)."),
@@ -35,7 +35,7 @@ CASOS = [
                    "({cu:buscar-proyectos})."),
         ],
         postcondiciones=["No hay cambios en el sistema (consulta)."],
-        nota="El panel resume siempre los proyectos del propio usuario, también en el caso del Superadministrador.",
+        nota="El panel resume siempre los proyectos del propio usuario, también en el caso del Administrador del sistema.",
         endpoints=["GET /api/v1/dashboard"],
     ),
     dict(
@@ -94,7 +94,7 @@ CASOS = [
         nombre="Consultar y buscar proyectos",
         actores=["Usuario autenticado"],
         tipo="Primario",
-        proposito="Localizar los proyectos en los que el usuario participa (o todos, en el caso del Superadministrador).",
+        proposito="Localizar los proyectos en los que el usuario participa (o todos, en el caso del Administrador del sistema).",
         resumen=(
             "El sistema lista los proyectos en páginas; el usuario puede buscar por nombre o entidad auditada y filtrar "
             "por período académico y por estado."
@@ -105,7 +105,7 @@ CASOS = [
         normal=[
             ("A", "El usuario selecciona «Proyectos» en la barra de navegación."),
             ("S", "El sistema muestra la tabla paginada con nombre, entidad auditada, período y estado de cada proyecto "
-                  "(Figura 19). Un usuario ve solo los proyectos de los que es miembro; el Superadministrador los ve "
+                  "(Figura 19). Un usuario ve solo los proyectos de los que es miembro; el Administrador del sistema los ve "
                   "todos."),
             ("A", "El usuario escribe en «Buscar por nombre o entidad auditada» y, si lo desea, elige un período y un "
                   "estado."),
@@ -313,7 +313,7 @@ CASOS = [
         ),
         rf=[], hu=["HU-05"], figuras=["17"],
         estado="Implementado",
-        precondiciones=["El usuario es miembro del proyecto (o Superadministrador)."],
+        precondiciones=["El usuario es miembro del proyecto (o Administrador del sistema)."],
         normal=[
             ("A", "El miembro abre un proyecto."),
             ("S", "El sistema muestra la página del proyecto (Figura 17): la cabecera con nombre, entidad y estado del "

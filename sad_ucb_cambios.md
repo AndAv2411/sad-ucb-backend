@@ -44,7 +44,7 @@ Estas listas no estaban modeladas explícitamente en el diseño de 24 tablas:
 
 ## 5. Columnas nuevas en tablas existentes (por módulo)
 
-**`usuario`**: `rol_sistema` (`SUPERADMIN`/`USUARIO`) — la pantalla "Gestión de usuarios" confirma un rol a nivel sistema, distinto del RBAC dinámico por proyecto.
+**`usuario`**: `rol_sistema` (`ADMINISTRADOR`/`USUARIO`) — la pantalla "Gestión de usuarios" confirma un rol a nivel sistema, distinto del RBAC dinámico por proyecto.
 
 **`proyecto`**: `razon_social`, `fecha_inicio`, `fecha_fin`, `horas_presupuestadas`, `moneda`, `estado` — todos pedidos en el formulario "Nuevo proyecto" y la vista de lista/dashboard.
 

@@ -18,12 +18,14 @@ ACTORES = [
         equivalencia="Estudiante o Docente, en las funciones comunes a ambos.",
     ),
     dict(
-        nombre="Superadministrador",
+        nombre="Administrador del sistema",
         tipo="Primario",
         descripcion=(
-            "Rol de sistema de la Dirección de Carrera o TI. Gestiona las cuentas y el diccionario normativo, ve todos "
-            "los proyectos y supera todos los controles de rol de proyecto (puede ejecutar cualquier caso de uso de un "
-            "proyecto). Es el único que puede borrar proyectos desde la interfaz."
+            "Rol de sistema de la Dirección de Carrera o TI. Gestiona las cuentas y el diccionario normativo, y consulta "
+            "la bitácora del sistema. Ve todos los proyectos, pero **solo en modo lectura**: no puede preparar, aprobar "
+            "ni observar fases, ni editar su contenido, en proyectos donde no es miembro. Es el único que puede borrar "
+            "proyectos desde la interfaz. Puede haber varios administradores, y cualquiera puede suspender a otro: la "
+            "acción es reversible y queda registrada."
         ),
         equivalencia="Administrador académico (marco teórico); no figuraba en el diagrama inicial.",
     ),
@@ -66,7 +68,7 @@ ACTORES = [
 
 # Generalizaciones entre actores (hijo, padre).
 GENERALIZACIONES = [
-    ("Superadministrador", "Usuario autenticado"),
+    ("Administrador del sistema", "Usuario autenticado"),
     ("Miembro del proyecto", "Usuario autenticado"),
     ("Revisor", "Miembro del proyecto"),
     ("Operativo", "Miembro del proyecto"),

@@ -39,7 +39,7 @@ Los endpoints paginados (`GET /usuarios`, `GET /proyectos`, `GET /notificaciones
 Ya configurado — orígenes por defecto `http://localhost:5173` (Vite), `http://localhost:3000` (CRA), `http://localhost:4200` (Angular). Si el dev server corre en otro puerto, hay que agregarlo a la variable de entorno `SAD_UCB_CORS_ALLOWED_ORIGINS` del backend.
 
 ### Roles
-- **Rol de sistema** (`Usuario.rolSistema`): `SUPERADMIN` | `USUARIO`. Gestiona usuarios, diccionario. Un SUPERADMIN puede ver/editar cualquier proyecto sin ser miembro (bypass total).
+- **Rol de sistema** (`Usuario.rolSistema`): `ADMINISTRADOR` | `USUARIO`. Gestiona usuarios, diccionario y bitácora. **[ACTUALIZACIÓN — 2026-09-20]** Se llamaba `SUPERADMIN` y tenía bypass total sobre cualquier proyecto; ahora su bypass es **de solo lectura**: entra a ver cualquier proyecto sin ser miembro, y recibe **403 en toda escritura** (preparar, aprobar, observar, editar formularios, subir o borrar evidencias, invitar, cambiar roles del equipo). Única excepción: `DELETE /proyectos/{id}`, que conserva. Si tiene que trabajar en un proyecto, hay que invitarlo como miembro. **Espejá esta regla en la UI**: si no, se dibujan botones que el servidor va a rechazar.
 - **Rol de proyecto** (`ProyectoMiembro.rol`): `GERENTE`, `SUPERVISOR` (**revisores**) | `SENIOR`, `JUNIOR` (**operativos**). Un operativo prepara contenido/fases; un revisor aprueba u observa. Es por-proyecto: la misma persona puede ser GERENTE en un proyecto y JUNIOR en otro.
 - Casi todos los endpoints de contenido de un proyecto piden **ser miembro** (cualquier rol) para leer/escribir — solo `preparar` (operativo), `aprobar`/`observar` (revisor), y borrar el proyecto (revisor) piden un rol específico. El detalle está en cada sección de abajo.
 
@@ -89,7 +89,7 @@ Guardar `accessToken`/`refreshToken` en el cliente (localStorage/memoria+cookie 
 | Formulario (nombre, correo, contraseña, confirmar contraseña) → "Registrarse" | `POST /auth/register` — body `{nombre, email, password}` | **"Confirmar contraseña" es solo validación de frontend** — el backend no recibe ese campo, valídalo antes de mandar el request. `password`: **8 a 72 caracteres, con al menos una letra y al menos un número** (`@PasswordSegura`, ahora real en el backend, no solo en el navegador) — sin mayúsculas ni símbolos obligatorios. Si no cumple, 400 con `detail` en formato `"password: La contraseña debe tener entre 8 y 72 caracteres e incluir al menos una letra y un número."` (mismo formato `campo: mensaje` de siempre, asociable al campo). `email` debe ser un email válido y no estar ya registrado (409 `EmailYaRegistradoException` si ya existe). Devuelve `UsuarioResponse` (sin loguear automáticamente — después de registrar, hacé login vos mismo si querés dejarlo logueado directo). |
 | Botón "Iniciar sesión" | navega a Figura 13 | — |
 
-Todo registro público entra con `rolSistema = USUARIO`, fijo — no hay forma de auto-registrarse como SUPERADMIN.
+Todo registro público entra con `rolSistema = USUARIO`, fijo — no hay forma de auto-registrarse como ADMINISTRADOR.
 
 ---
 
@@ -98,7 +98,7 @@ Todo registro público entra con `rolSistema = USUARIO`, fijo — no hay forma d
 ### Figura 15 — Dashboard
 | Elemento | Endpoint | Notas |
 |---|---|---|
-| Toda la pantalla, al cargar | `GET /dashboard` | `DashboardResponse {proyectosRecientes: ProyectoListItemResponse[], contadoresPorEstado: {"POR_INICIAR": n, "EN_PROCESO": n, "EN_REVISION": n, "TERMINADO": n}, notificacionesNoLeidas: number}`. **Siempre autoscoped al usuario del token** — incluso SUPERADMIN ve solo lo suyo acá, no hay vista "global" de todo el sistema. Los contadores son sobre el **total** de proyectos del usuario, no solo los recientes que se listan. |
+| Toda la pantalla, al cargar | `GET /dashboard` | `DashboardResponse {proyectosRecientes: ProyectoListItemResponse[], contadoresPorEstado: {"POR_INICIAR": n, "EN_PROCESO": n, "EN_REVISION": n, "TERMINADO": n}, notificacionesNoLeidas: number}`. **Siempre autoscoped al usuario del token** — incluso ADMINISTRADOR ve solo lo suyo acá, no hay vista "global" de todo el sistema. Los contadores son sobre el **total** de proyectos del usuario, no solo los recientes que se listan. |
 | Panel "Proyectos recientes" | mismo `proyectosRecientes` de arriba | `ProyectoListItemResponse {id, nombre, razonSocial, estado}` — click en un proyecto navega a Figura 17. |
 | Link "Ver todos los proyectos" | navega a Figura 19 | — |
 | Panel "Notificaciones" | `GET /notificaciones?page=0&size=N` (paginado) | `NotificacionResponse {id, mensaje, leido, proyectoId, faseId, creadoEn}`. Click en una notificación no leída → `PATCH /notificaciones/{id}/leer` (sin body) para marcarla. |
@@ -112,7 +112,7 @@ Mismo endpoint (`GET /dashboard`) y mismo contenido que la Figura 15 — la úni
 
 | Nav item | Va a | Requiere |
 |---|---|---|
-| "Usuarios" | Figura 27 (Gestión de usuarios) | rol de sistema SUPERADMIN |
+| "Usuarios" | Figura 27 (Gestión de usuarios) | rol de sistema ADMINISTRADOR |
 | "Dashboard" | Figura 20 (esta misma pantalla) | — |
 
 No existe ningún endpoint "global" de estadísticas del sistema completo — si más adelante hace falta un panel así, es trabajo nuevo, no está en el contrato actual.
@@ -130,7 +130,7 @@ No existe ningún endpoint "global" de estadísticas del sistema completo — si
 
 #### §3.2 — Módulo de invitaciones (usado desde varias pantallas)
 
-Reemplaza el agregado directo como forma recomendada de sumar gente a un proyecto **ya existente**. Se armó porque `GET /usuarios` (la única forma de resolver un `usuarioId` a partir de un nombre/email) es exclusivo de SUPERADMIN — un miembro normal no tenía cómo buscar a un colega.
+Reemplaza el agregado directo como forma recomendada de sumar gente a un proyecto **ya existente**. Se armó porque `GET /usuarios` (la única forma de resolver un `usuarioId` a partir de un nombre/email) es exclusivo de ADMINISTRADOR — un miembro normal no tenía cómo buscar a un colega.
 
 | Acción | Endpoint | Rol | Body / notas |
 |---|---|---|---|
@@ -155,10 +155,10 @@ Reemplaza el agregado directo como forma recomendada de sumar gente a un proyect
 ### Figura 19 — Lista de proyectos
 | Elemento | Endpoint | Notas |
 |---|---|---|
-| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; SUPERADMIN ve todos, sin excepción — ese scoping no cambia con los filtros de abajo, ni siquiera combinado con `q`/`periodo`. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado, periodo}`, mismo shape que en el dashboard. |
+| Tabla (paginada) | `GET /proyectos?page=0&size=N` | Un usuario normal ve solo los proyectos donde es miembro; ADMINISTRADOR ve todos, sin excepción — ese scoping no cambia con los filtros de abajo, ni siquiera combinado con `q`/`periodo`. Filas: `ProyectoListItemResponse {id, nombre, razonSocial, estado, periodo}`, mismo shape que en el dashboard. |
 | Buscador (texto libre) | `GET /proyectos?q=texto` | Matchea parcial, sin distinguir mayúsculas, contra `nombre` **o** `razonSocial` — mismo parámetro y semántica que `q` en `GET /usuarios` (Figura 27), a propósito, para no tener dos convenciones de búsqueda distintas. Opcional — ausente o vacío trae el listado completo. **No resuelve acentos** (mismo criterio que en usuarios). Combina con `estado` y `periodo` (AND). |
 | Filtro por estado | `GET /proyectos?estado=EN_PROCESO` (`POR_INICIAR`\|`EN_PROCESO`\|`EN_REVISION`\|`TERMINADO`) | Opcional, ausente trae todos los estados. |
-| Desplegable "Período" | `GET /proyectos/periodos` para poblar las opciones (array de strings, ej. `["2026-2","2026-1"]`, descendente, sin nulos) → `GET /proyectos?periodo=2026-1` para filtrar | Cada semestre entra una cohorte nueva; este filtro es "mostrar lo de este semestre" sin tener que descargar todo el acumulado. Comparación **exacta**, no parcial (a diferencia de `q`) — `periodo=2026` no matchea `"2026-1"`. `GET /proyectos/periodos` tiene el mismo autoscoping que la tabla: un usuario normal solo ve los períodos de sus propios proyectos. Agregá a mano una opción fija "Sin período asignado" al desplegable (no viene de `/periodos`, que solo lista valores reales) — mandala como `?periodo=SIN_PERIODO`, un valor reservado que trae los proyectos con `periodo IS NULL` (los creados antes de que existiera el campo). Útil para que SUPERADMIN los encuentre y les asigne una cohorte cuando exista la edición de proyecto. |
+| Desplegable "Período" | `GET /proyectos/periodos` para poblar las opciones (array de strings, ej. `["2026-2","2026-1"]`, descendente, sin nulos) → `GET /proyectos?periodo=2026-1` para filtrar | Cada semestre entra una cohorte nueva; este filtro es "mostrar lo de este semestre" sin tener que descargar todo el acumulado. Comparación **exacta**, no parcial (a diferencia de `q`) — `periodo=2026` no matchea `"2026-1"`. `GET /proyectos/periodos` tiene el mismo autoscoping que la tabla: un usuario normal solo ve los períodos de sus propios proyectos. Agregá a mano una opción fija "Sin período asignado" al desplegable (no viene de `/periodos`, que solo lista valores reales) — mandala como `?periodo=SIN_PERIODO`, un valor reservado que trae los proyectos con `periodo IS NULL` (los creados antes de que existiera el campo). Útil para que ADMINISTRADOR los encuentre y les asigne una cohorte cuando exista la edición de proyecto. |
 | Botón "Nuevo proyecto" | navega a Figura 16 | — |
 
 ### Figura 18 — Diccionario
@@ -167,8 +167,8 @@ Reemplaza el agregado directo como forma recomendada de sumar gente a un proyect
 | Toda la pantalla, al cargar | `GET /diccionario` (opcional `?categoria=DOCUMENTO` o `?categoria=VIDEO` para filtrar) | Abierto a **cualquier** usuario autenticado — no hace falta ser miembro de ningún proyecto, el diccionario no pertenece a un proyecto específico. `DiccionarioDocumentoResponse {id, categoria, nombre, descripcion, url, subidoPor, subidoEn}` — `categoria` es `"DOCUMENTO"` \| `"VIDEO"`. Para `VIDEO`, `url` es el link externo tal cual se guardó (YouTube/Drive/Vimeo); para `DOCUMENTO`, `url` es el endpoint de descarga (`/diccionario/{id}/download`), no un link directo. |
 | Click en un documento | `GET /diccionario/{id}/download` (blob + header Authorization, igual que evidencias) | Solo válido para `categoria=DOCUMENTO` — sobre un `VIDEO` este endpoint responde 400 (usar la `url` del listado, que ya es el link externo). |
 | Reproductor de video | `<video src={url}>` o embed según la plataforma, usando directo el `url` del listado | Sin autenticación de por medio, es un link externo público. |
-| Botón "+" para agregar (solo visible a SUPERADMIN) | `POST /diccionario` (multipart) | Campos: `categoria` (`DOCUMENTO`\|`VIDEO`), `nombre`, `descripcion` (opcional), y **o bien** `archivo` (si `categoria=DOCUMENTO`) **o bien** `url` (si `categoria=VIDEO`) — nunca ambos. Solo SUPERADMIN (`hasRole('SUPERADMIN')`), 403 para cualquier otro. **Whitelist de MIME distinta a la de evidencias** — para diccionario solo `application/pdf`, `application/msword`, `.docx`, `application/vnd.ms-excel`, `.xlsx` — **no acepta imágenes** (`image/png`/`image/jpeg` sí están permitidas en evidencias, pero no acá). |
-| Botón "Eliminar" (solo SUPERADMIN) | `DELETE /diccionario/{id}` | Solo SUPERADMIN. |
+| Botón "+" para agregar (solo visible a ADMINISTRADOR) | `POST /diccionario` (multipart) | Campos: `categoria` (`DOCUMENTO`\|`VIDEO`), `nombre`, `descripcion` (opcional), y **o bien** `archivo` (si `categoria=DOCUMENTO`) **o bien** `url` (si `categoria=VIDEO`) — nunca ambos. Solo ADMINISTRADOR (`hasRole('ADMINISTRADOR')`), 403 para cualquier otro. **Whitelist de MIME distinta a la de evidencias** — para diccionario solo `application/pdf`, `application/msword`, `.docx`, `application/vnd.ms-excel`, `.xlsx` — **no acepta imágenes** (`image/png`/`image/jpeg` sí están permitidas en evidencias, pero no acá). |
+| Botón "Eliminar" (solo ADMINISTRADOR) | `DELETE /diccionario/{id}` | Solo ADMINISTRADOR. |
 
 ---
 
@@ -305,15 +305,39 @@ Nota: las partidas específicas se marcan en la Figura 32b, no acá — esta pan
 ### Sub-fase 5.1 — Programas de auditoría (sin figura propia en el mockup)
 Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con `contexto="PROGRAMA_AUDITORIA"` y `faseId` de la sub-fase 5.1. Si hace falta una pantalla, es el mismo layout de Figura 25/26 (selector de ciclo opcional + zona de subida + listado), sin badge de emparejamiento (no tiene contraparte).
 
-### Figura 27 — Gestión de usuarios (solo SUPERADMIN)
+### Bitácora del sistema (solo ADMINISTRADOR) — pantalla nueva, 2026-09-20
+
+No estaba en los mockups: se agregó junto con la separación de funciones. La tabla `auditoria_log`
+existía desde el primer sprint y **no había forma de leerla** sin entrar a la base.
+
+| Campo | Endpoint | Notas |
+|---|---|---|
+| Tabla (paginada), al cargar | `GET /auditoria?page=0&size=N` | Solo `ADMINISTRADOR` (403 para el resto). `AuditoriaLogResponse {id, usuarioId, usuarioEmail, proyectoId, accion, detalle, creadoEn}`, con forma `PagedModel`. **Viene del más reciente al más antiguo** por defecto (orden por `id` descendente); sin ese default, Postgres pagina sin `ORDER BY` y la primera página trae lo más viejo. `usuarioEmail` puede venir `null` si esa cuenta ya no existe — la fila sobrevive a lo que describe y el id queda como rastro. |
+| Filtros | mismos parámetros opcionales en `GET /auditoria`: `q`, `soloAdministradores`, `accion`, `usuarioId`, `proyectoId`, `desde`, `hasta` | Se combinan con AND; los ausentes no filtran. `desde`/`hasta` van en ISO-8601 **con zona** (`2026-09-20T00:00:00-04:00`); ojo con el selector de fecha, que da medianoche: para que "hasta hoy" incluya hoy hay que mandar el fin del día. `q` busca texto parcial, sin distinguir mayúsculas, en el **nombre o el correo de quien hizo la acción** — no busca dentro del detalle. `usuarioId` es la versión exacta del mismo filtro, útil para enlazar a "todo lo de esta persona". `soloAdministradores=true` deja solo las acciones de quienes tienen hoy ese rol. |
+| Nota sobre `soloAdministradores` | — | **Filtra por el rol actual, no por el que la persona tenía al ejecutar la acción**: la bitácora guarda el id del autor, no su rol de entonces. Si a alguien se le dio el rol después, sus acciones anteriores aparecen igual; si se le quitó, dejan de aparecer. Guardar el rol histórico en cada fila sería lo exacto, pero es otra migración y solo serviría hacia adelante. **Decilo en la pantalla** cuando el filtro esté activo: un resultado que se lee mal es peor que no filtrar. Los dos filtros por autor (`q` y `soloAdministradores`) excluyen las filas sin autor. |
+| Desplegable de acciones | `GET /auditoria/acciones` | Array de strings con los valores que **hoy** existen en la tabla, ordenados. Se pide en vez de escribir la lista en el cliente, para que el filtro no quede corto cuando el backend registre algo nuevo. |
+| Columna "Detalle" | (del mismo `AuditoriaLogResponse`) | `detalle` es el JSON crudo de la columna `JSONB` y **cambia según la acción**: `USUARIO_ROL_CAMBIADO` trae `{usuarioId, email, de, a}`; `USUARIO_CREADO`, `{usuarioId, email, rol}`; las de fase, lo que el aspecto sacó de los parámetros. Hay que traducirlo antes de mostrarlo (en el frontend, `lib/auditoria.ts`) y **no romperse con una acción desconocida**: mostrar el nombre crudo legible es mejor que esconder la fila. |
+
+**Acciones registradas hoy:** `FASE_PREPARADA`, `FASE_APROBADA`, `FASE_OBSERVADA`, `PROYECTO_ELIMINADO`,
+`USUARIO_CREADO`, `USUARIO_ROL_CAMBIADO`, `USUARIO_DESACTIVADO`, `USUARIO_REACTIVADO`.
+
+**La bitácora es solo lectura**: no hay POST, PUT ni DELETE, a propósito. Las entradas las escribe el
+backend; ningún cliente puede agregar, editar ni borrar una.
+
+**Notificación del sistema (nueva forma):** cuando se crea, suspende, reactiva o cambia de rol a un
+**administrador**, los demás administradores activos reciben una notificación con `proyectoId` y
+`faseId` en `null`. Es la primera que no cuelga de un proyecto: al abrirla no hay a dónde navegar,
+solo se marca como leída.
+
+### Figura 27 — Gestión de usuarios (solo ADMINISTRADOR)
 | Elemento | Endpoint | Notas |
 |---|---|---|
-| Tabla (paginada), al cargar | `GET /usuarios?page=0&size=N` | Exclusivo SUPERADMIN (gateado a nivel de `SecurityConfig`, no por `@PreAuthorize` puntual — 403 para cualquier otro rol). `UsuarioResponse {id, nombre, email, rolSistema, activo}`. Respuesta con forma `{content: [...], page: {size, number, totalElements, totalPages}}` (`PagedModel` de Spring Data, no HATEOAS). |
+| Tabla (paginada), al cargar | `GET /usuarios?page=0&size=N` | Exclusivo ADMINISTRADOR (gateado a nivel de `SecurityConfig`, no por `@PreAuthorize` puntual — 403 para cualquier otro rol). `UsuarioResponse {id, nombre, email, rolSistema, activo}`. Respuesta con forma `{content: [...], page: {size, number, totalElements, totalPages}}` (`PagedModel` de Spring Data, no HATEOAS). |
 | Buscador (texto libre) | `GET /usuarios?q=texto` | Matchea parcial, sin distinguir mayúsculas, contra `nombre` **o** `email` (un solo campo de búsqueda, no dos). Opcional — ausente o vacío ("" o solo espacios) trae el listado completo, igual que hoy. **No resuelve acentos**: buscar "perez" no encuentra a "Pérez" — asumido a propósito, ver `NEXT_STEPS.md` si hace falta el motivo. Combina con `activo` (AND, no OR): `?q=ana&activo=true` trae solo activos que además matcheen "ana". |
 | Toggle "Mostrar inactivos" | `GET /usuarios?activo=false` (o `activo=true` para solo activos; ausente trae ambos) | Ya estaba previsto en el diseño original de esta pantalla. |
-| Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. `password` tiene la misma regla `@PasswordSegura` que el registro (Figura 14): 8-72 caracteres, letra + número. **Única forma de crear alguien directo con rol `SUPERADMIN`** — el registro público (Figura 14) siempre da `USUARIO`. |
-| "Editar" por fila | `PUT /usuarios/{id}` | Body `UsuarioUpdateRequest {nombre, email, rolSistema, activo}` — actualiza los 4 campos juntos (no hay PATCH parcial). **409 si el SUPERADMIN logueado se edita a sí mismo** con `activo:false` o con `rolSistema` distinto de `SUPERADMIN` (`title: "Auto-bloqueo"`) — el sistema opera con un único SUPERADMIN, así que se dejaría sin acceso. Sobre cualquier otra fila (incluido otro SUPERADMIN) funciona normal, mismo comportamiento de siempre. |
-| "Desactivar" / "Reactivar" por fila | `DELETE /usuarios/{id}` para desactivar; `PUT /usuarios/{id}` con `activo:true` para reactivar | `DELETE` es **borrado lógico** (`activo=false`), no elimina la fila. El "Estado" de la tabla es literalmente `activo: true/false` → "Activo"/"Inactivo", **no** un estado de proceso. Un usuario desactivado no puede loguearse; sus tokens vigentes dejan de servir en el siguiente request. **409 si el SUPERADMIN logueado intenta desactivarse a sí mismo** (`title: "Auto-bloqueo"`) — deshabilitá o escondé el botón "Desactivar" en la fila del propio usuario logueado para no ofrecer una acción que siempre va a rechazar. |
+| Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. `password` tiene la misma regla `@PasswordSegura` que el registro (Figura 14): 8-72 caracteres, letra + número. **Única forma de crear alguien directo con rol `ADMINISTRADOR`** — el registro público (Figura 14) siempre da `USUARIO`. |
+| "Editar" por fila | `PUT /usuarios/{id}` | Body `UsuarioUpdateRequest {nombre, email, rolSistema, activo}` — actualiza los 4 campos juntos (no hay PATCH parcial). **409 si el ADMINISTRADOR logueado se edita a sí mismo** con `activo:false` o con `rolSistema` distinto de `ADMINISTRADOR` (`title: "Auto-bloqueo"`) — perdería el acceso en el acto. Sobre cualquier otra fila (incluido otro ADMINISTRADOR) funciona normal: el sistema **admite varios administradores** y uno puede suspender o degradar a otro. Cuando el afectado es administrador, la acción queda en la bitácora y **los demás administradores reciben una notificación** — conviene confirmarlo en la UI nombrando esa consecuencia. |
+| "Desactivar" / "Reactivar" por fila | `DELETE /usuarios/{id}` para desactivar; `PUT /usuarios/{id}` con `activo:true` para reactivar | `DELETE` es **borrado lógico** (`activo=false`), no elimina la fila. El "Estado" de la tabla es literalmente `activo: true/false` → "Activo"/"Inactivo", **no** un estado de proceso. Un usuario desactivado no puede loguearse; sus tokens vigentes dejan de servir en el siguiente request. **409 si el ADMINISTRADOR logueado intenta desactivarse a sí mismo** (`title: "Auto-bloqueo"`) — deshabilitá o escondé el botón "Desactivar" en la fila del propio usuario logueado para no ofrecer una acción que siempre va a rechazar. |
 
 ---
 
@@ -339,10 +363,10 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 | POST | `/auth/refresh` | — | público (requiere refresh token válido) |
 | POST | `/auth/logout` | — | autenticado |
 | GET | `/auth/me` | — | autenticado |
-| GET | `/usuarios?q=&activo=` (ambos opcionales) | 27 | SUPERADMIN |
-| POST | `/usuarios` | 27 | SUPERADMIN |
-| PUT | `/usuarios/{id}` | 27 | SUPERADMIN |
-| DELETE | `/usuarios/{id}` | 27 | SUPERADMIN |
+| GET | `/usuarios?q=&activo=` (ambos opcionales) | 27 | ADMINISTRADOR |
+| POST | `/usuarios` | 27 | ADMINISTRADOR |
+| PUT | `/usuarios/{id}` | 27 | ADMINISTRADOR |
+| DELETE | `/usuarios/{id}` | 27 | ADMINISTRADOR |
 | GET | `/dashboard` | 15, 20 | autenticado |
 | GET | `/proyectos?q=&estado=&periodo=` (los tres opcionales) | 19 | autenticado (autoscoped) |
 | GET | `/proyectos/periodos` | 19 | autenticado (autoscoped) |
@@ -396,7 +420,7 @@ Es "solo subida de archivos", igual criterio que 3.1/3.2: `POST /evidencias` con
 | PUT/DELETE | `/hallazgos/{id}` | — | miembro |
 | GET/POST | `/proyectos/{id}/evaluaciones` | — (sin pantalla en el mockup) | miembro (GET) / revisor (POST) |
 | GET | `/diccionario` | 18 | autenticado |
-| POST/DELETE | `/diccionario`, `/diccionario/{id}` | 18 | SUPERADMIN |
+| POST/DELETE | `/diccionario`, `/diccionario/{id}` | 18 | ADMINISTRADOR |
 | GET | `/diccionario/{id}/download` | 18 | autenticado |
 
 ---

@@ -152,8 +152,28 @@ Este seeding debe ser transaccional junto con la creación del proyecto. Si fall
 ### Dos niveles de rol
 
 **Nivel sistema** (columna `usuario.rol_sistema`):
-- `SUPERADMIN` — gestiona usuarios y el diccionario. Ve todos los proyectos.
+- `ADMINISTRADOR` — gestiona usuarios y el diccionario, y lee la bitácora. Ve todos los proyectos, **en modo lectura**.
 - `USUARIO` — usuario normal.
+
+> **[ACTUALIZACIÓN — 2026-09-20] El rol se llamaba `SUPERADMIN` y podía todo en todos los proyectos.** Dos cambios, con su motivo:
+>
+> 1. **Se renombró a `ADMINISTRADOR`** (migración `V21`). "Superadmin" prometía más de lo que el rol debe ser: administra el sistema, no manda sobre el trabajo de auditoría.
+> 2. **Separación de funciones.** Antes, `ProyectoSecurity` le concedía `esMiembro`/`esRevisor`/`esOperativo` en *cualquier* proyecto sin ser miembro: podía preparar y aprobar las 11 sub-fases él solo. Eso contradice lo que el sistema les exige a sus usuarios (quien prepara no aprueba) y es el primer hallazgo que un auditor de TI escribiría sobre este software. Hoy su pase libre **solo vale para peticiones GET** (`ProyectoSecurity.bypassDeLectura`, resuelto en un único método para que cubra también los endpoints futuros). Si tiene que trabajar en un proyecto, que lo inviten como miembro y quede registrado.
+>
+> **La única excepción** es `DELETE /proyectos/{id}`, escrita a la vista en el `@PreAuthorize` del endpoint: borrar un proyecto creado por error es administración, no trabajo de auditoría, y ya estaba auditada.
+>
+> **Puede haber varios administradores, y conviene.** Uno solo es un punto de falla y el rescate de `AdminBootstrapRunner` exige reiniciar el servidor (en un despliegue gestionado, un redeploy). Un administrador puede delegar el rol y suspender a otro: ISO/IEC 27001 A.8.2 y NIST SP 800-53 AC-2/AC-6 no piden jerarquías entre administradores, piden controles alrededor del privilegio. Acá esos controles son: la acción es reversible (`activo = false`, no borrado), nadie puede dejarse a sí mismo afuera (`AutoBloqueoAdministradorException`), siempre queda al menos uno activo, **todo queda en la bitácora** y **los demás administradores reciben un aviso** cuando la administración cambia de manos.
+
+### Bitácora (`auditoria_log`)
+
+Escribe el sistema, nunca un cliente. Dos caminos:
+
+- **`@Auditable`** (aspecto) para las acciones de fase y proyecto. Serializa **solo escalares**; cualquier objeto se reemplaza por el nombre de su tipo. No es purismo: hasta el 2026-09-20 hacía `toString()` de cada parámetro, así que anotar un método que recibiera un DTO con contraseña la habría escrito en la tabla.
+- **`AuditoriaService.registrar`** para la administración de usuarios (`USUARIO_CREADO`, `USUARIO_ROL_CAMBIADO`, `USUARIO_DESACTIVADO`, `USUARIO_REACTIVADO`). Se hace explícito por dos motivos: el request del alta **trae la contraseña**, y el rol *anterior* solo se puede contar leyéndolo antes de escribir, cosa que un `@AfterReturning` no puede.
+
+Se lee con `GET /api/v1/auditoria` (solo `ADMINISTRADOR`, paginado, más reciente primero, filtrable por usuario, acción, proyecto y rango de fechas). Es **solo lectura**: no hay alta, edición ni borrado.
+
+> **Limitación declarada:** la bitácora la escribe la aplicación sobre su propia base, así que quien tenga acceso directo a Postgres podría alterarla. NIST SP 800-53 AU-9 pediría registros a prueba de manipulación (append-only, firmados o replicados fuera del sistema). Para el alcance académico de este trabajo se asume, y se deja dicho en vez de omitirlo.
 
 **Nivel proyecto** (columna `proyecto_miembro.rol`):
 

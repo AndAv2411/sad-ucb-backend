@@ -48,6 +48,18 @@ public class AuditoriaLogAspect {
 		return json.append('}').toString();
 	}
 
+	/**
+	 * Solo se serializan escalares. Cualquier otro objeto se reemplaza por el nombre de su tipo.
+	 *
+	 * <p>No es purismo: hasta el 2026-09-20 acá se llamaba {@code toString()} sobre cualquier
+	 * parámetro, así que anotar un método que recibiera un DTO con una contraseña —por ejemplo
+	 * {@code UsuarioCreateRequest}— habría escrito esa contraseña en la bitácora sin que nadie lo
+	 * notara. Hoy ningún método anotado recibe objetos (son ids, {@code usuarioId} y un comentario),
+	 * así que esto no pierde información: cierra el agujero antes de que alguien lo abra.
+	 *
+	 * <p>Cuando haga falta auditar el contenido de un objeto, el camino es {@link AuditoriaService},
+	 * donde el detalle se arma campo por campo y se elige qué se guarda.
+	 */
 	private String valorJson(Object valor) {
 		if (valor == null) {
 			return "null";
@@ -55,6 +67,9 @@ public class AuditoriaLogAspect {
 		if (valor instanceof Number || valor instanceof Boolean) {
 			return valor.toString();
 		}
-		return "\"" + valor.toString().replace("\"", "\\\"") + "\"";
+		if (valor instanceof CharSequence || valor instanceof Enum<?>) {
+			return "\"" + valor.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+		}
+		return "\"(" + valor.getClass().getSimpleName() + " no serializado)\"";
 	}
 }

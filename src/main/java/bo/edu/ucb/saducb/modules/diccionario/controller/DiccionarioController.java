@@ -51,7 +51,7 @@ public class DiccionarioController {
 
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasRole('SUPERADMIN')")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
 	@Operation(
 			summary = "Agregar un documento o video",
 			description = "categoria=DOCUMENTO sube un archivo; categoria=VIDEO requiere una url externa (no se sube archivo).")
@@ -82,14 +82,14 @@ public class DiccionarioController {
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("hasRole('SUPERADMIN')")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
 	@Operation(summary = "Borrar un documento o video del diccionario")
 	public void eliminar(@PathVariable Long id) {
 		diccionarioDocumentoService.eliminar(id);
 	}
 
 	@PostMapping("/{id}/ia")
-	@PreAuthorize("hasRole('SUPERADMIN')")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
 	@Operation(
 			summary = "Incorporar un documento a la base de conocimiento de la IA",
 			description = "Solo documentos PDF o Word .docx (admiteIa=true en el listado). Envía el archivo al servicio de IA, "
@@ -101,7 +101,7 @@ public class DiccionarioController {
 	}
 
 	@DeleteMapping("/{id}/ia")
-	@PreAuthorize("hasRole('SUPERADMIN')")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
 	@Operation(
 			summary = "Retirar un documento de la base de conocimiento de la IA",
 			description = "Pide al servicio de IA que borre sus fragmentos y deja estadoIa en null. Sobre un documento que "

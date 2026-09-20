@@ -48,7 +48,7 @@ public class ProyectoController {
 	@GetMapping
 	@Operation(
 			summary = "Listar proyectos",
-			description = "SUPERADMIN ve todos los proyectos; cualquier otro usuario solo ve los proyectos donde es "
+			description = "ADMINISTRADOR ve todos los proyectos; cualquier otro usuario solo ve los proyectos donde es "
 					+ "miembro (este scoping por membresía nunca se ve afectado por los filtros). `q` (opcional) "
 					+ "busca texto parcial, sin distinguir mayúsculas, en nombre o razón social. `estado` (opcional) "
 					+ "filtra por EstadoProyecto. `periodo` (opcional) filtra por cohorte exacta (ej. \"2026-1\"), "
@@ -61,21 +61,21 @@ public class ProyectoController {
 			@RequestParam(required = false) String periodo,
 			Pageable pageable,
 			@AuthenticationPrincipal CustomUserDetails principal) {
-		boolean esSuperadmin = principal.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
+		boolean esAdministrador = principal.getUsuario().getRolSistema() == RolSistema.ADMINISTRADOR;
 		return new PagedModel<>(proyectoService.listar(
-				principal.getUsuario().getId(), esSuperadmin, q, estado, periodo, pageable));
+				principal.getUsuario().getId(), esAdministrador, q, estado, periodo, pageable));
 	}
 
 	@GetMapping("/periodos")
 	@Operation(
 			summary = "Listar períodos académicos existentes",
 			description = "Valores distintos de `periodo` entre los proyectos visibles para el usuario (mismo "
-					+ "autoscoping que el listado: SUPERADMIN ve todos, cualquier otro solo los de sus propios "
+					+ "autoscoping que el listado: ADMINISTRADOR ve todos, cualquier otro solo los de sus propios "
 					+ "proyectos), ordenados descendente (más reciente primero) y sin nulos. Pensado para poblar el "
 					+ "desplegable de filtro sin tener que descargar todos los proyectos.")
 	public List<String> listarPeriodos(@AuthenticationPrincipal CustomUserDetails principal) {
-		boolean esSuperadmin = principal.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
-		return proyectoService.listarPeriodos(principal.getUsuario().getId(), esSuperadmin);
+		boolean esAdministrador = principal.getUsuario().getRolSistema() == RolSistema.ADMINISTRADOR;
+		return proyectoService.listarPeriodos(principal.getUsuario().getId(), esAdministrador);
 	}
 
 	@PostMapping
@@ -105,11 +105,15 @@ public class ProyectoController {
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	// Única escritura sobre un proyecto que el ADMINISTRADOR conserva sin ser miembro, y por eso va
+	// escrita acá en vez de escondida en el pase de ProyectoSecurity: borrar un proyecto es una acción
+	// administrativa (limpiar uno creado por error), no trabajo de auditoría. Queda auditada con
+	// @Auditable(accion = "PROYECTO_ELIMINADO").
+	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication) or hasRole('ADMINISTRADOR')")
 	@Operation(
 			summary = "Borrar un proyecto",
 			description = "Borrado físico (cascada a miembros y fases). Solo el grupo Revisor (GERENTE/SUPERVISOR) "
-					+ "del proyecto, o SUPERADMIN.")
+					+ "del proyecto, o ADMINISTRADOR.")
 	public void eliminar(@PathVariable Long id) {
 		proyectoService.eliminar(id);
 	}

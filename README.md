@@ -31,7 +31,7 @@ No hace falta instalar Maven ni PostgreSQL a mano.
 # 1. Postgres local (Docker Compose)
 docker compose up -d
 
-# 2. La app, en el perfil "dev" (datasource local + siembra un usuario SUPERADMIN inicial)
+# 2. La app, en el perfil "dev" (datasource local + siembra un usuario ADMINISTRADOR inicial)
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
@@ -46,7 +46,7 @@ curl http://localhost:8080/actuator/health
 
 ### Usuario de arranque
 
-Solo en el perfil `dev`, si todavía no existe ningún SUPERADMIN en la base, se crea uno automáticamente al arrancar:
+Solo en el perfil `dev`, si todavía no existe ningún ADMINISTRADOR en la base, se crea uno automáticamente al arrancar:
 
 | Campo | Valor por defecto | Variable de entorno para cambiarlo |
 |---|---|---|
@@ -71,7 +71,7 @@ Todas tienen un default razonable para desarrollo local — solo hace falta sete
 | `SAD_UCB_STORAGE_DIR` | Carpeta donde se guardan los archivos subidos, si `SAD_UCB_STORAGE_TIPO=local` | `./data/evidencias` |
 | `GCS_BUCKET` | Bucket de GCS, si `SAD_UCB_STORAGE_TIPO=gcs` | `sad-ucb-dev` |
 | `SAD_UCB_CORS_ALLOWED_ORIGINS` | Orígenes permitidos por CORS, separados por coma | `http://localhost:5173,http://localhost:3000,http://localhost:4200` |
-| `BOOTSTRAP_ADMIN_EMAIL` / `_PASSWORD` / `_NOMBRE` | Credenciales del SUPERADMIN inicial (solo perfil `dev`) | ver tabla de arriba |
+| `BOOTSTRAP_ADMIN_EMAIL` / `_PASSWORD` / `_NOMBRE` | Credenciales del ADMINISTRADOR inicial (solo perfil `dev`) | ver tabla de arriba |
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | Conexión a la base, fuera del perfil `dev` (que ya trae `localhost:5432` hardcodeado) | — |
 
 ## Tests

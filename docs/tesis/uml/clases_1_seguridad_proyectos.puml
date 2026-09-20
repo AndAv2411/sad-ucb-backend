@@ -20,7 +20,7 @@ package "Seguridad" {
     - expiraEn : OffsetDateTime
   }
   enum RolSistema {
-    SUPERADMIN
+    ADMINISTRADOR
     USUARIO
   }
 }

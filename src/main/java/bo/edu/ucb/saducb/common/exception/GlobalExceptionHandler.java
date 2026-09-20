@@ -316,8 +316,8 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Cambio de rol propio", ex.getMessage());
 	}
 
-	@ExceptionHandler(AutoBloqueoSuperadminException.class)
-	public ProblemDetail manejarAutoBloqueoSuperadmin(AutoBloqueoSuperadminException ex) {
+	@ExceptionHandler(AutoBloqueoAdministradorException.class)
+	public ProblemDetail manejarAutoBloqueoAdministrador(AutoBloqueoAdministradorException ex) {
 		return problema(HttpStatus.CONFLICT, "Auto-bloqueo", ex.getMessage());
 	}
 

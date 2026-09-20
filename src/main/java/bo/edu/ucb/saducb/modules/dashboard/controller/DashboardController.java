@@ -27,7 +27,7 @@ public class DashboardController {
 	@Operation(
 			summary = "Dashboard del usuario autenticado",
 			description = "Proyectos recientes (donde el usuario es miembro), contadores por estado y "
-					+ "notificaciones no leídas. Siempre autoscoped al usuario del token, incluso para SUPERADMIN.")
+					+ "notificaciones no leídas. Siempre autoscoped al usuario del token, incluso para ADMINISTRADOR.")
 	public DashboardResponse obtener(@AuthenticationPrincipal CustomUserDetails principal) {
 		return dashboardService.obtener(principal.getUsuario().getId());
 	}

@@ -48,7 +48,7 @@ FIGURAS_MAQUETADO = {str(n) for n in range(13, 35)} | {"32b"}
 ALIAS_ACTOR = {
     "Visitante": ("visitante", "Visitante"),
     "Usuario autenticado": ("usuario", "Usuario\\nautenticado"),
-    "Superadministrador": ("superadmin", "Superadministrador"),
+    "Administrador del sistema": ("administrador", "Administrador del sistema"),
     "Miembro del proyecto": ("miembro", "Miembro del\\nproyecto"),
     "Revisor": ("revisor", "Revisor\\n(Gerente / Supervisor)"),
     "Operativo": ("operativo", "Operativo\\n(Senior / Junior)"),

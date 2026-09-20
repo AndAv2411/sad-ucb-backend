@@ -15,14 +15,18 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
- * Mecanismo de "break-glass", no solo sembrado de dev. El sistema opera con un único SUPERADMIN
- * (ver {@code AutoBloqueoSuperadminException}), así que si esa cuenta queda inutilizable (borrada
- * lógicamente, degradada, contraseña perdida) por fuera de la API — un dump restaurado, una edición
- * manual de la base — no hay forma de recuperarla sin este runner.
+ * Mecanismo de "break-glass", no solo sembrado de dev. Si el sistema se queda sin ningún
+ * ADMINISTRADOR activo (una cuenta borrada lógicamente, degradada o con la contraseña perdida, o un
+ * dump restaurado y editado a mano por fuera de la API) no hay forma de recuperar la administración
+ * sin este runner: la API ya no deja entrar a nadie con permiso para arreglarlo.
+ *
+ * <p>Es el <b>último</b> recurso, no el plan de continuidad: exige configurar variables de entorno y
+ * reiniciar el servidor, que en un despliegue gestionado significa un redeploy. Por eso conviene que
+ * haya <b>más de un</b> ADMINISTRADOR activo (ver {@code AutoBloqueoAdministradorException}).
  *
  * <p>Deliberadamente sin {@code @Profile}: en producción actúa solo si se configuraron las
  * variables de rescate ({@code BOOTSTRAP_ADMIN_EMAIL}/{@code BOOTSTRAP_ADMIN_PASSWORD}, sin default
- * fuera de {@code application-dev.yaml}) y no existe ya un SUPERADMIN activo. Si no hay SUPERADMIN
+ * fuera de {@code application-dev.yaml}) y no existe ya un ADMINISTRADOR activo. Si no hay ADMINISTRADOR
  * activo y tampoco hay configuración de rescate, la aplicación falla al arrancar a propósito — un
  * despliegue que no levanta es preferible a uno que levanta y nadie puede administrar.
  */
@@ -53,17 +57,17 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 
 	@Override
 	public void run(String... args) {
-		boolean haySuperadminActivo = usuarioRepository.existsByRolSistemaAndActivoTrue(RolSistema.SUPERADMIN);
+		boolean hayAdministradorActivo = usuarioRepository.existsByRolSistemaAndActivoTrue(RolSistema.ADMINISTRADOR);
 		boolean hayConfigDeRescate = !esVacia(email) && !esVacia(password);
 
 		if (!hayConfigDeRescate) {
-			if (haySuperadminActivo) {
+			if (hayAdministradorActivo) {
 				return; // sistema operable, no hace falta rescate
 			}
 			throw new IllegalStateException(mensajeSinAdminYSinConfig());
 		}
 
-		if (haySuperadminActivo) {
+		if (hayAdministradorActivo) {
 			// Hay configuración de rescate presente pero el sistema ya es operable — no se toca nada:
 			// esto es un break-glass, no un reset de contraseña en cada arranque.
 			return;
@@ -76,19 +80,19 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 		if (existente.isPresent()) {
 			Usuario admin = existente.get();
 			admin.setActivo(true);
-			admin.setRolSistema(RolSistema.SUPERADMIN);
+			admin.setRolSistema(RolSistema.ADMINISTRADOR);
 			admin.setPasswordHash(passwordEncoder.encode(password));
 			usuarioRepository.save(admin);
-			log.warn("SUPERADMIN reactivado por bootstrap de rescate: {}", email);
+			log.warn("ADMINISTRADOR reactivado por bootstrap de rescate: {}", email);
 		} else {
 			Usuario admin = new Usuario();
 			admin.setNombre(nombre);
 			admin.setEmail(email);
 			admin.setPasswordHash(passwordEncoder.encode(password));
-			admin.setRolSistema(RolSistema.SUPERADMIN);
+			admin.setRolSistema(RolSistema.ADMINISTRADOR);
 			admin.setActivo(true);
 			usuarioRepository.save(admin);
-			log.warn("SUPERADMIN creado por bootstrap de rescate: {}", email);
+			log.warn("ADMINISTRADOR creado por bootstrap de rescate: {}", email);
 		}
 	}
 
@@ -104,8 +108,8 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 		if (esVacia(password)) {
 			faltantes.add("BOOTSTRAP_ADMIN_PASSWORD");
 		}
-		return "No existe ningún SUPERADMIN activo y falta configuración de rescate (" + String.join(", ", faltantes)
-				+ ") para crear uno. Configurá esas variables de entorno y reiniciá — sin un SUPERADMIN activo, "
+		return "No existe ningún ADMINISTRADOR activo y falta configuración de rescate (" + String.join(", ", faltantes)
+				+ ") para crear uno. Configurá esas variables de entorno y reiniciá — sin un ADMINISTRADOR activo, "
 				+ "nadie puede administrar el sistema.";
 	}
 }

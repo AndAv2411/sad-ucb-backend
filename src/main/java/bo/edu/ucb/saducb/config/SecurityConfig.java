@@ -52,7 +52,7 @@ public class SecurityConfig {
 								"/error")
 						.permitAll()
 						.requestMatchers("/api/v1/usuarios/**")
-						.hasRole("SUPERADMIN")
+						.hasRole("ADMINISTRADOR")
 						.anyRequest()
 						.authenticated())
 				.exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))

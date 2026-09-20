@@ -290,7 +290,7 @@ class AuthControllerTest {
 				.andExpect(jsonPath("$.detail").value(containsString("password:")));
 	}
 
-	// La regla nueva rige solo donde se fija una contraseña (registro, alta por SUPERADMIN); el login
+	// La regla nueva rige solo donde se fija una contraseña (registro, alta por ADMINISTRADOR); el login
 	// nunca la valida, porque ya existen cuentas creadas antes de esta regla y ese hash sigue siendo
 	// válido en la base. Se crea el usuario directo por repositorio (sin pasar por el DTO de registro)
 	// con una contraseña que hoy no cumpliría @PasswordSegura, y el login igual funciona.

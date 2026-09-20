@@ -17,7 +17,19 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import java.util.Optional;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
+/**
+ * Permisos por proyecto. El rol NO es global: sale de {@code proyecto_miembro.rol}, así que alguien
+ * puede ser SENIOR en un proyecto y GERENTE en otro.
+ *
+ * <p><b>El ADMINISTRADOR entra a cualquier proyecto, pero solo a mirar.</b> Administrar el sistema
+ * no es lo mismo que firmar trabajo de auditoría: el sistema le exige a sus usuarios que quien
+ * prepara no apruebe, y sería incoherente que el administrador se saltee esa regla en todos los
+ * proyectos a la vez. Si tiene que trabajar en uno, que lo inviten como miembro — y que quede
+ * registrado. La única excepción está escrita a la vista en {@code ProyectoController.eliminar}.
+ */
 @Component("proyectoSecurity")
 public class ProyectoSecurity {
 
@@ -47,15 +59,15 @@ public class ProyectoSecurity {
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
-		return esSuperadmin(authentication) || rolDe(proyectoId, authentication).isPresent();
+		return bypassDeLectura(authentication) || rolDe(proyectoId, authentication).isPresent();
 	}
 
 	public boolean esRevisor(Long proyectoId, Authentication authentication) {
-		return esSuperadmin(authentication) || rolDe(proyectoId, authentication).map(RolProyecto::esRevisor).orElse(false);
+		return bypassDeLectura(authentication) || rolDe(proyectoId, authentication).map(RolProyecto::esRevisor).orElse(false);
 	}
 
 	public boolean esOperativo(Long proyectoId, Authentication authentication) {
-		return esSuperadmin(authentication)
+		return bypassDeLectura(authentication)
 				|| rolDe(proyectoId, authentication).map(RolProyecto::esOperativo).orElse(false);
 	}
 
@@ -113,7 +125,7 @@ public class ProyectoSecurity {
 	}
 
 	public boolean esInvitado(Long invitacionId, Authentication authentication) {
-		if (esSuperadmin(authentication)) {
+		if (bypassDeLectura(authentication)) {
 			return true;
 		}
 		if (!(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
@@ -137,8 +149,37 @@ public class ProyectoSecurity {
 		return proyectoMembresiaCache.rolDe(proyectoId, userDetails.getUsuario().getId());
 	}
 
-	private boolean esSuperadmin(Authentication authentication) {
+	/**
+	 * El pase libre del ADMINISTRADOR sobre un proyecto ajeno, acotado a <b>solo lectura</b>.
+	 *
+	 * <p>La regla vive acá y no repartida por decenas de {@code @PreAuthorize} a propósito: varios
+	 * controladores anotan la clase entera, cubriendo lecturas y escrituras juntas, y separarlas una
+	 * por una dejaría el criterio disperso y sin cubrir los endpoints que se escriban después. Acá
+	 * vale también para los futuros, sin que nadie tenga que acordarse.
+	 *
+	 * <p>Se apoya en el verbo HTTP porque es lo que distingue mirar de modificar en esta API — todo
+	 * lo que cambia estado es POST, PUT, PATCH o DELETE. Si alguna vez apareciera un GET que escribe,
+	 * se saltearía este control sin avisar: ese endpoint estaría mal antes que esta regla.
+	 */
+	private boolean bypassDeLectura(Authentication authentication) {
+		return esAdministrador(authentication) && esPeticionDeLectura();
+	}
+
+	private boolean esAdministrador(Authentication authentication) {
 		return authentication.getPrincipal() instanceof CustomUserDetails userDetails
-				&& userDetails.getUsuario().getRolSistema() == RolSistema.SUPERADMIN;
+				&& userDetails.getUsuario().getRolSistema() == RolSistema.ADMINISTRADOR;
+	}
+
+	/**
+	 * Fuera de una petición HTTP (una tarea programada, un test unitario suelto) no hay verbo que
+	 * mirar, y entonces <b>no</b> se concede el pase: ante la duda, el lado seguro es el que no
+	 * otorga permisos.
+	 */
+	private boolean esPeticionDeLectura() {
+		if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes atributos)) {
+			return false;
+		}
+		String metodo = atributos.getRequest().getMethod();
+		return "GET".equals(metodo) || "HEAD".equals(metodo);
 	}
 }

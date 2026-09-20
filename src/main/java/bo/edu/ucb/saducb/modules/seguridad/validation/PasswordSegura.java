@@ -14,7 +14,7 @@ import java.lang.annotation.Target;
  * {@link PasswordSeguraValidator} — y al menos una letra y al menos un número. Sin mayúsculas ni
  * símbolos obligatorios a propósito — NIST 800-63B recomienda priorizar el largo sobre reglas de
  * composición rígidas, que empujan a contraseñas predecibles del tipo "Password1!". Solo aplica
- * donde se fija una contraseña nueva (registro, alta por SUPERADMIN, y un futuro cambio de
+ * donde se fija una contraseña nueva (registro, alta por ADMINISTRADOR, y un futuro cambio de
  * contraseña) — nunca en el login, que solo compara contra el hash guardado, sin importar si esa
  * contraseña cumpliría la regla hoy.
  *

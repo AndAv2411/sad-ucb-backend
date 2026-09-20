@@ -69,7 +69,7 @@ class DiccionarioIaControllerTest {
 	@BeforeEach
 	void preparar() throws Exception {
 		IA.reiniciar();
-		token = crearSuperadminYObtenerToken();
+		token = crearAdministradorYObtenerToken();
 	}
 
 	@AfterAll
@@ -248,13 +248,13 @@ class DiccionarioIaControllerTest {
 		return valores.getFirst();
 	}
 
-	private String crearSuperadminYObtenerToken() throws Exception {
+	private String crearAdministradorYObtenerToken() throws Exception {
 		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
 		Usuario usuario = new Usuario();
-		usuario.setNombre("Superadmin Base IA");
+		usuario.setNombre("Administrador Base IA");
 		usuario.setEmail(email);
 		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
-		usuario.setRolSistema(RolSistema.SUPERADMIN);
+		usuario.setRolSistema(RolSistema.ADMINISTRADOR);
 		usuario.setActivo(true);
 		usuarioRepository.save(usuario);
 

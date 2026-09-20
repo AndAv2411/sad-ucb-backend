@@ -23,7 +23,7 @@ INTRO = [
 ]
 
 ACTORES_INTRO = (
-    "El sistema combina un rol de sistema, que distingue al Superadministrador, con un rol por proyecto: una misma "
+    "El sistema combina un rol de sistema, que distingue al Administrador del sistema, con un rol por proyecto: una misma "
     "persona puede ser operativa en un proyecto y revisora en otro. La Tabla {t} resume los actores y su "
     "correspondencia con los participantes de la cátedra."
 )
@@ -33,8 +33,9 @@ ACTORES = [
     ("Visitante", "Persona sin sesión iniciada; puede registrarse e iniciar sesión.", "—"),
     ("Usuario autenticado", "Cualquier cuenta activa con sesión iniciada; crea proyectos, responde invitaciones y "
                             "consulta el diccionario.", "Estudiante o docente"),
-    ("Superadministrador", "Gestiona las cuentas, el diccionario normativo y la base de conocimientos de la IA; "
-                           "supervisa y puede eliminar cualquier proyecto.", "Administrador académico"),
+    ("Administrador del sistema", "Gestiona las cuentas, el diccionario normativo y la base de conocimientos de la IA, y "
+                           "consulta la bitácora; supervisa todos los proyectos en modo lectura y puede eliminarlos.",
+     "Administrador académico"),
     ("Miembro del proyecto", "Revisor u operativo de un proyecto concreto; el rol se asigna por proyecto.",
      "Estudiante o docente"),
     ("Revisor", "Gerente o Supervisor: aprueba u observa sub-fases, gestiona roles y califica al equipo. Suele ser el "
@@ -48,7 +49,7 @@ ACTORES = [
 # (hijo, padre, dirección en el diagrama). En un diagrama izquierda→derecha, «left» y «right» apilan a los actores en
 # vertical: así, con smetana, las generalizaciones no cruzan las asociaciones con los casos de uso.
 GENERALIZACIONES = [
-    ("Superadministrador", "Usuario autenticado", "right"),
+    ("Administrador del sistema", "Usuario autenticado", "right"),
     ("Miembro del proyecto", "Usuario autenticado", "left"),
     ("Revisor", "Miembro del proyecto", "left"),
     ("Operativo", "Miembro del proyecto", "left"),
@@ -57,14 +58,14 @@ GENERALIZACIONES = [
 # Orden de declaración en el diagrama de casos de uso. Smetana acomoda cada columna a partir de este orden; el elegido
 # agrupa los casos de uso de cada actor y deja la asistencia de IA a la derecha de los casos que extiende. El Servicio
 # de IA no figura: se declara después del sistema, como actor secundario de la extensión.
-ORDEN_ACTORES = ["Visitante", "Superadministrador", "Usuario autenticado", "Miembro del proyecto", "Revisor",
+ORDEN_ACTORES = ["Visitante", "Administrador del sistema", "Usuario autenticado", "Miembro del proyecto", "Revisor",
                  "Operativo"]
 ORDEN_DIAGRAMA = ["cuentas", "supervisar", "base-normativa", "diccionario", "acceder", "proyectos", "contenido",
                   "materialidad", "riesgos", "muestreo", "mpa", "hallazgos", "revisar", "evaluar", "asistencia-ia"]
 
 DIAGRAMA_INTRO = (
     "La Figura {f} presenta el diagrama de casos de uso. Revisor y Operativo especializan a Miembro del proyecto, que "
-    "a su vez especializa a Usuario autenticado, al igual que el Superadministrador, quien concentra cuatro funciones "
+    "a su vez especializa a Usuario autenticado, al igual que el Administrador del sistema, quien concentra cuatro funciones "
     "propias: la gestión de las cuentas, del diccionario normativo y de la base de conocimientos de la IA, y la "
     "supervisión de todos los proyectos. La asistencia de IA se modela como una extensión de la evaluación de riesgos "
     "y del muestreo."
@@ -108,10 +109,10 @@ CASOS = [
     dict(
         id="cuentas",
         nombre="Gestionar las cuentas de usuario",
-        primarios=["Superadministrador"],
+        primarios=["Administrador del sistema"],
         referencias="RF-02 · HU-21 · Figuras 22 y 29",
         proposito="Controlar el acceso a la plataforma: crear, editar, desactivar y reactivar cuentas.",
-        precondicion="Sesión iniciada como Superadministrador.",
+        precondicion="Sesión iniciada como Administrador del sistema.",
         normal=[
             ("A", "Selecciona «Usuarios» en la barra de navegación (Figura 22)."),
             ("S", "Muestra la lista paginada de cuentas, con búsqueda por nombre o correo y filtro por estado "
@@ -128,21 +129,21 @@ CASOS = [
                    "la cuenta."),
             ("5a", "Desactivar una cuenta: previa confirmación, queda inactiva (borrado lógico) y sus sesiones se cierran; "
                    "«Reactivar» la habilita de nuevo."),
-            ("6a", "Sobre su propia cuenta, el sistema impide que el Superadministrador se desactive o se quite el rol, "
+            ("6a", "Sobre su propia cuenta, el sistema impide que el Administrador del sistema se desactive o se quite el rol, "
                    "para no dejar la plataforma sin administrador."),
         ],
         postcondicion="Las cuentas quedan actualizadas y una cuenta inactiva no puede iniciar sesión; siempre existe al "
-                      "menos un Superadministrador activo.",
+                      "menos un Administrador del sistema activo.",
     ),
     dict(
         id="diccionario",
         nombre="Gestionar el diccionario normativo",
-        primarios=["Superadministrador", "Usuario autenticado"],
+        primarios=["Administrador del sistema", "Usuario autenticado"],
         referencias="RF-03, RF-10 · HU-19, HU-23 · Figura 20",
         proposito="Mantener y consultar el repositorio de normas, plantillas, guías y videos de referencia.",
-        precondicion="Sesión iniciada; la gestión de recursos requiere el rol de Superadministrador.",
+        precondicion="Sesión iniciada; la gestión de recursos requiere el rol de Administrador del sistema.",
         normal=[
-            ("A", "El Superadministrador selecciona «Diccionario» en la barra de navegación."),
+            ("A", "El Administrador del sistema selecciona «Diccionario» en la barra de navegación."),
             ("S", "Muestra los recursos agrupados por sección, con las opciones de gestión habilitadas para su rol "
                   "(Figura 20)."),
             ("A", "Presiona «Agregar» y carga un documento (PDF, Word o Excel) o el enlace de un video, con su nombre y "
@@ -161,17 +162,17 @@ CASOS = [
     dict(
         id="supervisar",
         nombre="Supervisar y eliminar proyectos",
-        primarios=["Superadministrador"],
+        primarios=["Administrador del sistema"],
         referencias="RF-02 · HU-04, HU-20 · Figuras 19 y 21",
         proposito="Tener visibilidad de todos los encargos de la carrera y eliminar los que no correspondan.",
-        precondicion="Sesión iniciada como Superadministrador.",
+        precondicion="Sesión iniciada como Administrador del sistema.",
         normal=[
             ("A", "Selecciona «Proyectos» en la barra de navegación."),
             ("S", "Muestra todos los proyectos de la plataforma, no solo aquellos en los que participa, con búsqueda y "
                   "filtros por período académico y estado (Figura 21)."),
             ("A", "Abre un proyecto."),
             ("S", "Muestra la página del proyecto con su equipo, su avance y sus sub-fases (Figura 19); el "
-                  "Superadministrador puede realizar cualquier acción del proyecto sin ser miembro."),
+                  "Administrador del sistema puede realizar cualquier acción del proyecto sin ser miembro."),
             ("A", "Presiona «Borrar proyecto» y confirma escribiendo el nombre del proyecto."),
             ("S", "Elimina el proyecto con todo su contenido, registra la acción en la bitácora de trazabilidad y vuelve "
                   "a la lista de proyectos."),
@@ -186,12 +187,12 @@ CASOS = [
     dict(
         id="base-normativa",
         nombre="Gestionar la base de conocimientos de la IA",
-        primarios=["Superadministrador"],
+        primarios=["Administrador del sistema"],
         secundarios=["Servicio de IA"],
         referencias="RF-13 · RNF-06 · HU-22 · Figura 20",
         proposito="Elegir qué documentos del diccionario consulta la IA, para que recupere por similitud semántica la "
                   "normativa y el material de referencia al fundamentar sus sugerencias.",
-        precondicion="Sesión iniciada como Superadministrador; el documento está en el diccionario en formato PDF o "
+        precondicion="Sesión iniciada como Administrador del sistema; el documento está en el diccionario en formato PDF o "
                      "Word.",
         normal=[
             ("A", "Presiona «Usar en la IA» en un documento del diccionario (Figura 20)."),
@@ -235,7 +236,7 @@ CASOS = [
             ("6a", "Un revisor cambia el rol de otro miembro: el sistema no permite cambiar el propio rol ni dejar el "
                    "proyecto sin revisores o sin operativos."),
         ],
-        postcondicion="El proyecto solo es visible para sus miembros y el Superadministrador, con roles por proyecto.",
+        postcondicion="El proyecto solo es visible para sus miembros y el Administrador del sistema, con roles por proyecto.",
     ),
     dict(
         id="contenido",

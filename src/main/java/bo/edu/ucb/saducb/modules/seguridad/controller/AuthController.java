@@ -41,7 +41,7 @@ public class AuthController {
 	@Operation(
 			summary = "Registrar un nuevo usuario",
 			description = "Crea un usuario con rol de sistema USUARIO (fijo — no se puede elegir el rol acá; "
-					+ "para crear un SUPERADMIN u otro usuario con rol específico usar POST /usuarios).")
+					+ "para crear un ADMINISTRADOR u otro usuario con rol específico usar POST /usuarios).")
 	public UsuarioResponse register(@Valid @RequestBody RegisterRequest request) {
 		return authService.registrar(request);
 	}
@@ -85,7 +85,7 @@ public class AuthController {
 	@Operation(
 			summary = "Cambiar la propia contraseña",
 			description = "Cambia la contraseña de la cuenta autenticada (el id sale del token; no es un endpoint "
-					+ "de administración, un SUPERADMIN no puede cambiar la de otro por acá). Invalida todas las "
+					+ "de administración, un ADMINISTRADOR no puede cambiar la de otro por acá). Invalida todas las "
 					+ "sesiones existentes del usuario: access y refresh tokens emitidos antes del cambio dejan de "
 					+ "ser válidos, así que hay que volver a iniciar sesión en cada dispositivo. Responde 401 si "
 					+ "passwordActual no coincide, 400 si passwordNueva no cumple la política o es igual a la actual.")

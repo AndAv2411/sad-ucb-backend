@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/usuarios")
-@Tag(name = "Usuarios", description = "Gestión de usuarios del sistema — requiere rol SUPERADMIN")
+@Tag(name = "Usuarios", description = "Gestión de usuarios del sistema — requiere rol ADMINISTRADOR")
 @SecurityRequirement(name = "bearerAuth")
 public class UsuarioController {
 
@@ -53,7 +53,7 @@ public class UsuarioController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@Operation(
 			summary = "Crear un usuario",
-			description = "A diferencia de /auth/register, acá el SUPERADMIN elige el rolSistema del nuevo usuario.")
+			description = "A diferencia de /auth/register, acá el ADMINISTRADOR elige el rolSistema del nuevo usuario.")
 	public UsuarioResponse crear(@Valid @RequestBody UsuarioCreateRequest request) {
 		return usuarioService.crear(request);
 	}
@@ -61,9 +61,9 @@ public class UsuarioController {
 	@PutMapping("/{id}")
 	@Operation(
 			summary = "Editar un usuario",
-			description = "Actualiza nombre, email, rol y estado activo/inactivo. Un SUPERADMIN no puede "
-					+ "desactivarse ni quitarse el rol de SUPERADMIN a sí mismo (409) — el sistema opera con un "
-					+ "único SUPERADMIN, y hacerlo lo dejaría sin acceso para administrarlo.")
+			description = "Actualiza nombre, email, rol y estado activo/inactivo. Un ADMINISTRADOR no puede "
+					+ "desactivarse ni quitarse el rol a sí mismo (409): perdería el acceso en el acto. Sí puede "
+					+ "hacérselo a otro administrador — el sistema admite varios.")
 	public UsuarioResponse actualizar(
 			@PathVariable Long id,
 			@Valid @RequestBody UsuarioUpdateRequest request,
@@ -76,7 +76,7 @@ public class UsuarioController {
 	@Operation(
 			summary = "Desactivar un usuario",
 			description = "Borrado lógico (activo = false). El usuario deja de poder loguearse; sus tokens vigentes "
-					+ "también dejan de ser válidos al primer request siguiente. Un SUPERADMIN no puede "
+					+ "también dejan de ser válidos al primer request siguiente. Un ADMINISTRADOR no puede "
 					+ "desactivarse a sí mismo (409), mismo motivo que en PUT.")
 	public void eliminar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		usuarioService.eliminar(id, principal.getUsuario().getId());

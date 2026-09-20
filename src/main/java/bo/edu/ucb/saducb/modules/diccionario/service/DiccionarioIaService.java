@@ -12,7 +12,7 @@ import bo.edu.ucb.saducb.shared.storage.StorageService;
 import org.springframework.stereotype.Service;
 
 /**
- * Base de conocimiento de la IA (RAG), gestionada desde el diccionario: el SUPERADMIN elige qué documentos
+ * Base de conocimiento de la IA (RAG), gestionada desde el diccionario: el ADMINISTRADOR elige qué documentos
  * consulta la IA. El servicio de IA los fragmenta e indexa en nia_fragmento —es el único que escribe esa
  * tabla—; acá solo se lleva el estado de cada documento.
  *

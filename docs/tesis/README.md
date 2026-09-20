@@ -8,7 +8,7 @@ casos de uso»). El diseño de interfaces (maquetado, Figuras 13–34) vive apar
 
 - **Resumida — la que va en la tesis** (`generar_resumen.py` + `datos/resumen.py`):
   - describe el sistema completo en presente, sin marcas de "por implementar";
-  - 15 casos de uso generales (4 propios del Superadministrador), todos con su escenario compacto; el de la asistencia de IA detalla el enmascaramiento de datos sensibles;
+  - 15 casos de uso generales (4 propios del Administrador del sistema), todos con su escenario compacto; el de la asistencia de IA detalla el enmascaramiento de datos sensibles;
   - 7 figuras que reemplazan las del documento de tesis: casos de uso (Fig. 7), el modelo de dominio en tres vistas con atributos y enumeraciones (Fig. 9), secuencia de IA/RAG (Fig. 5), secuencia del MPA (Fig. 6) y despliegue (Fig. 8).
 
   Los diagramas están en `uml/resumen_*.puml` y `uml/despliegue.puml`; el de casos de uso se genera desde los datos. Con

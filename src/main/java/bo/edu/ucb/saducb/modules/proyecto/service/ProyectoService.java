@@ -111,7 +111,7 @@ public class ProyectoService {
 
 	public Page<ProyectoListItemResponse> listar(
 			Long usuarioId,
-			boolean esSuperadmin,
+			boolean esAdministrador,
 			String q,
 			EstadoProyecto estado,
 			String periodo,
@@ -123,9 +123,9 @@ public class ProyectoService {
 				(sinPeriodo || periodo == null || periodo.isBlank()) ? null : periodo.trim();
 		// Dos consultas separadas, cada una con los mismos filtros — nunca una sola query con el
 		// scoping de membresía condicionado a un parámetro que pueda llegar null. Con 2 ramas
-		// distintas, un usuario no-superadmin siempre pasa por buscarPorMiembro (usuarioId fijo desde
+		// distintas, un usuario no-administrador siempre pasa por buscarPorMiembro (usuarioId fijo desde
 		// el token), sin ninguna forma de que el filtro de texto "se salte" el scoping.
-		Page<Proyecto> proyectos = esSuperadmin
+		Page<Proyecto> proyectos = esAdministrador
 				? proyectoRepository.buscar(patron, estado, periodoNormalizado, sinPeriodo, pageable)
 				: proyectoRepository.buscarPorMiembro(
 						usuarioId, patron, estado, periodoNormalizado, sinPeriodo, pageable);
@@ -134,11 +134,11 @@ public class ProyectoService {
 		return proyectos.map(p -> ProyectoListItemResponse.desde(p, progreso.get(p.getId())));
 	}
 
-	// GET /proyectos/periodos: mismo autoscoping que listar() — SUPERADMIN ve todos los períodos
+	// GET /proyectos/periodos: mismo autoscoping que listar() — ADMINISTRADOR ve todos los períodos
 	// existentes, cualquier otro solo los de sus propios proyectos. No es que el valor sea sensible;
 	// es para no tener dos criterios de visibilidad conviviendo sobre el mismo recurso (proyecto).
-	public List<String> listarPeriodos(Long usuarioId, boolean esSuperadmin) {
-		return esSuperadmin
+	public List<String> listarPeriodos(Long usuarioId, boolean esAdministrador) {
+		return esAdministrador
 				? proyectoRepository.listarPeriodosDistintos()
 				: proyectoRepository.listarPeriodosDistintosPorMiembro(usuarioId);
 	}
@@ -236,7 +236,7 @@ public class ProyectoService {
 
 	/**
 	 * No deja que se quite/degrade al último revisor o al último operativo del proyecto — sin
-	 * ninguno de los dos, nadie fuera de SUPERADMIN puede preparar ni aprobar fases (ver
+	 * ninguno de los dos, nadie fuera de ADMINISTRADOR puede preparar ni aprobar fases (ver
 	 * {@code ProyectoSecurity.esOperativoDeFase}/{@code esRevisorDeFase}). No se exige nada de esto
 	 * en la creación del proyecto: un proyecto puede arrancar con un solo miembro y balancearse
 	 * después por invitación (ver módulo {@code invitacion}) — este guard solo protege un balance

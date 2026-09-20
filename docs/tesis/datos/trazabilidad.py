@@ -63,7 +63,7 @@ REQUISITOS = [
      "El registro es automático e inmutable (envío, aprobación y observación de sub-fases; borrado de proyectos); no "
      "hay pantalla para consultarlo."),
     ("HU-21", "Gestión de cuentas de usuario", ["gestionar-usuarios"], "Parcial",
-     "Falta el restablecimiento de contraseña por el Superadministrador."),
+     "Falta el restablecimiento de contraseña por el Administrador del sistema."),
     ("HU-22", "Gestión de cuestionarios de CI", [], "Descartado",
      "Sin banco de preguntas (decisión del usuario); la pantalla original de la Figura 28 se retiró y ese número se "
      "reasignó al perfil del usuario."),
@@ -77,11 +77,14 @@ FUERA_DEL_CATALOGO = [
     ("Recuperación de contraseña por correo", "No planificada: solo se evaluó su factibilidad; requiere un servicio "
                                               "de correo que no está definido."),
     ("Notificaciones por correo electrónico", "Sin decidir: depende de un proveedor SMTP."),
-    ("Consulta de la bitácora de trazabilidad", "El registro existe; no hay pantalla ni servicio de consulta."),
     ("El estudiante ve su propia nota", "Hoy solo los revisores ven las notas del equipo."),
     ("Agregar un miembro directamente por identificador", "Existe en la API (versión anterior a las invitaciones), "
                                                           "sin interfaz."),
     ("Quitar a otro miembro del proyecto", "Existe en la API; la interfaz solo permite salir del proyecto."),
     ("Editar o eliminar un ciclo de auditoría", "Existe en la API, sin interfaz."),
-    ("Bootstrap de rescate del Superadministrador", "Operación técnica de despliegue, no una interacción de usuario."),
+    ("Bootstrap de rescate del Administrador del sistema", "Operación técnica de despliegue, no una interacción de usuario."),
+    ("Registro inalterable de la bitácora", "Fuera de alcance: la escribe la propia aplicación sobre su base de datos, "
+                                            "de modo que quien acceda al motor podría modificarla. Un registro de solo "
+                                            "anexado o replicado fuera del sistema (NIST SP 800-53 AU-9) excede este "
+                                            "trabajo."),
 ]

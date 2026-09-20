@@ -143,7 +143,7 @@ CASOS = [
         ],
         alternos=[
             ("2a", "El usuario solo consulta sus datos: el caso de uso termina en el paso 2. El nombre y el correo no se "
-                   "editan desde el perfil; los modifica el Superadministrador ({cu:gestionar-usuarios})."),
+                   "editan desde el perfil; los modifica el Administrador del sistema ({cu:gestionar-usuarios})."),
             ("4a", "La contraseña nueva no cumple la política o no coincide con su repetición: el sistema muestra el "
                    "mensaje bajo el campo. Regresa al paso 3."),
             ("4b", "La contraseña nueva es igual a la actual: «La contraseña nueva debe ser distinta de la actual.». "

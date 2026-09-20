@@ -29,7 +29,7 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev       # arranca en :8080
 
 Confirmar que levantó: `GET http://localhost:8080/actuator/health` → `{"status":"UP"}`.
 
-Usuario SUPERADMIN de arranque (solo perfil `dev`, sembrado automático si no hay ninguno): `admin@ucb.edu.bo` / `admin123`.
+Usuario ADMINISTRADOR de arranque (solo perfil `dev`, sembrado automático si no hay ninguno): `admin@ucb.edu.bo` / `admin123`.
 
 ## Contrato de la API
 
@@ -47,7 +47,7 @@ Usuario SUPERADMIN de arranque (solo perfil `dev`, sembrado automático si no ha
 
 - Un **proyecto** de auditoría tiene 11 sub-fases fijas, agrupadas en 5 fases padre (conocimiento de la entidad → alcance y objetivos → control interno → riesgos y materialidad → elaboración del MPA). El catálogo exacto (códigos, nombres, orden) está en `FaseCatalogo.java` del backend.
 - Cada sub-fase tiene su propio estado: `NULL`/`OBSERVADO` → `PREPARADO` → `APROBADO` (terminal, sin vuelta atrás). Un operativo la prepara, un revisor la aprueba o la observa (con comentario obligatorio).
-- Roles a nivel proyecto: `GERENTE`, `SUPERVISOR`, `SENIOR`, `JUNIOR` (los dos primeros son "revisores", los otros dos "operativos" — la distinción exacta está en `RolProyecto` del backend). A nivel sistema: `SUPERADMIN`/`USUARIO`.
+- Roles a nivel proyecto: `GERENTE`, `SUPERVISOR`, `SENIOR`, `JUNIOR` (los dos primeros son "revisores", los otros dos "operativos" — la distinción exacta está en `RolProyecto` del backend). A nivel sistema: `ADMINISTRADOR`/`USUARIO`.
 - Según la sub-fase, el contenido es un formulario propio, una subida de archivos genérica (`evidencia`), o ambos.
 - **Lo que todavía NO existe en el backend** (para no asumir que sí): ningún endpoint de IA (sugerencias de riesgos, candidatos de muestreo — están diseñados en `HANDOFF.md` §7 pero no implementados, bloqueado por el método de pago de Gemini), y el backend todavía no está desplegado a ningún entorno real (todo es local, Cloud Run pendiente de que exista la cuenta de GCP).
 

@@ -29,7 +29,7 @@ CONVENCIONES = [
 ]
 
 ACTORES_INTRO = (
-    "El sistema combina un rol de sistema, que distingue al Superadministrador del resto de los usuarios, con un rol por "
+    "El sistema combina un rol de sistema, que distingue al Administrador del sistema del resto de los usuarios, con un rol por "
     "proyecto, que cada persona recibe al crear un proyecto o al aceptar una invitación. Por eso una misma persona "
     "puede actuar como operativo en un proyecto y como revisor en otro. La Tabla {t} describe los actores y su "
     "correspondencia con los actores del diseño inicial."

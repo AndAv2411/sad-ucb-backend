@@ -13,12 +13,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
 import bo.edu.ucb.saducb.common.audit.AuditoriaLog;
 import bo.edu.ucb.saducb.common.audit.AuditoriaLogRepository;
+import bo.edu.ucb.saducb.common.exception.BalanceMinimoRolException;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
+import bo.edu.ucb.saducb.modules.proyecto.service.ProyectoService;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
@@ -61,6 +64,9 @@ class ProyectoControllerTest {
 
 	@Autowired
 	private AuditoriaLogRepository auditoriaLogRepository;
+
+	@Autowired
+	private ProyectoService proyectoService;
 
 	private Usuario crearUsuario(RolSistema rolSistema) {
 		Usuario usuario = new Usuario();
@@ -173,20 +179,20 @@ class ProyectoControllerTest {
 				.andExpect(status().isCreated());
 	}
 
-	// SUPERADMIN puede ver cualquier proyecto sin ser miembro — bypass total de la membresía por rol de sistema.
+	// ADMINISTRADOR puede ver cualquier proyecto sin ser miembro — bypass total de la membresía por rol de sistema.
 	@Test
-	void superadminAccedeSinSerMiembro() throws Exception {
+	void administradorAccedeSinSerMiembro() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
 		Long proyectoId = crearProyecto(token(creador.getEmail()), "GERENTE", "[]");
 
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		mockMvc.perform(get("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + token(admin.getEmail())))
 				.andExpect(status().isOk());
 	}
 
-	// GET /proyectos solo lista los proyectos donde el usuario es miembro; SUPERADMIN ve los de todos.
+	// GET /proyectos solo lista los proyectos donde el usuario es miembro; ADMINISTRADOR ve los de todos.
 	@Test
-	void listarProyectosFiltraPorMembresiaYSuperadminVeTodos() throws Exception {
+	void listarProyectosFiltraPorMembresiaYAdministradorVeTodos() throws Exception {
 		Usuario userA = crearUsuario(RolSistema.USUARIO);
 		String tokenA = token(userA.getEmail());
 		String marcaA = "marca-a-" + UUID.randomUUID();
@@ -206,7 +212,7 @@ class ProyectoControllerTest {
 		assertThat(listaA).contains(marcaA);
 		assertThat(listaA).doesNotContain(marcaB);
 
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String listaAdmin = mockMvc.perform(
 						get("/api/v1/proyectos?size=200").header("Authorization", "Bearer " + token(admin.getEmail())))
 				.andExpect(status().isOk())
@@ -360,6 +366,65 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$[1].progresoPorcentaje").value(0));
 	}
 
+	// Separación de funciones (2026-09-20): el ADMINISTRADOR ve cualquier proyecto pero no firma nada en
+	// uno donde no es miembro. Administrar el sistema no es lo mismo que hacer el trabajo de auditoría,
+	// y el sistema le exige a sus usuarios que quien prepara no apruebe: sería incoherente que el
+	// administrador se saltee esa regla en todos los proyectos a la vez.
+	@Test
+	void administradorLeeCualquierProyectoPeroNoEscribeEnUnoAjeno() throws Exception {
+		Usuario duenio = crearUsuario(RolSistema.USUARIO);
+		String tokenDuenio = token(duenio.getEmail());
+		Long proyectoId = crearProyecto(tokenDuenio, "GERENTE", "[]");
+		Long faseId = faseRepository.findByProyectoIdOrderByOrden(proyectoId).get(0).getId();
+
+		String tokenAdmin = token(crearUsuario(RolSistema.ADMINISTRADOR).getEmail());
+
+		// Lectura: entra sin ser miembro.
+		mockMvc.perform(get("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/proyectos/" + proyectoId + "/fases").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/fases/" + faseId + "/entorno-externo").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk());
+
+		// Escritura: ninguna. Ni la máquina de estados, ni el contenido, ni el equipo.
+		mockMvc.perform(post("/api/v1/fases/" + faseId + "/preparar").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post("/api/v1/fases/" + faseId + "/aprobar").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(put("/api/v1/fases/" + faseId + "/entorno-externo")
+						.header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"sectorEconomico":"No deberia guardarse","marcoRegulatorio":null,"marcoNormativo":null,\
+								"factoresEconomicosActuales":null,"objetivosEstrategias":null,"competidores":[]}"""))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + duenio.getId())
+						.header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"rol":"JUNIOR"}"""))
+				.andExpect(status().isForbidden());
+
+		// La lectura no era un espejismo: el contenido sigue vacío después de los intentos.
+		mockMvc.perform(get("/api/v1/fases/" + faseId + "/entorno-externo").header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(jsonPath("$.sectorEconomico").doesNotExist());
+	}
+
+	// La excepción, y es deliberada: borrar un proyecto es administrativo (limpiar uno creado por
+	// error), no trabajo de auditoría. Va escrita en el @PreAuthorize del endpoint, no en el pase
+	// general, para que se lea donde se concede.
+	@Test
+	void administradorSiPuedeBorrarUnProyectoAjeno() throws Exception {
+		String tokenDuenio = token(crearUsuario(RolSistema.USUARIO).getEmail());
+		Long proyectoId = crearProyecto(tokenDuenio, "GERENTE", "[]");
+		String tokenAdmin = token(crearUsuario(RolSistema.ADMINISTRADOR).getEmail());
+
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isNoContent());
+		assertThat(proyectoRepository.findById(proyectoId)).isEmpty();
+	}
+
 	// Si el proyecto ya tiene un revisor y un operativo, no se puede sacar al único operativo (quedaría
 	// sin nadie que pueda preparar fases) ni degradar al único revisor a un rol operativo.
 	@Test
@@ -380,15 +445,17 @@ class ProyectoControllerTest {
 				.andExpect(status().isConflict());
 
 		// Degradar al único revisor a un rol operativo (quedarían dos operativos, cero revisores) — 409.
-		// Con un SUPERADMIN (no el propio creador): cambiarse el rol a uno mismo ya está bloqueado aparte
-		// (ver revisorNoPuedeCambiarsePropioRol) y acá interesa aislar el guard de balance de roles.
-		String tokenSuperadmin = token(crearUsuario(RolSistema.SUPERADMIN).getEmail());
-		mockMvc.perform(put("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
-						.header("Authorization", "Bearer " + tokenSuperadmin)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"rol":"JUNIOR"}"""))
-				.andExpect(status().isConflict());
+		//
+		// Se llama al servicio, no al endpoint, y no por comodidad: desde el 2026-09-20 este camino NO
+		// es alcanzable por HTTP. Cambiar el rol de un miembro exige ser revisor del proyecto; si hay un
+		// solo revisor, el único que podría hacerlo es él mismo y cambiarse el rol a uno mismo ya está
+		// bloqueado aparte (ver revisorNoPuedeCambiarsePropioRol). Antes lo alcanzaba un ADMINISTRADOR
+		// por su pase libre, que ahora es de solo lectura. O sea que el guard de balance quedó como
+		// defensa en profundidad: sigue siendo correcto y hay que probarlo, pero en su propio nivel.
+		Long creadorId = creador.getId();
+		assertThatThrownBy(
+						() -> proyectoService.cambiarRolMiembro(proyectoId, creadorId, RolProyecto.JUNIOR, operativo.getId()))
+				.isInstanceOf(BalanceMinimoRolException.class);
 
 		// Con un segundo revisor, sacar a uno de los dos sigue funcionando (queda 1 revisor + 1 operativo).
 		Usuario segundoRevisor = crearUsuario(RolSistema.USUARIO);
@@ -455,7 +522,7 @@ class ProyectoControllerTest {
 	}
 
 	// No se puede quitar al último miembro de un proyecto — dejaría el proyecto huérfano (nadie podría
-	// volver a agregar a nadie salvo SUPERADMIN). Con 2 miembros, sacar uno sigue funcionando igual que siempre.
+	// volver a agregar a nadie salvo ADMINISTRADOR). Con 2 miembros, sacar uno sigue funcionando igual que siempre.
 	@Test
 	void noSePuedeQuitarAlUltimoMiembro() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -517,11 +584,11 @@ class ProyectoControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
-	// q matchea por nombre, parcial. Se usa un SUPERADMIN para no depender del scoping de membresía en
+	// q matchea por nombre, parcial. Se usa un ADMINISTRADOR para no depender del scoping de membresía en
 	// este test puntual (eso se prueba aparte, más abajo).
 	@Test
 	void buscarProyectosPorQMatcheaNombre() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		crearProyectoConDatos(tokenAdmin, "Buscable-" + marcador, "Empresa Genérica S.A.");
@@ -535,7 +602,7 @@ class ProyectoControllerTest {
 	// q matchea por razonSocial, parcial — con un nombre que no tiene nada que ver con el marcador.
 	@Test
 	void buscarProyectosPorQMatcheaRazonSocial() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		crearProyectoConDatos(tokenAdmin, "Nombre sin relación", "Razon-" + marcador);
@@ -549,7 +616,7 @@ class ProyectoControllerTest {
 	// q no distingue mayúsculas: se guarda en mayúsculas, se busca en minúsculas.
 	@Test
 	void busquedaDeProyectosEsCaseInsensitive() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString().toUpperCase();
 		String nombre = "MAYUSCULA-" + marcador;
@@ -565,7 +632,7 @@ class ProyectoControllerTest {
 	// q ausente y q en blanco (espacios) deben dar exactamente el mismo total.
 	@Test
 	void qEnBlancoNoFiltraProyectos() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 
 		String sinFiltro = mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + tokenAdmin))
@@ -591,7 +658,7 @@ class ProyectoControllerTest {
 	// presentes en la base compartida entre clases de test.
 	@Test
 	void estadoFiltraProyectos() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		Long porIniciarId = crearProyectoConDatos(tokenAdmin, "PorIniciar-" + marcador, "Empresa");
@@ -612,7 +679,7 @@ class ProyectoControllerTest {
 	// q y estado combinan: con ambos presentes, solo matchea quien cumple los dos a la vez.
 	@Test
 	void qYEstadoCombinanProyectos() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		crearProyectoConDatos(tokenAdmin, "ComboPorIniciar-" + marcador, "Empresa");
@@ -631,7 +698,7 @@ class ProyectoControllerTest {
 	// reflejan las 3 coincidencias reales.
 	@Test
 	void totalElementsDeProyectosReflejaElTotalFiltradoNoElTotalDeLaTabla() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		crearProyectoConDatos(tokenAdmin, "Filtrado1-" + marcador, "Empresa");
@@ -645,11 +712,11 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.page.totalPages").value(3));
 	}
 
-	// El caso crítico de seguridad: un usuario no-superadmin que busca con q solo debe ver proyectos
+	// El caso crítico de seguridad: un usuario no-administrador que busca con q solo debe ver proyectos
 	// donde es miembro, nunca uno ajeno aunque su nombre matchee el mismo marcador — el scoping de
 	// membresía tiene que sobrevivir intacto a los filtros nuevos.
 	@Test
-	void usuarioNoSuperadminBuscandoSoloVeProyectosPropios() throws Exception {
+	void usuarioNoAdministradorBuscandoSoloVeProyectosPropios() throws Exception {
 		String marcador = UUID.randomUUID().toString();
 
 		Usuario userA = crearUsuario(RolSistema.USUARIO);
@@ -666,16 +733,16 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.content[0].nombre").value("Propio-" + marcador));
 	}
 
-	// Mismo escenario, del lado de SUPERADMIN: sí ve el proyecto ajeno al buscar — el comportamiento
-	// de "SUPERADMIN ve todo" no cambia con los filtros nuevos.
+	// Mismo escenario, del lado de ADMINISTRADOR: sí ve el proyecto ajeno al buscar — el comportamiento
+	// de "ADMINISTRADOR ve todo" no cambia con los filtros nuevos.
 	@Test
-	void superadminVeProyectosAjenosAlBuscar() throws Exception {
+	void administradorVeProyectosAjenosAlBuscar() throws Exception {
 		String marcador = UUID.randomUUID().toString();
 
 		Usuario userA = crearUsuario(RolSistema.USUARIO);
 		crearProyectoConDatos(token(userA.getEmail()), "DeUnUsuarioComun-" + marcador, "Empresa");
 
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		mockMvc.perform(get("/api/v1/proyectos?q=" + marcador).header("Authorization", "Bearer " + token(admin.getEmail())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.content.length()").value(1))
@@ -762,7 +829,7 @@ class ProyectoControllerTest {
 	// presentes en la base compartida entre clases de test.
 	@Test
 	void periodoFiltraProyectos() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		crearProyectoConPeriodo(tokenAdmin, "Cohorte2026-1-" + marcador, "2026-1");
@@ -779,7 +846,7 @@ class ProyectoControllerTest {
 	// q, estado y periodo combinan (AND): solo matchea quien cumple los tres a la vez.
 	@Test
 	void qEstadoYPeriodoCombinan() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		Long objetivoId = crearProyectoConPeriodo(tokenAdmin, "Combo-" + marcador, "2026-1");
@@ -804,7 +871,7 @@ class ProyectoControllerTest {
 	// mismo periodo+marcador, la página trae 1 pero totalElements/totalPages reflejan las 3 reales.
 	@Test
 	void totalElementsConFiltroDePeriodoReflejaElTotalFiltrado() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		crearProyectoConPeriodo(tokenAdmin, "P1-" + marcador, "2026-1");
@@ -819,10 +886,10 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.page.totalPages").value(3));
 	}
 
-	// Mismo cuidado de seguridad que con q y estado: un usuario no-superadmin filtrando por periodo
+	// Mismo cuidado de seguridad que con q y estado: un usuario no-administrador filtrando por periodo
 	// no debe ver un proyecto ajeno del mismo periodo.
 	@Test
-	void usuarioNoSuperadminFiltrandoPorPeriodoNoVeProyectosAjenos() throws Exception {
+	void usuarioNoAdministradorFiltrandoPorPeriodoNoVeProyectosAjenos() throws Exception {
 		String marcador = UUID.randomUUID().toString();
 
 		Usuario userA = crearUsuario(RolSistema.USUARIO);
@@ -844,7 +911,7 @@ class ProyectoControllerTest {
 	// que periodo es obligatorio al crear, forzado acá directo por repositorio).
 	@Test
 	void listarPeriodosOrdenaDescendenteYExcluyeNulos() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 		// Periodos fijos, muy en el futuro para no colisionar con los que ya existen en la base
@@ -978,7 +1045,7 @@ class ProyectoControllerTest {
 	// forzado acá directo por repositorio.
 	@Test
 	void sinPeriodoTraeSoloLosProyectosSinPeriodoAsignado() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 
@@ -1001,7 +1068,7 @@ class ProyectoControllerTest {
 	// trae 1 pero totalElements/totalPages reflejan las 3 coincidencias reales.
 	@Test
 	void sinPeriodoTotalElementsReflejaElTotalFiltrado() throws Exception {
-		Usuario admin = crearUsuario(RolSistema.SUPERADMIN);
+		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
 		String tokenAdmin = token(admin.getEmail());
 		String marcador = UUID.randomUUID().toString();
 
@@ -1020,10 +1087,10 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.page.totalPages").value(3));
 	}
 
-	// Mismo cuidado de seguridad de siempre: un usuario no-superadmin usando periodo=SIN_PERIODO no
+	// Mismo cuidado de seguridad de siempre: un usuario no-administrador usando periodo=SIN_PERIODO no
 	// ve un proyecto ajeno sin período, aunque su nombre matchee el marcador.
 	@Test
-	void usuarioNoSuperadminConSinPeriodoNoVeProyectosAjenos() throws Exception {
+	void usuarioNoAdministradorConSinPeriodoNoVeProyectosAjenos() throws Exception {
 		String marcador = UUID.randomUUID().toString();
 
 		Usuario userA = crearUsuario(RolSistema.USUARIO);

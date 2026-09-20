@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.seguridad.repository;
 
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -17,10 +18,14 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 	boolean existsByRolSistema(RolSistema rolSistema);
 
 	// A diferencia de existsByRolSistema, esta sí mira activo — es la que determina si el sistema
-	// tiene un SUPERADMIN operable (usada por el guard de auto-bloqueo y por el bootstrap de rescate).
-	// Sin este método, un SUPERADMIN desactivado por un dump/edición manual "cuenta" igual y ni el
+	// tiene un ADMINISTRADOR operable (usada por el guard de auto-bloqueo y por el bootstrap de rescate).
+	// Sin este método, un ADMINISTRADOR desactivado por un dump/edición manual "cuenta" igual y ni el
 	// guard ni el bootstrap se dan cuenta de que el sistema quedó inadministrable.
 	boolean existsByRolSistemaAndActivoTrue(RolSistema rolSistema);
+
+	// Destinatarios del aviso cuando cambia la administración del sistema (UsuarioService). Solo los
+	// activos: avisarle a una cuenta suspendida es llenar una bandeja que nadie va a abrir.
+	List<Usuario> findByRolSistemaAndActivoTrue(RolSistema rolSistema);
 
 	// LOWER resuelve mayúsculas, no acentos ("Perez" no matchea "Pérez") — decisión asumida,
 	// ver NEXT_STEPS.md. patron ya llega armado ("%texto%", en minúsculas) o null desde

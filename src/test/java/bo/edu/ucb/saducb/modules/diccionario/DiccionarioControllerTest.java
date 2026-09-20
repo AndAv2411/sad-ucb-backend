@@ -68,11 +68,11 @@ class DiccionarioControllerTest {
 		return JsonPath.read(body, "$.accessToken");
 	}
 
-	// Un usuario SUPERADMIN puede subir un documento real (categoria=DOCUMENTO); se puede descargar
+	// Un usuario ADMINISTRADOR puede subir un documento real (categoria=DOCUMENTO); se puede descargar
 	// despues byte a byte igual al original.
 	@Test
 	void subirDocumentoYDescargarlo() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		byte[] contenido = "contenido de la plantilla".getBytes(StandardCharsets.UTF_8);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "plantilla.pdf", "application/pdf", contenido);
 
@@ -104,7 +104,7 @@ class DiccionarioControllerTest {
 	// del nombre visible del registro (que aquí ni siquiera tiene punto) — antes bajaba sin extensión.
 	@Test
 	void descargaIncluyeLaExtensionDelArchivoOriginal() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "original.xlsx",
 				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "x".getBytes());
 
@@ -128,7 +128,7 @@ class DiccionarioControllerTest {
 	// antes caía en el catch-all genérico y devolvía 500 (HttpMediaTypeNotSupportedException sin manejar).
 	@Test
 	void subirSinCuerpoMultipartDevuelve400() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		mockMvc.perform(post("/api/v1/diccionario")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -141,7 +141,7 @@ class DiccionarioControllerTest {
 	// Antes MissingServletRequestParameterException caía en el catch-all y daba 500.
 	@Test
 	void subirMultipartSinCamposRequeridosDevuelve400() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		mockMvc.perform(multipart("/api/v1/diccionario").header("Authorization", "Bearer " + tokenAdmin))
 				.andExpect(status().isBadRequest());
 	}
@@ -150,7 +150,7 @@ class DiccionarioControllerTest {
 	// en el catch-all y daba 500 en vez de 400.
 	@Test
 	void subirConCategoriaInvalidaDevuelve400() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		mockMvc.perform(multipart("/api/v1/diccionario")
 						.param("categoria", "NO_EXISTE")
 						.param("nombre", "x")
@@ -165,7 +165,7 @@ class DiccionarioControllerTest {
 	// adivinaría la tabla de fallback por extensión (el de .docx).
 	@Test
 	void descargaUsaElMimeRealNoElAdivinadoPorExtension() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "plantilla.docx", "application/pdf", "x".getBytes());
 
 		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
@@ -186,7 +186,7 @@ class DiccionarioControllerTest {
 	// categoria=VIDEO no sube ningun archivo — url_storage guarda el enlace externo tal cual.
 	@Test
 	void subirVideoConUrlExterna() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 
 		mockMvc.perform(multipart("/api/v1/diccionario")
 						.param("categoria", "VIDEO")
@@ -201,7 +201,7 @@ class DiccionarioControllerTest {
 	// Descargar un VIDEO no tiene sentido (no hay archivo guardado) — 400, el frontend usa la url del listado.
 	@Test
 	void descargarVideoRechaza400() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
 						.param("categoria", "VIDEO")
 						.param("nombre", "Video")
@@ -219,7 +219,7 @@ class DiccionarioControllerTest {
 	// VIDEO exige url y rechaza si ademas viene un archivo adjunto — evita el ambiguo "subiste los dos".
 	@Test
 	void videoConArchivoAdjuntoRechaza400() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "video.mp4", "video/mp4", "x".getBytes());
 
 		mockMvc.perform(multipart("/api/v1/diccionario")
@@ -234,7 +234,7 @@ class DiccionarioControllerTest {
 	// El listado se puede filtrar por categoria — solo trae los documentos, no los videos.
 	@Test
 	void listarFiltraPorCategoria() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "norma.pdf", "application/pdf", "x".getBytes());
 		String nombreDocumentoUnico = "NIA 315 " + UUID.randomUUID();
 		mockMvc.perform(multipart("/api/v1/diccionario")
@@ -260,7 +260,7 @@ class DiccionarioControllerTest {
 		assertThat(body).doesNotContain(nombreDocumentoUnico);
 	}
 
-	// Un usuario normal (no SUPERADMIN) puede leer el diccionario libremente, pero no puede subir ni borrar.
+	// Un usuario normal (no ADMINISTRADOR) puede leer el diccionario libremente, pero no puede subir ni borrar.
 	@Test
 	void usuarioNormalPuedeLeerPeroNoSubirNiBorrar() throws Exception {
 		String tokenUsuario = crearUsuarioYObtenerToken(RolSistema.USUARIO);
@@ -279,10 +279,10 @@ class DiccionarioControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
-	// Borrar un DOCUMENTO real (SUPERADMIN) lo saca del listado y del storage.
+	// Borrar un DOCUMENTO real (ADMINISTRADOR) lo saca del listado y del storage.
 	@Test
 	void eliminarDocumento() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "borrar.pdf", "application/pdf", "x".getBytes());
 		String subida = mockMvc.perform(multipart("/api/v1/diccionario")
 						.file(archivo)
@@ -306,7 +306,7 @@ class DiccionarioControllerTest {
 	// indexación fallida no deja fragmentos.
 	@Test
 	void sinServicioDeIaIncorporarDevuelve503YElErrorSePuedeRetirar() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		Long id = subirDocumento(tokenAdmin, "nia530.pdf", "application/pdf");
 
 		mockMvc.perform(post("/api/v1/diccionario/" + id + "/ia").header("Authorization", "Bearer " + tokenAdmin))
@@ -324,7 +324,7 @@ class DiccionarioControllerTest {
 	// se rechazan con 400 antes de llamar al servicio (sin servicio configurado, llamarlo daría 503).
 	@Test
 	void soloPdfYWordSePuedenIncorporarALaIa() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		Long pdf = subirDocumento(tokenAdmin, "norma.pdf", "application/pdf");
 		Long word = subirDocumento(tokenAdmin, "guia.docx",
 				"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -358,7 +358,7 @@ class DiccionarioControllerTest {
 	// aunque el servicio de IA no esté. Los fragmentos se insertan a mano, como lo haría ese servicio.
 	@Test
 	void eliminarUnDocumentoBorraSusFragmentosDeLaIa() throws Exception {
-		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.SUPERADMIN);
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
 		Long id = subirDocumento(tokenAdmin, "nia315.pdf", "application/pdf");
 		for (int i = 1; i <= 3; i++) {
 			jdbcTemplate.update(

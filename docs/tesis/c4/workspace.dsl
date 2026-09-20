@@ -3,7 +3,7 @@ workspace "SAD-UCB" "Plataforma web de gestión de la planificación de auditor�
     model {
         operativo = person "Operativo (preparador)" "Senior o Junior del equipo: registra el contenido de las sub-fases, sube las evidencias y solicita sugerencias de la IA."
         revisor = person "Revisor" "Gerente o Supervisor, habitualmente el docente: aprueba u observa las sub-fases enviadas a revisión y califica al equipo."
-        superadmin = person "Superadministrador" "Administra las cuentas, el diccionario normativo y la base de conocimientos de la IA, y supervisa todos los proyectos."
+        administrador = person "Administrador del sistema" "Administra las cuentas, el diccionario normativo y la base de conocimientos de la IA, y supervisa todos los proyectos."
 
         gemini = softwareSystem "API de Gemini" "Modelo de lenguaje que genera las sugerencias a partir del contexto enmascarado y de la normativa recuperada." "Externo"
 
@@ -32,13 +32,13 @@ workspace "SAD-UCB" "Plataforma web de gestión de la planificación de auditor�
         # Nivel 1: contexto
         operativo -> sad "Registra papeles de trabajo y solicita sugerencias"
         revisor -> sad "Aprueba u observa las sub-fases"
-        superadmin -> sad "Administra cuentas, diccionario y base de conocimientos"
+        administrador -> sad "Administra cuentas, diccionario y base de conocimientos"
         sad -> gemini "Consulta con el contexto enmascarado" "HTTPS · JSON"
 
         # Nivel 2: contenedores
         operativo -> spa "Usa" "HTTPS"
         revisor -> spa "Usa" "HTTPS"
-        superadmin -> spa "Usa" "HTTPS"
+        administrador -> spa "Usa" "HTTPS"
         spa -> api "Llama a la API REST" "HTTPS · JSON · JWT"
         api -> baseDatos "Lee y escribe" "JDBC"
         api -> archivos "Guarda y entrega archivos" "URL firmadas"

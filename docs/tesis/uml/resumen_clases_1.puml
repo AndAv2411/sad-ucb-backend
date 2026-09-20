@@ -66,7 +66,7 @@ class Usuario {
   - activo : boolean
 }
 enum RolSistema {
-  SUPERADMIN
+  ADMINISTRADOR
   USUARIO
 }
 class Fase {

@@ -51,7 +51,7 @@ class ErroresDeSpringMvcTest {
 	// la ruta no coincide con ningún endpoint y Spring la busca como recurso estático (NoResourceFoundException).
 	@Test
 	void rutaInexistenteDevuelve404() throws Exception {
-		String token = crearSuperadminYObtenerToken();
+		String token = crearAdministradorYObtenerToken();
 
 		mockMvc.perform(delete("/api/v1/usuarios/").header("Authorization", "Bearer " + token))
 				.andExpect(status().isNotFound())
@@ -67,7 +67,7 @@ class ErroresDeSpringMvcTest {
 	// La ruta existe pero no admite ese método: 405, con el encabezado Allow que exige la especificación de HTTP.
 	@Test
 	void metodoNoAdmitidoDevuelve405ConLosMetodosPermitidos() throws Exception {
-		String token = crearSuperadminYObtenerToken();
+		String token = crearAdministradorYObtenerToken();
 
 		mockMvc.perform(delete("/api/v1/usuarios").header("Authorization", "Bearer " + token))
 				.andExpect(status().isMethodNotAllowed())
@@ -90,7 +90,7 @@ class ErroresDeSpringMvcTest {
 
 	@Test
 	void parametroFaltanteNoExponeElMensajeDeSpring() throws Exception {
-		String token = crearSuperadminYObtenerToken();
+		String token = crearAdministradorYObtenerToken();
 
 		mockMvc.perform(multipart("/api/v1/diccionario").header("Authorization", "Bearer " + token))
 				.andExpect(status().isBadRequest())
@@ -101,7 +101,7 @@ class ErroresDeSpringMvcTest {
 
 	@Test
 	void tipoDeContenidoNoSoportadoNoExponeElMensajeDeSpring() throws Exception {
-		String token = crearSuperadminYObtenerToken();
+		String token = crearAdministradorYObtenerToken();
 
 		mockMvc.perform(post("/api/v1/diccionario")
 						.header("Authorization", "Bearer " + token)
@@ -114,7 +114,7 @@ class ErroresDeSpringMvcTest {
 
 	@Test
 	void valorInvalidoNoSeRepiteEnLaRespuesta() throws Exception {
-		String token = crearSuperadminYObtenerToken();
+		String token = crearAdministradorYObtenerToken();
 
 		mockMvc.perform(multipart("/api/v1/diccionario")
 						.param("categoria", "VALOR_QUE_NO_EXISTE")
@@ -125,13 +125,13 @@ class ErroresDeSpringMvcTest {
 				.andExpect(jsonPath("$.detail").value(not(containsString("VALOR_QUE_NO_EXISTE"))));
 	}
 
-	private String crearSuperadminYObtenerToken() throws Exception {
+	private String crearAdministradorYObtenerToken() throws Exception {
 		String email = "test-" + UUID.randomUUID() + "@ucb.edu.bo";
 		Usuario usuario = new Usuario();
-		usuario.setNombre("Superadmin errores MVC");
+		usuario.setNombre("Administrador errores MVC");
 		usuario.setEmail(email);
 		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
-		usuario.setRolSistema(RolSistema.SUPERADMIN);
+		usuario.setRolSistema(RolSistema.ADMINISTRADOR);
 		usuario.setActivo(true);
 		usuarioRepository.save(usuario);
 
