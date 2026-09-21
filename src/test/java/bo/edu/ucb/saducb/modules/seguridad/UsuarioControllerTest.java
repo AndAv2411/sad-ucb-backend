@@ -10,16 +10,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.common.audit.AuditoriaLog;
+import bo.edu.ucb.saducb.common.audit.AuditoriaLogRepository;
+import bo.edu.ucb.saducb.modules.notificacion.entity.Notificacion;
+import bo.edu.ucb.saducb.modules.notificacion.repository.NotificacionRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,6 +45,12 @@ class UsuarioControllerTest {
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private AuditoriaLogRepository auditoriaLogRepository;
+
+	@Autowired
+	private NotificacionRepository notificacionRepository;
 
 	private String crearUsuarioYObtenerToken(RolSistema rol) throws Exception {
 		return crearUsuarioYObtenerIdYToken(rol).token();
@@ -438,5 +450,193 @@ class UsuarioControllerTest {
 		UsuarioIdYToken unTercero = crearUsuarioYObtenerIdYToken(RolSistema.USUARIO);
 		mockMvc.perform(delete("/api/v1/usuarios/" + unTercero.id()).header("Authorization", "Bearer " + admin.token()))
 				.andExpect(status().isNoContent());
+	}
+
+	// --- Restablecer la contraseña de otro usuario ---------------------------------------------
+
+	/** Devuelve la contraseña generada, en claro. Es el único endpoint de la API que hace eso. */
+	private String resetear(Long id, String tokenAdmin) throws Exception {
+		String body = mockMvc.perform(post("/api/v1/usuarios/" + id + "/resetear-password")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.password");
+	}
+
+	// Lo que el endpoint promete: la persona vuelve a poder entrar. Se comprueba usando la contraseña
+	// devuelta contra el login real, no mirando la base — es lo que va a hacer el usuario.
+	@Test
+	void resetearPasswordDevuelveUnaContrasenaQueSirveParaIniciarSesion() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Usuario afectado = crearUsuarioPlano("Olvidadizo", "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		String passwordNueva = resetear(afectado.getId(), tokenAdmin);
+
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"email":"%s","password":"%s"}""".formatted(afectado.getEmail(), passwordNueva)))
+				.andExpect(status().isOk());
+	}
+
+	// La contraseña vieja tiene que dejar de servir en el acto: si no, restablecerla no resolvería el
+	// caso en el que alguien más la conocía.
+	@Test
+	void resetearPasswordInutilizaLaContrasenaAnterior() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Usuario afectado = crearUsuarioPlano("Con clave vieja", "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		resetear(afectado.getId(), tokenAdmin);
+
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"email":"%s","password":"%s"}""".formatted(afectado.getEmail(), PASSWORD)))
+				.andExpect(status().isUnauthorized());
+	}
+
+	// El otro efecto del tokenGeneracion++: una sesión que el afectado ya tenía abierta muere al
+	// instante, sin esperar a que venza el token. Es la mitad que un cambio de contraseña no cubre
+	// por sí solo, y la que importa si se sospecha que la sesión está en manos de otro.
+	@Test
+	void resetearPasswordCierraLasSesionesQueElAfectadoYaTeniaAbiertas() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		UsuarioIdYToken afectado = crearUsuarioYObtenerIdYToken(RolSistema.USUARIO);
+
+		// La sesión funciona antes del reset.
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + afectado.token()))
+				.andExpect(status().isOk());
+
+		resetear(afectado.id(), tokenAdmin);
+
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + afectado.token()))
+				.andExpect(status().isUnauthorized());
+	}
+
+	// El flag viaja en UsuarioResponse, que es de donde lo lee el frontend para mandar a la pantalla
+	// de definir contraseña.
+	@Test
+	void resetearPasswordDejaLaCuentaMarcadaComoTemporal() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Usuario afectado = crearUsuarioPlano("Marcado", "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		resetear(afectado.getId(), tokenAdmin);
+
+		mockMvc.perform(get("/api/v1/usuarios")
+						.header("Authorization", "Bearer " + tokenAdmin)
+						.param("q", afectado.getEmail()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].passwordTemporal").value(true));
+	}
+
+	/**
+	 * El test que más importa de este bloque: la bitácora registra QUE se restableció la contraseña,
+	 * nunca CUÁL. Si esa contraseña llegara a la tabla auditoria_log, quedaría en claro y para siempre
+	 * una credencial de otra persona — que es exactamente lo contrario de lo que el registro existe
+	 * para lograr. La lista blanca de UsuarioService.detalle es lo que lo evita; esto lo fija.
+	 */
+	@Test
+	void laContrasenaGeneradaNoQuedaEnLaBitacora() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Usuario afectado = crearUsuarioPlano("Auditado", "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		String passwordGenerada = resetear(afectado.getId(), tokenAdmin);
+
+		List<AuditoriaLog> registros = auditoriaLogRepository.findByAccion("USUARIO_PASSWORD_RESETEADO");
+		assertThat(registros).isNotEmpty();
+		assertThat(registros).noneMatch(registro -> registro.getDetalle().contains(passwordGenerada));
+		// Y la fila del afectado sí está, con su correo: el registro sirve para algo.
+		assertThat(registros).anyMatch(registro -> registro.getDetalle().contains(afectado.getEmail()));
+	}
+
+	/**
+	 * El afectado se entera. Es el único caso del módulo en que se le notifica algo a la persona sobre
+	 * la que se actúa, y tiene un motivo concreto: es quien puede darse cuenta de que nunca pidió ese
+	 * restablecimiento.
+	 *
+	 * <p>Se lee por el repositorio y no por GET /notificaciones porque, después del reset, ese usuario
+	 * recibe 403 en todo salvo su perfil — que es justamente lo que comprueba AuthControllerTest.
+	 *
+	 * <p><b>Y ese 403 es lo que fija la redacción del mensaje</b>, no un detalle aparte: este aviso es
+	 * imposible de leer antes de haber definido la contraseña nueva (la bandeja está bloqueada, y la
+	 * pantalla que sí se ve no tiene campana). Para cuando alguien lo lee, ya la definió. Por eso no
+	 * puede pedirle que la defina: sonaría a que quedó algo pendiente cuando no quedó nada.
+	 */
+	@Test
+	void resetearPasswordNotificaAlUsuarioAfectado() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Usuario afectado = crearUsuarioPlano("Avisado", "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		String passwordGenerada = resetear(afectado.getId(), tokenAdmin);
+
+		List<Notificacion> suyas = notificacionRepository
+				.findByUsuarioIdOrderByCreadoEnDesc(afectado.getId(), PageRequest.of(0, 10))
+				.getContent();
+		assertThat(suyas).isNotEmpty();
+		String mensaje = suyas.getFirst().getMensaje();
+		assertThat(mensaje).contains("restableció tu contraseña");
+		// Lo que el aviso SÍ tiene que dar es la salida ante un restablecimiento que nadie pidió.
+		assertThat(mensaje).contains("Si no lo pediste");
+		// Y lo que NO puede hacer es mandar a definir una contraseña que ya está definida.
+		assertThat(mensaje).doesNotContain("tendrás que").doesNotContain("próxima vez");
+		// Ni siquiera acá viaja la contraseña: el aviso avisa, no entrega.
+		assertThat(mensaje).doesNotContain(passwordGenerada);
+	}
+
+	// Mismo criterio que suspender a un administrador: restablecerle la contraseña a un par es poder
+	// tomar su cuenta, así que el resto se entera. Sin esto sería la forma silenciosa de hacerlo.
+	@Test
+	void resetearPasswordAUnAdministradorAvisaALosDemasAdministradores() throws Exception {
+		UsuarioIdYToken admin = crearUsuarioYObtenerIdYToken(RolSistema.ADMINISTRADOR);
+		UsuarioIdYToken testigo = crearUsuarioYObtenerIdYToken(RolSistema.ADMINISTRADOR);
+		UsuarioIdYToken afectado = crearUsuarioYObtenerIdYToken(RolSistema.ADMINISTRADOR);
+
+		resetear(afectado.id(), admin.token());
+
+		List<Notificacion> delTestigo = notificacionRepository
+				.findByUsuarioIdOrderByCreadoEnDesc(testigo.id(), PageRequest.of(0, 10))
+				.getContent();
+		assertThat(delTestigo).isNotEmpty();
+		assertThat(delTestigo.getFirst().getMensaje()).contains("restableció la contraseña del administrador");
+	}
+
+	// Sobre la propia cuenta no: la acción mataría la sesión de quien la pide en el mismo request que
+	// le devuelve la contraseña. Para eso está /auth/cambiar-password, que reautentica.
+	@Test
+	void unAdministradorNoPuedeResetearSuPropiaContrasena() throws Exception {
+		UsuarioIdYToken admin = crearUsuarioYObtenerIdYToken(RolSistema.ADMINISTRADOR);
+
+		mockMvc.perform(post("/api/v1/usuarios/" + admin.id() + "/resetear-password")
+						.header("Authorization", "Bearer " + admin.token()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Auto-bloqueo"))
+				.andExpect(jsonPath("$.detail").value(containsString("desde tu perfil")));
+
+		// Y su sesión sigue viva: el guard corta antes de tocar nada.
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + admin.token()))
+				.andExpect(status().isOk());
+	}
+
+	// El endpoint cuelga de /usuarios/**, que SecurityConfig ya restringe a ADMINISTRADOR. Se verifica
+	// igual: es la puerta por la que se podría tomar cualquier cuenta del sistema.
+	@Test
+	void resetearPasswordComoUsuarioNormalDevuelve403() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.USUARIO);
+		Usuario otro = crearUsuarioPlano("Ajeno", "test-" + UUID.randomUUID() + "@ucb.edu.bo", true);
+
+		mockMvc.perform(post("/api/v1/usuarios/" + otro.getId() + "/resetear-password")
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void resetearPasswordDeUnUsuarioInexistenteDevuelve404() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+
+		mockMvc.perform(post("/api/v1/usuarios/999999999/resetear-password")
+						.header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(status().isNotFound());
 	}
 }

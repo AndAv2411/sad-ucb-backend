@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.seguridad.controller;
 
+import bo.edu.ucb.saducb.modules.seguridad.dto.PasswordTemporalResponse;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioCreateRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioResponse;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioUpdateRequest;
@@ -80,5 +81,25 @@ public class UsuarioController {
 					+ "desactivarse a sí mismo (409), mismo motivo que en PUT.")
 	public void eliminar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		usuarioService.eliminar(id, principal.getUsuario().getId());
+	}
+
+	@PostMapping("/{id}/resetear-password")
+	@Operation(
+			summary = "Restablecer la contraseña de un usuario",
+			description = "Genera una contraseña aleatoria, la deja marcada como temporal y la devuelve EN CLARO una "
+					+ "sola vez, para que quien administra se la entregue a mano (el sistema no manda correos, así "
+					+ "que no hay ni puede haber un 'olvidé mi contraseña'). La contraseña no se puede volver a "
+					+ "consultar: de la base solo sale el hash. Si se pierde, hay que generar otra.\n\n"
+					+ "Efectos: cierra todas las sesiones abiertas del afectado, queda registrado en la bitácora "
+					+ "(USUARIO_PASSWORD_RESETEADO, sin la contraseña), se le notifica al afectado y, si el afectado "
+					+ "es ADMINISTRADOR, se avisa a los demás administradores.\n\n"
+					+ "Mientras la marca esté puesta, ese usuario recibe 403 en toda la API salvo GET /auth/me, "
+					+ "POST /auth/cambiar-password y POST /auth/logout. La marca se apaga al definir una contraseña "
+					+ "propia.\n\n"
+					+ "409 si un ADMINISTRADOR intenta restablecer la suya: cerraría su propia sesión en el acto; "
+					+ "para eso está POST /auth/cambiar-password. 404 si el usuario no existe.")
+	public PasswordTemporalResponse resetearPassword(
+			@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return usuarioService.resetearPassword(id, principal.getUsuario().getId());
 	}
 }

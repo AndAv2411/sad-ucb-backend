@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.seguridad.service;
 
+import bo.edu.ucb.saducb.common.audit.AuditoriaService;
 import bo.edu.ucb.saducb.common.exception.ContrasenaActualIncorrectaException;
 import bo.edu.ucb.saducb.common.exception.ContrasenaSinCambiosException;
 import bo.edu.ucb.saducb.common.exception.CredencialesInvalidasException;
@@ -23,6 +24,7 @@ import bo.edu.ucb.saducb.security.TokenGenerado;
 import io.jsonwebtoken.Claims;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,16 +36,19 @@ public class AuthService {
 	private final TokenRevocadoRepository tokenRevocadoRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
+	private final AuditoriaService auditoriaService;
 
 	public AuthService(
 			UsuarioRepository usuarioRepository,
 			TokenRevocadoRepository tokenRevocadoRepository,
 			PasswordEncoder passwordEncoder,
-			JwtService jwtService) {
+			JwtService jwtService,
+			AuditoriaService auditoriaService) {
 		this.usuarioRepository = usuarioRepository;
 		this.tokenRevocadoRepository = tokenRevocadoRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
+		this.auditoriaService = auditoriaService;
 	}
 
 	@Transactional
@@ -103,6 +108,20 @@ public class AuthService {
 		}
 		usuario.setPasswordHash(passwordEncoder.encode(request.passwordNueva()));
 		usuario.setTokenGeneracion(usuario.getTokenGeneracion() + 1);
+
+		// Único lugar donde se apaga la marca de contraseña temporal. Si la cuenta venía de un
+		// restablecimiento hecho por un administrador, acá se cierra ese paréntesis: desde este punto
+		// la única persona que conoce la contraseña es su dueño, que es la condición para que
+		// fase.preparado_por / revisado_por signifiquen algo.
+		boolean veniaDeUnReseteo = usuario.isPasswordTemporal();
+		usuario.setPasswordTemporal(false);
+
+		// La bitácora ya registra el restablecimiento (USUARIO_PASSWORD_RESETEADO); sin esta otra
+		// mitad la historia quedaría coja: constaría que a alguien le restablecieron la contraseña y
+		// nunca que la definió, que es justo el dato que cierra el incidente. Registrar sin monitorear
+		// no alcanza, y monitorear la mitad de una secuencia tampoco (ISO/IEC 27001 A.8.16).
+		auditoriaService.registrar(
+				"USUARIO_PASSWORD_DEFINIDA", Map.of("usuarioId", usuario.getId(), "trasReseteo", veniaDeUnReseteo));
 	}
 
 	private TokenResponse emitirPar(Usuario usuario) {

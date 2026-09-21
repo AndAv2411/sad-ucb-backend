@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.config;
 
 import bo.edu.ucb.saducb.security.JwtAuthenticationFilter;
+import bo.edu.ucb.saducb.security.PasswordTemporalFilter;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -26,12 +27,14 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
 	private final JwtAuthenticationFilter jwtAuthenticationFilter;
+	private final PasswordTemporalFilter passwordTemporalFilter;
 
 	@Value("${sad-ucb.cors.allowed-origins}")
 	private String corsAllowedOriginsCsv;
 
-	public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+	public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, PasswordTemporalFilter passwordTemporalFilter) {
 		this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+		this.passwordTemporalFilter = passwordTemporalFilter;
 	}
 
 	@Bean
@@ -57,7 +60,10 @@ public class SecurityConfig {
 						.authenticated())
 				.exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
 						.accessDeniedHandler(accessDeniedHandler()))
-				.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+				.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+				// Después del de JWT, no antes: lee el usuario que ese filtro deja en el contexto, y
+				// quedar acá es lo que hace que su 403 salga con las cabeceras de CORS puestas.
+				.addFilterAfter(passwordTemporalFilter, JwtAuthenticationFilter.class);
 		return http.build();
 	}
 

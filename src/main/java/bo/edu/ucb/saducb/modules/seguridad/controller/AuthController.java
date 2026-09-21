@@ -88,7 +88,10 @@ public class AuthController {
 					+ "de administración, un ADMINISTRADOR no puede cambiar la de otro por acá). Invalida todas las "
 					+ "sesiones existentes del usuario: access y refresh tokens emitidos antes del cambio dejan de "
 					+ "ser válidos, así que hay que volver a iniciar sesión en cada dispositivo. Responde 401 si "
-					+ "passwordActual no coincide, 400 si passwordNueva no cumple la política o es igual a la actual.")
+					+ "passwordActual no coincide, 400 si passwordNueva no cumple la política o es igual a la actual."
+					+ "\n\nEs además la única forma de levantar la marca de contraseña temporal: si un ADMINISTRADOR "
+					+ "restableció esta contraseña (POST /usuarios/{id}/resetear-password), la cuenta recibe 403 en el "
+					+ "resto de la API hasta que se llame acá, con la contraseña temporal como passwordActual.")
 	public void cambiarPassword(
 			@AuthenticationPrincipal CustomUserDetails principal, @Valid @RequestBody CambiarPasswordRequest request) {
 		authService.cambiarPassword(principal.getUsuario().getId(), request);

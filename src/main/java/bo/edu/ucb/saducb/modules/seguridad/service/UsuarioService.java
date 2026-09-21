@@ -5,6 +5,7 @@ import bo.edu.ucb.saducb.common.exception.AutoBloqueoAdministradorException;
 import bo.edu.ucb.saducb.common.exception.EmailYaRegistradoException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
 import bo.edu.ucb.saducb.modules.notificacion.service.NotificacionService;
+import bo.edu.ucb.saducb.modules.seguridad.dto.PasswordTemporalResponse;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioCreateRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioResponse;
 import bo.edu.ucb.saducb.modules.seguridad.dto.UsuarioUpdateRequest;
@@ -33,16 +34,19 @@ public class UsuarioService {
 	private final PasswordEncoder passwordEncoder;
 	private final AuditoriaService auditoriaService;
 	private final NotificacionService notificacionService;
+	private final GeneradorPasswordTemporal generadorPasswordTemporal;
 
 	public UsuarioService(
 			UsuarioRepository usuarioRepository,
 			PasswordEncoder passwordEncoder,
 			AuditoriaService auditoriaService,
-			NotificacionService notificacionService) {
+			NotificacionService notificacionService,
+			GeneradorPasswordTemporal generadorPasswordTemporal) {
 		this.usuarioRepository = usuarioRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.auditoriaService = auditoriaService;
 		this.notificacionService = notificacionService;
+		this.generadorPasswordTemporal = generadorPasswordTemporal;
 	}
 
 	public Page<UsuarioResponse> listar(String q, Boolean activo, Pageable pageable) {
@@ -148,6 +152,76 @@ public class UsuarioService {
 	}
 
 	/**
+	 * Restablece la contraseña de otra persona: genera una al azar, la deja marcada como temporal y
+	 * devuelve el valor en claro UNA sola vez, para que quien administra se lo entregue a mano.
+	 *
+	 * <p>Existe porque el sistema no manda correos, así que no hay ni puede haber un "olvidé mi
+	 * contraseña". Hasta ahora una contraseña perdida era una cuenta perdida: la única salida era
+	 * crear otra cuenta, con lo que la persona perdía su historial y las fases seguían apuntando al
+	 * usuario viejo.
+	 *
+	 * <p>Los cuatro efectos, cada uno con su motivo:
+	 *
+	 * <ul>
+	 *   <li><b>Cierra las sesiones abiertas del afectado</b> ({@code tokenGeneracion++}). Si se
+	 *       restablece una contraseña es porque se perdió o porque se sospecha que alguien más la
+	 *       tiene; dejar viva una sesión ya iniciada haría inútil el cambio.
+	 *   <li><b>Marca la cuenta como temporal.</b> Es lo que hace que el rato en el que otra persona
+	 *       conoce la contraseña se termine — ver {@code Usuario.passwordTemporal}.
+	 *   <li><b>Queda en la bitácora.</b> Restablecer la contraseña de alguien es poder tomar su
+	 *       cuenta; sin registro sería la forma silenciosa de hacerlo.
+	 *   <li><b>Se le avisa al afectado</b>, y a los demás administradores si el afectado administra.
+	 *       El aviso al afectado es el único caso en todo el módulo en que se le notifica algo a la
+	 *       persona sobre la que se actúa: acá hace falta, porque es quien puede darse cuenta de que
+	 *       nunca pidió ese restablecimiento.
+	 * </ul>
+	 *
+	 * <p><b>Limitación asumida:</b> {@code Usuario} no tiene bloqueo optimista, así que dos
+	 * administradores restableciendo a la misma persona a la vez dejan valer al último — el primero
+	 * se queda con una contraseña anotada que ya no sirve. Agregar {@code @Version} a la entidad solo
+	 * por este caso sería desproporcionado; se prefiere dejarlo dicho.
+	 *
+	 * @return la contraseña en claro, que no se puede volver a consultar
+	 */
+	@Transactional
+	public PasswordTemporalResponse resetearPassword(Long id, Long solicitanteId) {
+		// Sobre la cuenta propia no: la acción mataría la sesión de quien la pide en el mismo request
+		// que le devuelve la contraseña, y quedaría mirando 401 en toda la pantalla. Para eso está
+		// POST /auth/cambiar-password, que reautentica.
+		if (id.equals(solicitanteId)) {
+			throw new AutoBloqueoAdministradorException("No puedes restablecer tu propia contraseña desde "
+					+ "aquí: cerrarías tu sesión en el acto. Cámbiala desde tu perfil.");
+		}
+		Usuario usuario = usuarioRepository.findById(id)
+				.orElseThrow(() -> new UsuarioNoEncontradoException(id));
+
+		String password = generadorPasswordTemporal.generar();
+		usuario.setPasswordHash(passwordEncoder.encode(password));
+		usuario.setPasswordTemporal(true);
+		usuario.setTokenGeneracion(usuario.getTokenGeneracion() + 1);
+
+		auditoriaService.registrar("USUARIO_PASSWORD_RESETEADO", detalle(usuario));
+		// El texto NO puede pedirle que defina una contraseña, aunque sea lo que tiene que hacer: este
+		// aviso es imposible de leer antes de haberlo hecho. Con la contraseña temporal puesta,
+		// GET /notificaciones responde 403 (PasswordTemporalFilter) y el frontend no deja salir de la
+		// pantalla de definir contraseña, que no tiene campana. Para cuando la persona llega a la
+		// bandeja, ya definió la suya, y una instrucción en futuro sonaría a que quedó algo pendiente.
+		//
+		// Lo que sí sirve siempre es para lo que este aviso existe: que alguien note un
+		// restablecimiento que nunca pidió. Por eso el mensaje es un hecho más una salida.
+		notificacionService.notificar(
+				usuario.getId(),
+				null,
+				null,
+				emailDelAutor() + " restableció tu contraseña. Si no lo pediste, avisa a un administrador.");
+		if (usuario.getRolSistema() == RolSistema.ADMINISTRADOR) {
+			avisarALosDemasAdministradores(
+					usuario.getId(), "restableció la contraseña del administrador " + usuario.getEmail() + ".");
+		}
+		return new PasswordTemporalResponse(password);
+	}
+
+	/**
 	 * Detalle de la bitácora: id y correo del afectado, más los pares que le agregue quien llama.
 	 *
 	 * <p>Nunca la contraseña ni el hash. Esta lista blanca —y no un volcado del objeto— es la razón
@@ -177,16 +251,27 @@ public class UsuarioService {
 	 */
 	private void avisarALosDemasAdministradores(Long afectadoId, String queEscribir) {
 		Long autorId = auditoriaService.usuarioAutenticadoId();
-		String autor = usuarioRepository.findById(autorId == null ? -1L : autorId)
-				.map(Usuario::getEmail)
-				.orElse("Un administrador");
-		String mensaje = autor + " " + queEscribir;
+		String mensaje = emailDelAutor() + " " + queEscribir;
 		for (Usuario admin : usuarioRepository.findByRolSistemaAndActivoTrue(RolSistema.ADMINISTRADOR)) {
 			if (admin.getId().equals(autorId) || admin.getId().equals(afectadoId)) {
 				continue;
 			}
 			notificacionService.notificar(admin.getId(), null, null, mensaje);
 		}
+	}
+
+	/**
+	 * Correo de quien está ejecutando la acción, para encabezar los avisos.
+	 *
+	 * <p>El respaldo genérico no es decorativo: {@code usuarioAutenticadoId()} devuelve null cuando
+	 * no hay nadie autenticado (una tarea de arranque, un test que llama al servicio directo), y en
+	 * ese caso el aviso tiene que salir igual. Un mensaje sin sujeto sería peor que uno impreciso.
+	 */
+	private String emailDelAutor() {
+		Long autorId = auditoriaService.usuarioAutenticadoId();
+		return usuarioRepository.findById(autorId == null ? -1L : autorId)
+				.map(Usuario::getEmail)
+				.orElse("Un administrador");
 	}
 
 	// Defensa en profundidad, NO la regla que sostiene la invariante — no la borres pensando que es

@@ -17,7 +17,8 @@ Local: `http://localhost:8080`. Todo bajo `/api/v1/...` salvo los endpoints púb
 - Todos los endpoints salvo `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh` requieren el header `Authorization: Bearer <accessToken>`.
 - **Access token:** 30 minutos. **Refresh token:** 7 días, **con rotación** — cada `POST /auth/refresh` invalida el refresh token que se mandó y devuelve un par nuevo. Reusar un refresh token ya canjeado responde 401. Guardar siempre el par nuevo, descartar el viejo.
 - `POST /auth/logout` revoca el access token actual (requiere el header). Usarlo después de esto responde 401.
-- No hay endpoint de "olvidé mi contraseña".
+- No hay endpoint de "olvidé mi contraseña" **autogestionado** — el sistema no manda correos. Lo que hay desde el 2026-09-20 es que un ADMINISTRADOR restablezca la de otra persona (`POST /usuarios/{id}/resetear-password`, Figura 27).
+- **⚠️ Contraseña temporal: afecta a TODA la API, no solo a una pantalla.** Cuando a alguien le restablecen la contraseña, su cuenta queda marcada y el backend le responde **403 a todo** salvo `GET /auth/me`, `POST /auth/cambiar-password` y `POST /auth/logout`, hasta que defina una propia. Ese 403 llega con `title: "Contraseña temporal"` (RFC 7807), a propósito **distinto** del 403 genérico de permisos (`title: "Acceso denegado"`): hay que distinguirlos, porque significan lo contrario. "No tienes permiso" es un callejón; este es un desvío con salida, y la sesión es **válida** — de hecho hace falta que lo sea para poder definir la contraseña nueva. Si el cliente trata cualquier 403 como sesión inválida y cierra la sesión, el candado termina **expulsando** al usuario en vez de mandarlo a donde tiene que ir. `GET /auth/me` trae `passwordTemporal: boolean`, que es la forma limpia de saberlo al arrancar sin esperar a comerse un 403.
 
 ### Formato de errores
 Siempre [RFC 7807](https://www.rfc-editor.org/rfc/rfc7807) `ProblemDetail`, nunca un shape de error propio:
@@ -107,12 +108,13 @@ Todo registro público entra con `rolSistema = USUARIO`, fijo — no hay forma d
 
 **Nota importante sobre invitaciones en el dashboard:** el sistema de invitaciones (`módulo invitacion`, ver §3.2 de este documento) sí tiene backend real, pero `GET /notificaciones` sigue siendo **solo texto plano** (sin id de invitación asociado, sin botones de acción). Para pintar la tarjeta celeste con Aceptar/Rechazar hay que cruzar contra `GET /invitaciones` (propias, solo `PENDIENTE`) y usar el `id` de ahí para `POST /invitaciones/{id}/aceptar` o `.../rechazar`. La notificación de texto y la invitación accionable son dos fuentes separadas — combinalas en la UI (por ejemplo: pedí ambas al cargar el dashboard, y para cada notificación cuyo `mensaje` contenga "te invitó", buscá si hay una invitación pendiente al mismo `proyectoId`).
 
-### Figura 20 — Dashboard superadmin
-Mismo endpoint (`GET /dashboard`) y mismo contenido que la Figura 15 — la única diferencia es el nav, que gana dos entradas:
+### Figura 20 — Dashboard del administrador
+Mismo endpoint (`GET /dashboard`) y mismo contenido que la Figura 15 — la única diferencia es el nav. (En el canvas el mockup se llama `DashboardSuperadmin`, del nombre que el rol tenía hasta el 2026-09-20.)
 
 | Nav item | Va a | Requiere |
 |---|---|---|
 | "Usuarios" | Figura 27 (Gestión de usuarios) | rol de sistema ADMINISTRADOR |
+| "Bitácora" | Pantalla nueva (2026-09-20), sin figura en el canvas | rol de sistema ADMINISTRADOR |
 | "Dashboard" | Figura 20 (esta misma pantalla) | — |
 
 No existe ningún endpoint "global" de estadísticas del sistema completo — si más adelante hace falta un panel así, es trabajo nuevo, no está en el contrato actual.
@@ -338,6 +340,7 @@ solo se marca como leída.
 | Botón "Nuevo usuario" | `POST /usuarios` | Body `UsuarioCreateRequest {nombre, email, password, rolSistema}`. `password` tiene la misma regla `@PasswordSegura` que el registro (Figura 14): 8-72 caracteres, letra + número. **Única forma de crear alguien directo con rol `ADMINISTRADOR`** — el registro público (Figura 14) siempre da `USUARIO`. |
 | "Editar" por fila | `PUT /usuarios/{id}` | Body `UsuarioUpdateRequest {nombre, email, rolSistema, activo}` — actualiza los 4 campos juntos (no hay PATCH parcial). **409 si el ADMINISTRADOR logueado se edita a sí mismo** con `activo:false` o con `rolSistema` distinto de `ADMINISTRADOR` (`title: "Auto-bloqueo"`) — perdería el acceso en el acto. Sobre cualquier otra fila (incluido otro ADMINISTRADOR) funciona normal: el sistema **admite varios administradores** y uno puede suspender o degradar a otro. Cuando el afectado es administrador, la acción queda en la bitácora y **los demás administradores reciben una notificación** — conviene confirmarlo en la UI nombrando esa consecuencia. |
 | "Desactivar" / "Reactivar" por fila | `DELETE /usuarios/{id}` para desactivar; `PUT /usuarios/{id}` con `activo:true` para reactivar | `DELETE` es **borrado lógico** (`activo=false`), no elimina la fila. El "Estado" de la tabla es literalmente `activo: true/false` → "Activo"/"Inactivo", **no** un estado de proceso. Un usuario desactivado no puede loguearse; sus tokens vigentes dejan de servir en el siguiente request. **409 si el ADMINISTRADOR logueado intenta desactivarse a sí mismo** (`title: "Auto-bloqueo"`) — deshabilitá o escondé el botón "Desactivar" en la fila del propio usuario logueado para no ofrecer una acción que siempre va a rechazar. |
+| "Restablecer contraseña" por fila | `POST /usuarios/{id}/resetear-password` | **[2026-09-20]** Devuelve `{password}` **en claro, una sola vez**: el backend la genera, la marca como temporal y no la vuelve a mostrar (de la base solo sale el hash). Mostrala en un diálogo que **no se pueda cerrar por accidente** y decí ahí mismo que si se pierde hay que generar otra. Existe porque no hay correo, así que no hay "olvidé mi contraseña": el administrador se la entrega a la persona por fuera del sistema. Efectos: cierra las sesiones abiertas del afectado, queda en la bitácora (sin la contraseña) y le llega una notificación. **409 (`title: "Auto-bloqueo"`) sobre la propia cuenta** — deshabilitá el botón en la fila propia. La respuesta de `/usuarios` trae `passwordTemporal: boolean`, útil para etiquetar a quien todavía no definió la suya. |
 
 ---
 
@@ -366,7 +369,8 @@ solo se marca como leída.
 | GET | `/usuarios?q=&activo=` (ambos opcionales) | 27 | ADMINISTRADOR |
 | POST | `/usuarios` | 27 | ADMINISTRADOR |
 | PUT | `/usuarios/{id}` | 27 | ADMINISTRADOR |
-| DELETE | `/usuarios/{id}` | 27 | ADMINISTRADOR |
+| DELETE | `/usuarios/{id}` | 27 | ADMINISTRADOR. 409 auto-bloqueo sobre la propia cuenta |
+| POST | `/usuarios/{id}/resetear-password` | 27 | ADMINISTRADOR. 409 sobre la propia cuenta |
 | GET | `/dashboard` | 15, 20 | autenticado |
 | GET | `/proyectos?q=&estado=&periodo=` (los tres opcionales) | 19 | autenticado (autoscoped) |
 | GET | `/proyectos/periodos` | 19 | autenticado (autoscoped) |

@@ -60,6 +60,24 @@ public class Usuario {
 	@Column(name = "token_generacion", nullable = false)
 	private int tokenGeneracion = 0;
 
+	/**
+	 * TRUE mientras la contraseña vigente sea la que un ADMINISTRADOR generó al restablecerla
+	 * (POST /usuarios/{id}/resetear-password). La cuenta puede iniciar sesión, pero
+	 * PasswordTemporalFilter le responde 403 a todo salvo ver su perfil, cambiar su contraseña y
+	 * cerrar sesión, hasta que defina una propia.
+	 *
+	 * <p>Existe porque el sistema no manda correos: la contraseña nueva se la entrega un
+	 * administrador a mano, así que hay un rato en el que otra persona la conoce. Esta marca es lo
+	 * que hace que ese rato termine. Sin ella, quien administra quedaría sabiendo para siempre una
+	 * credencial válida de alguien más, y con ella podría preparar o aprobar fases haciéndose pasar
+	 * por esa persona — que es exactamente lo que fase.preparado_por / revisado_por existen para
+	 * poder probar.
+	 *
+	 * <p>Se apaga en un solo lugar: AuthService.cambiarPassword.
+	 */
+	@Column(name = "password_temporal", nullable = false)
+	private boolean passwordTemporal = false;
+
 	// Reemplaza al setter de Lombok: cualquier camino que asigne un email (servicios, bootstrap de rescate, tests)
 	// lo guarda en su forma canónica, aunque no haya pasado por un DTO.
 	public void setEmail(String email) {

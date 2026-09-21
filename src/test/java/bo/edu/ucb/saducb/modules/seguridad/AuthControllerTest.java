@@ -395,4 +395,125 @@ class AuthControllerTest {
 						.content(cambiarPasswordJson("x", "clave67890")))
 				.andExpect(status().isUnauthorized());
 	}
+
+	// --- El candado de la contraseña temporal ---------------------------------------------------
+
+	/**
+	 * Deja una cuenta en el mismo estado en que la deja un restablecimiento hecho por un
+	 * administrador, y devuelve un access token suyo.
+	 *
+	 * <p>Se marca la fila directo en vez de llamar a POST /usuarios/{id}/resetear-password: acá se
+	 * está probando el filtro, no el endpoint que pone la marca (eso es cosa de UsuarioControllerTest).
+	 * Mezclarlos haría que un fallo en cualquiera de los dos rompiera los dos grupos de tests.
+	 */
+	private String loguearConPasswordTemporal() throws Exception {
+		String email = emailUnico();
+		String token = registrarYLoguear(email);
+		Usuario usuario = usuarioRepository.findByEmail(email).orElseThrow();
+		usuario.setPasswordTemporal(true);
+		usuarioRepository.save(usuario);
+		return token;
+	}
+
+	/**
+	 * El corazón del asunto: con contraseña temporal se puede iniciar sesión, pero no usar el sistema.
+	 * Sin esto, "el usuario está obligado a definir una contraseña propia" sería una promesa del
+	 * frontend, y bastaría llamar la API directo para no cumplirla.
+	 */
+	@Test
+	void conPasswordTemporalNoSePuedeUsarElRestoDeLaApi() throws Exception {
+		String token = loguearConPasswordTemporal();
+
+		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + token))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.title").value("Contraseña temporal"));
+	}
+
+	/**
+	 * El 403 tiene que ser distinguible de un 403 de permisos, y por eso se comprueba el title.
+	 * Del lado del frontend un 403 cualquiera cuenta como "sesión rechazada" y termina cerrando la
+	 * sesión: con el title genérico, el candado expulsaría al usuario en vez de encerrarlo.
+	 */
+	@Test
+	void elCandadoDejaPasarSoloElPerfilElCambioDePasswordYElCierreDeSesion() throws Exception {
+		String token = loguearConPasswordTemporal();
+
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.passwordTemporal").value(true));
+
+		mockMvc.perform(get("/api/v1/notificaciones").header("Authorization", "Bearer " + token))
+				.andExpect(status().isForbidden());
+	}
+
+	// El rol no le gana al candado: un ADMINISTRADOR con contraseña temporal tampoco administra nada.
+	@Test
+	void conPasswordTemporalUnAdministradorTampocoPuedeGestionarUsuarios() throws Exception {
+		String email = emailUnico();
+		String token = registrarYLoguear(email);
+		Usuario usuario = usuarioRepository.findByEmail(email).orElseThrow();
+		usuario.setRolSistema(RolSistema.ADMINISTRADOR);
+		usuario.setPasswordTemporal(true);
+		usuarioRepository.save(usuario);
+
+		mockMvc.perform(get("/api/v1/usuarios").header("Authorization", "Bearer " + token))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.title").value("Contraseña temporal"));
+	}
+
+	/**
+	 * La salida del candado, que es el único camino que hay. Después de definir una contraseña propia
+	 * la cuenta vuelve a funcionar normal — y hay que volver a loguearse, porque cambiar la contraseña
+	 * invalida el token anterior (eso es de antes, no de esta funcionalidad).
+	 */
+	@Test
+	void definirUnaPasswordPropiaLevantaElCandado() throws Exception {
+		String email = emailUnico();
+		String token = registrarYLoguear(email);
+		Usuario usuario = usuarioRepository.findByEmail(email).orElseThrow();
+		usuario.setPasswordTemporal(true);
+		usuarioRepository.save(usuario);
+
+		mockMvc.perform(post("/api/v1/auth/cambiar-password")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cambiarPasswordJson(PASSWORD, "propia67890")))
+				.andExpect(status().isNoContent());
+
+		String tokenNuevo = JsonPath.read(
+				mockMvc.perform(post("/api/v1/auth/login")
+								.contentType(MediaType.APPLICATION_JSON)
+								.content(loginJson(email, "propia67890")))
+						.andExpect(status().isOk())
+						.andReturn()
+						.getResponse()
+						.getContentAsString(),
+				"$.accessToken");
+
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + tokenNuevo))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.passwordTemporal").value(false));
+		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + tokenNuevo))
+				.andExpect(status().isOk());
+	}
+
+	// El filtro solo mira peticiones ya autenticadas: los endpoints públicos siguen funcionando igual,
+	// y un preflight OPTIONS (que no lleva Authorization) tampoco lo despierta.
+	@Test
+	void elCandadoNoAfectaALasPeticionesSinAutenticacion() throws Exception {
+		String email = emailUnico();
+		mockMvc.perform(post("/api/v1/auth/register")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(registrarJson("Sin candado", email, PASSWORD)))
+				.andExpect(status().isCreated());
+		Usuario usuario = usuarioRepository.findByEmail(email).orElseThrow();
+		usuario.setPasswordTemporal(true);
+		usuarioRepository.save(usuario);
+
+		// Loguearse tiene que seguir siendo posible: es como se llega a definir la contraseña.
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(email, PASSWORD)))
+				.andExpect(status().isOk());
+	}
 }

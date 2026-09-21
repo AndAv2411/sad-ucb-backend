@@ -82,6 +82,11 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 			admin.setActivo(true);
 			admin.setRolSistema(RolSistema.ADMINISTRADOR);
 			admin.setPasswordHash(passwordEncoder.encode(password));
+			// Si esa cuenta venía de un restablecimiento hecho por otro administrador, la marca de
+			// contraseña temporal seguiría puesta y el rescate entraría a chocar contra el candado —
+			// justo cuando ya no queda nadie que pueda destrabarlo. La contraseña de acá la puso quien
+			// controla las variables de entorno del servidor, no hay un tercero que la conozca.
+			admin.setPasswordTemporal(false);
 			usuarioRepository.save(admin);
 			log.warn("ADMINISTRADOR reactivado por bootstrap de rescate: {}", email);
 		} else {

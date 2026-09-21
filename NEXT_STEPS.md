@@ -11,7 +11,7 @@
 **Última actualización:** 19 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** el último commit del backend es `f902afd` («Marco regulatorio y marco normativo separados en la fase 1»), con el árbol de trabajo **limpio** — el trabajo del 16 y 17 de septiembre (bloqueo del MPA al preparar la 5.2, bloqueo optimista en 4.1/4.2/4.3, modelo de riesgo de auditoría) ya está commiteado. La migración más alta aplicada es **V20**; la próxima libre es **V21**. Suite completa: **251 tests, 0 fallos**.
+**Ojo:** el último commit del backend es `37fb374` («Renombre a ADMINISTRADOR, separación de funciones y bitácora»), con el árbol de trabajo **limpio**. La migración más alta aplicada es **V20**; la próxima libre es **V21**. Suite completa: **251 tests, 0 fallos**.
 
 **Hecho el 20 de septiembre — el administrador del sistema.** Las cuatro partes del plan, implementadas y verificadas contra el backend y el navegador reales:
 
@@ -20,7 +20,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 263 tests, 0 fallos.** La migración más alta aplicada es **V21**; la próxima libre es **V22**.
+**Suite completa: 283 tests, 0 fallos.** La migración más alta aplicada es **V22**; la próxima libre es **V23**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1195,3 +1195,65 @@ Salió de una pregunta del usuario: si el administrador que se crea tras el desp
 - **Pendiente de otra máquina:** acá no hay `plantuml.jar` ni el módulo `python-docx`, así que los diagramas y el documento de la tesis no se pueden regenerar. Los datos de `docs/tesis/` ya están actualizados (actor renombrado, caso de uso nuevo `consultar-bitacora`, enum `RolSistema` en los dos `.puml`) e importan sin error.
 
 **Ampliación del mismo día — filtros de la bitácora.** A pedido del usuario, después de confirmar que la bitácora muestra lo de **todos** los usuarios y no solo lo de los administradores: se agregaron el recorte por autor (`q`) y el filtro `soloAdministradores`, con sus dos tests (uno de ellos fija explícitamente la limitación del rol actual, ascendiendo a alguien y comprobando que su acción anterior pasa a entrar en el filtro). **263 tests, 0 fallos.**
+
+---
+
+## Sesión 20 de septiembre de 2026 (segunda parte) — restablecer la contraseña de un usuario
+
+A pedido del usuario, porque el sistema no manda correos y por lo tanto no puede existir un "olvidé
+mi contraseña". Hasta acá **una contraseña perdida era una cuenta perdida**: la única salida era
+crear otra cuenta, con lo que la persona perdía su historial y las fases seguían apuntando al
+usuario viejo. Estaba previsto como hueco — `HANDOFF.md` decía textualmente *"para eso no hay
+endpoint todavía"*.
+
+**Decisión de fondo, consultada antes de empezar: la contraseña generada es _temporal_.** Quien la
+recibe entra con ella y lo primero y único que puede hacer es definir una propia. Sin ese paso, el
+administrador quedaría conociendo indefinidamente una credencial válida de otra persona, lo que
+vacía la autoría que `fase.preparado_por` / `revisado_por` existen para probar. Es lo que pide NIST
+SP 800-63B para un secreto generado por el sistema y entregado por un tercero.
+
+**Qué entró.** Migración `V22` (`usuario.password_temporal`, `DEFAULT FALSE` para no encerrar a
+nadie por una migración), `GeneradorPasswordTemporal`, `POST /usuarios/{id}/resetear-password`,
+`PasswordTemporalFilter`, y dos acciones nuevas de bitácora (`USUARIO_PASSWORD_RESETEADO` y
+`USUARIO_PASSWORD_DEFINIDA`). El detalle y los porqués están en `HANDOFF.md` §10, nota del
+2026-09-20; acá van solo las cosas que no se deducen del código.
+
+- **`AuthService` ganó una dependencia de `AuditoriaService`, que no tenía.** `cambiarPassword` no
+  registraba nada, y sin la contraparte la bitácora contaría que a alguien le restablecieron la
+  contraseña y **nunca** que la definió: el incidente quedaría abierto en el registro. A.8.16 pide
+  monitorear la secuencia, no un extremo.
+- **`AdminBootstrapRunner` fuerza `passwordTemporal = false` al rescatar.** Sin esa línea, rescatar
+  una cuenta que había sido restablecida la deja entrando y chocando contra el candado, justo
+  cuando ya no queda nadie que pueda destrabarla. El rescate existe para ese momento.
+- **El generador cumple `@PasswordSegura` por construcción, no por reintentos**: coloca a propósito
+  una letra y un dígito y después baraja. Un bucle "genero y si no cumple repito" sería una garantía
+  estadística donde se puede tener una estructural. Su test valida contra el **mismo**
+  `PasswordSeguraValidator` que usa la API, así que si alguien endurece la política y se olvida del
+  generador, el test avisa.
+
+**Un defecto que atraparon los tests, y no era menor.** El filtro usaba `request.getServletPath()`,
+que devuelve **cadena vacía** cuando el servlet está mapeado en la raíz — el caso de este proyecto.
+La lista blanca no coincidía con nada, así que el candado bloqueaba también `GET /auth/me`,
+`POST /auth/cambiar-password` y `POST /auth/logout`: el usuario quedaba encerrado **sin salida**, ni
+siquiera para cerrar sesión. Se usa `getRequestURI()` menos el context path.
+
+**Verificación. 283 tests, 0 fallos** (263 + 20: 9 de integración del endpoint, 6 del candado en
+`AuthControllerTest`, 5 unitarios del generador). Dos cosas que ninguna suite cubre y se comprobaron
+aparte:
+
+- **El 403 sale con cabeceras de CORS.** El filtro escribe la respuesta por su cuenta, así que si
+  quedara antes del filtro de CORS el navegador reportaría un error de CORS en vez del 403 y el
+  frontend nunca vería el motivo. **Con `curl` no se detecta** — se verificó con `Origin` del
+  frontend, y el preflight `OPTIONS` (que no lleva `Authorization`) pasa intacto con 200.
+- **El ensayo E2E del frontend pasó de 110 a 123/123**, con el ciclo completo del restablecimiento:
+  es lo único que ejercita el candado de punta a punta con HTTP real.
+
+**Limitación asumida, anotada en el javadoc:** `Usuario` no tiene `@Version`, así que dos
+administradores restableciendo a la misma persona a la vez dejan valer al último, y el primero se
+queda con un papel con una contraseña que ya no sirve. Agregar bloqueo optimista a la entidad solo
+por este caso sería desproporcionado.
+
+**Fuera de alcance a propósito:** marcar como temporal también la contraseña que el administrador
+inventa en `POST /usuarios` (una línea, cierra el mismo agujero, pero cambia el alta y no es lo que
+se pidió), y el vencimiento de la contraseña temporal — sin correo, "venció" y "pedile otra al
+administrador" son la misma cosa.
