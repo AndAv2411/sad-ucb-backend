@@ -57,3 +57,16 @@ sad-ucb:
     # petición (en Cloud Run la CPU se corta al responder), así que el timeout de petición del backend en
     # Cloud Run tiene que ser mayor que este.
     timeout-respuesta: ${SAD_UCB_IA_TIMEOUT_RESPUESTA:5m}
+
+# Documentación de la API (Swagger UI y /v3/api-docs): APAGADA por defecto, encendida solo en el perfil
+# dev (application-dev.yaml). No porque abra ningún endpoint —cada uno sigue exigiendo su JWT y su rol—,
+# sino porque en producción le entrega el mapa completo de la API a quien quiera buscar por dónde entrar:
+# cada ruta, cada parámetro, qué es público y qué no. Mismo criterio que la base de datos y el
+# administrador de arranque: lo cómodo para desarrollar vive en dev, y fuera de dev todo arranca cerrado.
+# Si hace falta en un entorno real, se enciende a propósito con SPRINGDOC_API_DOCS_ENABLED=true y
+# SPRINGDOC_SWAGGER_UI_ENABLED=true.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

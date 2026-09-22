@@ -2,7 +2,7 @@
 
 > **Para qué sirve este documento.** Mapea cada pantalla del [canvas de mockups](https://claude.ai/code/artifact/7b2bafde-03d7-4a13-a6b7-8e58d14eec11) (22 pantallas, corregidas y anotadas contra el backend real) a los endpoints exactos que necesita: cuándo se llaman, con qué datos, qué devuelven, qué rol hace falta, y qué errores hay que manejar. Es un complemento de `HANDOFF.md` (contexto de dominio completo) y `PARA_FRONTEND_CLAUDE.md` (bootstrap del repo) — este archivo va al detalle pantalla por pantalla.
 >
-> **Fuente de verdad real:** siempre `GET /v3/api-docs` (OpenAPI generado del código) o `/swagger-ui.html` con la app corriendo. Este documento se armó leyendo los DTOs, controllers y validaciones reales el 2026-09-03 — si algo no calza, el código manda.
+> **Fuente de verdad real:** siempre `GET /v3/api-docs` (OpenAPI generado del código) o `/swagger-ui.html` con la app corriendo **en el perfil `dev`** (fuera de dev están apagados desde el 2026-09-22 y dan 404). Este documento se armó leyendo los DTOs, controllers y validaciones reales el 2026-09-03 — si algo no calza, el código manda.
 >
 > Las pantallas están numeradas como en el canvas (Figura 13 a Figura 34, más la adenda de invitaciones). La Figura 26 (Flujogramas) no tenía número en el documento de tesis original; la Figura 28 (Gestión de preguntas CI) quedó retirada — no tiene backend.
 
@@ -16,7 +16,7 @@ Local: `http://localhost:8080`. Todo bajo `/api/v1/...` salvo los endpoints púb
 ### Autenticación
 - Todos los endpoints salvo `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh` requieren el header `Authorization: Bearer <accessToken>`.
 - **Access token:** 30 minutos. **Refresh token:** 7 días, **con rotación** — cada `POST /auth/refresh` invalida el refresh token que se mandó y devuelve un par nuevo. Reusar un refresh token ya canjeado responde 401. Guardar siempre el par nuevo, descartar el viejo.
-- `POST /auth/logout` revoca el access token actual (requiere el header). Usarlo después de esto responde 401.
+- `POST /auth/logout` revoca el access token actual **y el refresh token de su mismo par** (requiere el header). Los dos responden 401 después de esto. **[2026-09-21]** Hasta esa fecha revocaba solo el access, y el refresh seguía canjeable en `/auth/refresh` durante sus siete días de vida — o sea que cerrar sesión no cerraba la sesión. **No hay que mandar el refresh token**: el servidor sabe cuál es el de ese par, así que el cuerpo de la petición sigue vacío y el contrato no cambió. Cierra solo la sesión de ese dispositivo: las que la misma persona tenga abiertas en otros siguen funcionando (para cerrarlas todas está `POST /auth/cambiar-password`).
 - No hay endpoint de "olvidé mi contraseña" **autogestionado** — el sistema no manda correos. Lo que hay desde el 2026-09-20 es que un ADMINISTRADOR restablezca la de otra persona (`POST /usuarios/{id}/resetear-password`, Figura 27).
 - **⚠️ Contraseña temporal: afecta a TODA la API, no solo a una pantalla.** Cuando a alguien le restablecen la contraseña, su cuenta queda marcada y el backend le responde **403 a todo** salvo `GET /auth/me`, `POST /auth/cambiar-password` y `POST /auth/logout`, hasta que defina una propia. Ese 403 llega con `title: "Contraseña temporal"` (RFC 7807), a propósito **distinto** del 403 genérico de permisos (`title: "Acceso denegado"`): hay que distinguirlos, porque significan lo contrario. "No tienes permiso" es un callejón; este es un desvío con salida, y la sesión es **válida** — de hecho hace falta que lo sea para poder definir la contraseña nueva. Si el cliente trata cualquier 403 como sesión inválida y cierra la sesión, el candado termina **expulsando** al usuario en vez de mandarlo a donde tiene que ir. `GET /auth/me` trae `passwordTemporal: boolean`, que es la forma limpia de saberlo al arrancar sin esperar a comerse un 403.
 
@@ -25,7 +25,9 @@ Siempre [RFC 7807](https://www.rfc-editor.org/rfc/rfc7807) `ProblemDetail`, nunc
 ```json
 { "status": 409, "title": "Miembro duplicado", "detail": "El usuario 27 ya es miembro del proyecto 18", "instance": "/api/v1/proyectos/18/miembros" }
 ```
-Mostrar `detail` al usuario suele ser suficiente — ya viene en español y explica el caso puntual.
+Mostrar `detail` al usuario suele ser suficiente — ya viene en español y explica el caso puntual. **[2026-09-21]** Eso vale también para los errores de validación (`title: "Error de validación"`), que los genera Bean Validation: hasta esa fecha su idioma lo elegía el header `Accept-Language` de quien llamaba, así que un navegador en inglés recibía "size must be between 0 and 200" en medio de una interfaz en español. Ahora está fijado en español del lado del servidor (`config/ValidacionConfig.java`), así que no hace falta traducir nada en el cliente.
+
+También desde esa fecha, **pasarse del largo de una columna en las fases 1 y 2 devuelve 400 y no 500**: a esos DTO les faltaba `@Size`. El `detail` nombra el campo, con el formato `campo: mensaje` separado por `;` que el cliente ya parsea. Los campos de relato (`TEXT`) tienen además un tope de cordura de 5000 caracteres.
 
 ### Subida de archivos
 Siempre `multipart/form-data`, nunca JSON con base64. Los campos que no son el archivo van como partes de texto del mismo multipart (no query string), salvo que se indique lo contrario.

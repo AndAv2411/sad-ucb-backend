@@ -11,3 +11,11 @@ sad-ucb:
     nombre: ${BOOTSTRAP_ADMIN_NOMBRE:Administrador SAD-UCB}
     email: ${BOOTSTRAP_ADMIN_EMAIL:admin@ucb.edu.bo}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
+
+# Swagger UI (http://localhost:8080/swagger-ui.html) y el OpenAPI crudo (/v3/api-docs) solo en desarrollo.
+# Fuera de dev están apagados — ver el comentario en application.yaml.
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

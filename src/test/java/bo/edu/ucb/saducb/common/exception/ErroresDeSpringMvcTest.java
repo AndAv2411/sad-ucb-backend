@@ -172,4 +172,17 @@ class ErroresDeSpringMvcTest {
 				.andExpect(jsonPath("$.detail").value(containsString("tamaño")))
 				.andExpect(jsonPath("$.detail").value(not(containsString("must be"))));
 	}
+
+	/**
+	 * Fuera del perfil dev, la documentación de la API no existe: ni Swagger UI ni el OpenAPI crudo.
+	 *
+	 * <p>Los tests corren <b>sin</b> el perfil dev, así que ven la misma configuración que un despliegue
+	 * real — que es justo lo que se quiere comprobar. Se piden sin token a propósito: las dos rutas son
+	 * públicas en {@code SecurityConfig}, y lo que se prueba es que apagarlas no depende de eso.
+	 */
+	@Test
+	void laDocumentacionDeLaApiNoSeExponeFueraDeDev() throws Exception {
+		mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
+		mockMvc.perform(get("/swagger-ui.html")).andExpect(status().isNotFound());
+	}
 }

@@ -8,10 +8,10 @@
 
 ## Estado actual
 
-**Última actualización:** 19 de septiembre de 2026
+**Última actualización:** 21 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** el último commit del backend es `37fb374` («Renombre a ADMINISTRADOR, separación de funciones y bitácora»), con el árbol de trabajo **limpio**. La migración más alta aplicada es **V20**; la próxima libre es **V21**. Suite completa: **251 tests, 0 fallos**.
+**Ojo:** el último commit del backend es `027bb2c` («Restablecimiento de contraseña, cierre real de sesión y validación consistente»), con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
 
 **Hecho el 20 de septiembre — el administrador del sistema.** Las cuatro partes del plan, implementadas y verificadas contra el backend y el navegador reales:
 
@@ -20,7 +20,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 283 tests, 0 fallos.** La migración más alta aplicada es **V22**; la próxima libre es **V23**.
+**Suite completa: 298 tests, 0 fallos.** La migración más alta aplicada es **V23**; la próxima libre es **V24**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -468,7 +468,11 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 Anota aquí lo que se dejó a medias para no olvidarlo.
 
 - [x] ~~`token_revocado` crece sin límite~~ — **hecho el 2026-09-21, el mismo día que se anotó.** `PurgaTokensRevocados` (`@Scheduled`, cron diario de madrugada, configurable por `SAD_UCB_TOKENS_PURGA_CRON`) borra las filas cuyo `expira_en` ya pasó, con un borrado masivo (`@Modifying @Query`) y no un `deleteBy...` derivado, que cargaría cada fila para nada. Verificado contra la base de desarrollo real: 50 filas vencidas esperando la próxima corrida. Tres tests fijan lo que importa: que borre lo vencido, que **no** toque una revocación vigente (borrar de más le devolvería validez a un token que alguien cerró), y que correrla dos veces seguidas sea inofensivo (el cron puede solaparse)
-- [ ] **Decidir si registro e invitaciones deben dejar de confirmar qué correos tienen cuenta** (2026-09-16). `EmailYaRegistradoException` ("Ya existe un usuario registrado con el email…") en `POST /auth/register` y `UsuarioNoEncontradoPorEmailException` ("No existe una cuenta con el correo…") al invitar permiten averiguar qué correos están registrados. Se dejó igual a propósito: cambiarlo afecta cómo funcionan esas dos pantallas, así que es una decisión de producto del usuario, no un cambio de redacción
+- [x] ~~**Decidir si registro e invitaciones deben dejar de confirmar qué correos tienen cuenta**~~ — **decidido el 2026-09-21: se dejan como están, y la mitigación va en el despliegue.** (Planteado el 2026-09-16.) Al mirarlo de cerca resultó que la nota juntaba dos casos muy distintos. **Invitar** exige estar autenticado y ser miembro del proyecto (`@PreAuthorize esMiembro`), así que no es enumeración anónima, y el mensaje hace falta o las invitaciones fallarían en silencio. **Registrarse** sí es público, y ahí está la exposición real.
+      
+      **Por qué no se "arregla" reescribiendo el mensaje:** sin servicio de correo, avisarle a quien ya tiene cuenta y ocultárselo a quien enumera son objetivos contradictorios. Lo estándar es aceptar el registro y mandar un correo ("alguien intentó registrarse con tu dirección"), que es justo lo que no existe. Un mensaje vago degradaría la pantalla sin cerrar nada: el 409 se sigue distinguiendo del 400 de validación. La única mitigación real es **limitar intentos por IP**, y eso pertenece a la capa de infraestructura (Cloud Run, balanceador), no al código de la aplicación — meterlo acá ahora complicaría los 297 tests, que hacen login constantemente, para proteger un sistema que todavía no está desplegado. **Queda como tarea del despliegue**, anotada en el Sprint 8.
+      
+      Vale decir en la defensa que el caso que más importa **ya está bien resuelto**: `POST /auth/login` responde "Email o contraseña incorrectos" tanto si el correo no existe como si la contraseña es incorrecta.
 - [x] ~~**La tabla `mpa` del baseline quedó sin uso**~~ — **borrada el 2026-09-21** (`V23__eliminar_tabla_mpa.sql`, `DROP TABLE mpa`). Confirmado antes de borrar que ninguna clase la mapea y que sus 6 filas no aportaban nada que `fase.estado` no reconstruya. Verificado contra la base de desarrollo real (no solo Testcontainers): Flyway aplicó la V23 sin errores, la tabla ya no existe (`to_regclass('public.mpa')` da `NULL`), y el backend arrancó sano. 297 tests
 - [x] ~~Los errores de Bean Validation salen con el mensaje por defecto en inglés~~ — **corregido el 2026-09-21** (`config/ValidacionConfig.java`). El diagnóstico original estaba incompleto y por eso convenía mirarlo antes de traducir nada: Hibernate Validator **sí trae los mensajes en español**, pero elige el idioma según el header `Accept-Language` de quien llama, con el idioma de la JVM como respaldo. O sea que la misma petición devolvía "el tamaño debe estar entre 0 y 200" o "size must be between 0 and 200" según el navegador, y en una máquina de desarrollo en español parecía que todo estaba bien — en Cloud Run, que arranca en inglés, habría salido en inglés siempre. Se fija el idioma con un `MessageInterpolator` que ignora el locale del pedido: un solo lugar, y cubre también las restricciones que se agreguen después. El formato `campo: mensaje` separado por `;` **no cambió** — el frontend lo sigue parseando igual. Fijado por `ErroresDeSpringMvcTest.losMensajesDeValidacionSonSiempreEnEspanol`, que manda `Accept-Language: en-US` a propósito, porque sin ese header el test pasaría aun con el defecto presente.
 - [x] ~~Validar todo el `pom.xml` contra Maven Central~~ — resuelto 2026-08-31: las 5 dependencias con versión fijada a mano (`springdoc-openapi-starter-webmvc-ui:3.1.0`, `jjwt-*:0.12.6`, `google-cloud-storage:2.42.0`, `poi-ooxml:5.4.0`, `caffeine:3.1.8`) existen y son resolubles — confirmado contra `repo1.maven.org/.../maven-metadata.xml` de cada una. El resto no tiene versión propia (la gestiona el BOM de `spring-boot-starter-parent:4.1.0`). Gaps frente a la última versión real: springdoc al día; jjwt/poi/caffeine un minor atrás; `google-cloud-storage` bastante atrás (2.42.0 vs 2.72.0, pero nunca se probó contra un bucket real, ver el ítem de deuda técnica de GCS). Decisión: no actualizar sin una razón concreta — todo funciona y está probado con las versiones actuales, y subir de versión cerca del deadline es riesgo sin beneficio claro
@@ -480,6 +484,7 @@ Anota aquí lo que se dejó a medias para no olvidarlo.
 - [x] ~~Límites de miembros por proyecto~~ — resuelto 2026-09-03: sin máximo, sin mínimo en la creación (para no chocar con crear-solo-e-invitar-después), pero guard nuevo (`BalanceMinimoRolException`) que no deja quitar/degradar al último revisor o al último operativo de un proyecto que ya llegó a tener ambos. Ver `HANDOFF.md` §14.9
 - [x] ~~Confirmar si un revisor puede "desaprobar" una fase ya aprobada~~ — resuelto por decisión del usuario en Sprint 3: `APROBADO` es terminal, sin endpoint de desaprobar
 - [x] ~~El desbloqueo secuencial de fases fue eliminado por pedido del usuario (Sprint 3) — esto contradice `HANDOFF.md` §6 regla 5 y probablemente valga la pena mencionarlo explícitamente en la documentación de tesis como una decisión de diseño post-defensa, no un error~~ — cerrado 2026-09-03: no era deuda técnica de código (el backend ya implementa esto bien y ya está documentado como desviación deliberada en `HANDOFF.md` §6 regla 5). Quedaba solo el recordatorio de mencionarlo en el documento de tesis — a cargo del usuario, no del código
+- [ ] **Limitar intentos por IP en los endpoints públicos de `/auth` al desplegar** (anotado 2026-09-21, al cerrar lo de la enumeración de correos). `POST /auth/register`, `/auth/login` y `/auth/refresh` son `permitAll`, y hoy **nada limita cuántas veces se pueden llamar**. Eso es lo que hace practicable enumerar correos en el registro (ver la decisión de esa deuda, arriba) y, peor, probar contraseñas a lo bruto en el login. Va en la capa de infraestructura —Cloud Run, balanceador o Cloud Armor— y no en código de la aplicación: un filtro propio complicaría la suite de tests, que hace login constantemente, y un limitador en memoria no sirve con más de una instancia. **Es tarea del despliegue, no de desarrollo**, pero conviene no llegar a producción sin ella.
 - [ ] No hay proyecto de GCP ni credenciales todavía — `GcsStorageService` existe pero nunca se probó contra un bucket real. Cuando exista el proyecto, cambiar `sad-ucb.storage.tipo=gcs` y probar de verdad las signed URLs (nunca se ejecutó ese código, solo se revisó)
 - [x] ~~`riesgo` no tiene bloqueo optimista~~ — resuelto 2026-08-31: migración `V7__riesgo_actualizado_en.sql` agrega `actualizado_en`, `@Version` en `Riesgo.java` igual al resto de las entidades de contenido
 - [ ] El mapa de calor no tiene bandas de color definidas por ninguna norma ni documento — queda como decisión visual del frontend. Si el Dr. Mendoza pide una clasificación formal "bajo/moderado/alto" más adelante, es un cambio aislado del frontend, no del backend
@@ -1373,3 +1378,22 @@ lado). El ensayo contra el backend real: **124/124**, con la base ya en V23.
 Con esto, la lista de deuda técnica del backend queda en lo bloqueado desde afuera (GCP, Gemini, el
 servicio de IA) y en lo que es decisión de producto, no código (la enumeración de correos) o
 requisito de tesis pendiente de sprint propio (las pruebas unitarias puras).
+
+---
+
+## Sesión 22 de septiembre de 2026 — Swagger apagado fuera de dev
+
+A pregunta del usuario: *"¿esos links no deberían estar protegidos?"*. Hasta hoy no había ninguna
+configuración de springdoc, así que Swagger UI y `/v3/api-docs` quedaban activos en **cualquier**
+entorno, incluido un despliegue real.
+
+No abrían ningún endpoint —cada uno sigue exigiendo su JWT y su rol—, pero le entregaban a cualquiera
+el mapa completo de la API: cada ruta, cada parámetro, qué es público y qué no. Ahora están apagados en
+`application.yaml` y encendidos solo en `application-dev.yaml`, el mismo criterio que ya seguían la base
+de datos y el administrador de arranque. Se pueden encender a propósito en otro entorno con
+`SPRINGDOC_API_DOCS_ENABLED` / `SPRINGDOC_SWAGGER_UI_ENABLED`.
+
+`ErroresDeSpringMvcTest.laDocumentacionDeLaApiNoSeExponeFueraDeDev` lo fija. Funciona porque los tests
+corren **sin** el perfil dev, así que ven la configuración de producción. Se comprobó que el test es
+real: con la configuración vieja falla (200 en vez de 404). Y en dev, las dos rutas siguen respondiendo
+200. **298 tests.**

@@ -35,7 +35,27 @@ docker compose up -d
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-En Windows con PowerShell/cmd, usá `mvnw.cmd` en vez de `./mvnw`.
+**En PowerShell, el argumento `-D` va entre comillas:**
+
+```powershell
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
+```
+
+Sin comillas, PowerShell corta el argumento en el primer punto: Maven recibe `-Dspring-boot` y
+`.run.profiles=dev` por separado, y falla con *"Unknown lifecycle phase `.run.profiles=dev`"*. En
+Git Bash y en `cmd` funciona sin comillas. Otra forma, que evita el problema del todo, es pasar el
+perfil por variable de entorno (dura lo que dure esa terminal):
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = "dev"
+./mvnw spring-boot:run
+```
+
+(`set SPRING_PROFILES_ACTIVE=dev` es la sintaxis de `cmd`; en PowerShell no hace nada.)
+
+**Sin el perfil `dev` la app no arranca**, a propósito: el `application.yaml` base no define ninguna
+base de datos, así que falla con *"Failed to configure a DataSource: 'url' attribute is not
+specified"*. Así un despliegue mal configurado se detiene en vez de conectarse a la base equivocada.
 
 Confirmar que levantó:
 
@@ -59,6 +79,8 @@ Solo en el perfil `dev`, si todavía no existe ningún ADMINISTRADOR en la base,
 Con la app corriendo:
 - Swagger UI: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
 - OpenAPI JSON crudo: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
+
+**Solo existen en el perfil `dev`.** Fuera de él están apagados (`springdoc.*.enabled: false` en `application.yaml`) y responden 404: no abren ningún endpoint —cada uno sigue exigiendo su token y su rol—, pero en producción le entregarían a cualquiera el mapa completo de la API. Si hace falta en un entorno real, se encienden a propósito con `SPRINGDOC_API_DOCS_ENABLED=true` y `SPRINGDOC_SWAGGER_UI_ENABLED=true`.
 
 ## Variables de entorno
 
