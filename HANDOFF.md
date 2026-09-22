@@ -120,7 +120,7 @@ El proceso de planificación de auditoría se divide en 5 fases padre con sub-fa
 |---|---|---|
 | **1** | Conocimiento y comprensión de la entidad | (fase padre) |
 | 1.1 | Entorno externo | Formulario + lista de competidores. **[ACTUALIZACIÓN — 2026-09-19]** El formulario distingue **marco regulatorio** (leyes y entes que rigen a la entidad: ASFI, Ley 393, SIN) de **marco normativo** (bajo qué normas se preparan los estados financieros —NIIF— y se auditan —NIA—); eran un solo campo hasta la migración `V20`, que renombró la columna y agregó el segundo junto con `objetivos_estrategias`. Los dos marcos llenan el numeral 10 del borrador del MPA, que antes nacía siempre con `[Completar]` |
-| 1.2 | Naturaleza de la entidad | Formulario + **subida de análisis de riesgo** |
+| 1.2 | Naturaleza de la entidad | Formulario (el bloque propio de análisis de riesgo se quitó el 2026-09-22: lo que se adjunte va a los documentos de respaldo, ver §9) |
 | **2** | Alcance y objetivos | (fase padre) |
 | 2.1 | Alcance y objetivos | Formulario + equipo del encargo |
 | 2.2 | Tiempo y recursos | Formulario + sucursales + entregables |
@@ -229,6 +229,7 @@ Reglas duras a implementar en el `FaseService`:
 
 1. **Solo un rol operativo** (`SENIOR`/`JUNIOR`) puede pasar `NULL → PREPARADO` y `OBSERVADO → PREPARADO`.
 2. **Solo un rol revisor** (`GERENTE`/`SUPERVISOR`) puede pasar `PREPARADO → APROBADO` u `OBSERVADO`.
+   **[ACTUALIZACIÓN 2026-09-22]:** además, el **operativo** puede **retirar de revisión** una sub-fase `PREPARADO` (`POST /fases/{id}/retirar`), para deshacer un "preparar" por error sin que un revisor tenga que observarla. Vuelve al estado que tenía: `OBSERVADO` si venía de una observación (el comentario sigue a la vista), `NULL` si no. El destino se deriva de `comentario_observacion`, que preparar nunca borra. En `fase_historial` queda con `retirada = true` (V25), para no confundirlo con una observación real, y en la bitácora como `FASE_RETIRADA`. Avisa a los revisores. **No** sirve para salir de `APROBADO`: la regla 4 sigue igual.
 3. **`OBSERVADO` exige comentario obligatorio** (`comentario_observacion` no puede ser nulo ni vacío). Es el rollback: la fase vuelve a corrección.
 4. **Una fase `APROBADO` es de solo lectura.** Todos los endpoints de escritura de contenido de esa fase deben rechazar con `409 Conflict`. ~~(Excepción a definir: ¿puede un revisor "desaprobar"? Ver sección de puntos abiertos.)~~ **[ACTUALIZACIÓN — Sprint 3, 2026-08-20, decisión confirmada del usuario]:** No. `APROBADO` es un estado **terminal**, no existe endpoint para desaprobar. Ver `NEXT_STEPS.md` (tabla de decisiones, Sprint 3) y punto 4 de la sección 14 más abajo.
 5. ~~**Desbloqueo secuencial:** la fase N+1 solo se puede editar si la fase N está `APROBADO`. El orden es el de la columna `orden`.~~ **[ACTUALIZACIÓN — Sprint 3, 2026-08-20, decisión confirmada del usuario]:** Esta regla se **eliminó por completo**, a pedido explícito de los usuarios operativos para que el flujo no sea burocrático. Cualquier sub-fase se puede preparar en cualquier momento, sin importar el estado de las anteriores. La columna `orden` quedó solo como referencia visual para el frontend; el backend ya no la usa para bloquear nada. Es una desviación deliberada de esta regla tal como estaba escrita originalmente, no un descuido — ver `NEXT_STEPS.md` para el detalle completo.
@@ -372,7 +373,7 @@ Valores válidos (CHECK constraint en la BD):
 
 Este campo es el que hace que varios requisitos se resuelvan **sin tablas nuevas**. Ejemplos:
 - "Subir programas de auditoría al final" → `contexto = 'programa_auditoria'`, `fase_id` = fase `'5'`
-- "Naturaleza de la entidad debe permitir subir análisis de riesgo" → `contexto = 'analisis_riesgo'`, `fase_id` = fase `'1.2'`
+- ~~"Naturaleza de la entidad debe permitir subir análisis de riesgo" → `contexto = 'analisis_riesgo'`, `fase_id` = fase `'1.2'`~~ — **[ACTUALIZACIÓN 2026-09-22]** en 1.2 ahora va como `'otro'` (documentos de respaldo), ver §9 fila 3. `'analisis_riesgo'` queda para 4.3
 - "Cuestionarios de control interno" → `contexto = 'cuestionario_ci'`, `fase_id` = fase `'3.1'`
 
 Si aparece un nuevo tipo de documento, el cambio es agregar un valor al CHECK, no crear una tabla.
@@ -387,7 +388,7 @@ Estos cinco cambios fueron pedidos por el director de Contaduría tras la presen
 |---|---|---|
 | 1 | Subir programas de auditoría además del MPA | Valor `'programa_auditoria'` en `evidencia.contexto` |
 | 2 | Estados de fase = preparado / aprobado / observado | Enum nullable de 3 valores (`NULL` = por iniciar) |
-| 3 | Naturaleza de la entidad debe permitir subir análisis de riesgo | Valor `'analisis_riesgo'` en `evidencia.contexto` |
+| 3 | Naturaleza de la entidad debe permitir subir análisis de riesgo | Valor `'analisis_riesgo'` en `evidencia.contexto`. **[ACTUALIZACIÓN 2026-09-22]** Se sigue pudiendo subir, pero ya no con un bloque propio: tener dos zonas de subida en 1.2, una con el mismo nombre que la de 4.3, confundía. Va a los documentos de respaldo genéricos (`'otro'`) con una **descripción opcional** que dice qué es (columna `evidencia.descripcion`, V24, disponible para cualquier archivo). La V24 pasó a `'otro'` los archivos de 1.2 que ya existían, lo que además los sacó del anexo "Mapa de calor de riesgos" del MPA, donde se colaban sin corresponder |
 | 4 | Alcance y objetivos: un solo texto "alcance del trabajo" | Columna `alcance_objetivo.alcance_trabajo` (reemplaza lista múltiple) |
 | 5 | Evaluación de riesgos para generar mapa de calor | Se calcula de `riesgo.impacto` × `riesgo.probabilidad` (sin tabla nueva) |
 
@@ -553,6 +554,7 @@ Mismo cuidado técnico que en `UsuarioRepository.buscar`: el patrón `%texto%` s
 |---|---|---|
 | GET | `/fases/{id}` | Miembro |
 | POST | `/fases/{id}/preparar` | Operativo |
+| POST | `/fases/{id}/retirar` (desde el 2026-09-22) | Operativo |
 | POST | `/fases/{id}/aprobar` | Revisor |
 | POST | `/fases/{id}/observar` (body: comentario obligatorio) | Revisor |
 | GET | `/fases/{id}/historial` | Miembro |

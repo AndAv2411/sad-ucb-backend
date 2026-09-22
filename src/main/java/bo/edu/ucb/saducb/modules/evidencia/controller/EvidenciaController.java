@@ -40,14 +40,15 @@ public class EvidenciaController {
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#faseId, authentication)")
 	@Operation(
 			summary = "Subir una evidencia",
-			description = "Multipart: archivo + faseId + contexto + cicloId opcional (para emparejar con otra evidencia del mismo ciclo de negocio).")
+			description = "Multipart: archivo + faseId + contexto + cicloId opcional (para emparejar con otra evidencia del mismo ciclo de negocio) + descripcion opcional (hasta 500 caracteres; en blanco se guarda como null).")
 	public EvidenciaResponse subir(
 			@RequestParam("archivo") MultipartFile archivo,
 			@RequestParam Long faseId,
 			@RequestParam ContextoEvidencia contexto,
 			@RequestParam(required = false) Long cicloId,
+			@RequestParam(required = false) String descripcion,
 			@AuthenticationPrincipal CustomUserDetails principal) {
-		return evidenciaService.subir(archivo, faseId, contexto, cicloId, principal.getUsuario().getId());
+		return evidenciaService.subir(archivo, faseId, contexto, cicloId, descripcion, principal.getUsuario().getId());
 	}
 
 	@GetMapping("/api/v1/proyectos/{id}/evidencias")

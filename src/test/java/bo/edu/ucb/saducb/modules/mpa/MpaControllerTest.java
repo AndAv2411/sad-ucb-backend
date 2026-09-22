@@ -134,7 +134,7 @@ class MpaControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"objetivoPrincipal":"Emitir opinion sobre razonabilidad","objetivosEspecificos":"Evaluar control interno",\
+						{"objetivoPrincipal":"Emitir opinion sobre razonabilidad","objetivosEspecificos":"1. Evaluar control interno\\n2. Revisar cuentas por cobrar",\
 						"alcanceTrabajo":"Periodo 2026","equipo":[{"nombre":"%s","cargo":"Auditora Encargada","responsabilidad":"Supervisar","orden":1}]}"""
 						.formatted(nombreUnicoEquipo)));
 
@@ -193,6 +193,9 @@ class MpaControllerTest {
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("Comercio de ferreteria");
 		assertThat(texto).contains("Duplicar la red de sucursales");
+		// Un objetivo por renglón, con la numeración del sistema: la que se escribió a mano no se duplica.
+		assertThat(texto).contains("Objetivos específicos:\n1. Evaluar control interno\n2. Revisar cuentas por cobrar");
+		assertThat(texto).doesNotContain("1. 1.");
 		// Los dos marcos se imprimen UNA sola vez, en el numeral 10 (la sección que el MPA tiene para
 		// eso); el numeral 1 solo remite. Duplicarlos haría divergir las dos copias en cuanto alguien
 		// edite el .docx en Word.

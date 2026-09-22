@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
 import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
 import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
 import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
+import bo.edu.ucb.saducb.modules.alcance.service.ObjetivosEspecificos;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
@@ -94,8 +95,22 @@ public class MpaBorradorGenerator {
 		subtitulo(doc, "2. Objetivos y alcance de la auditoría");
 		AlcanceObjetivo ao = datos.alcanceObjetivo();
 		parrafoOPlaceholder(doc, "Objetivo principal: " + textoO(ao, AlcanceObjetivo::getObjetivoPrincipal));
-		parrafoOPlaceholder(doc, "Objetivos específicos: " + textoO(ao, AlcanceObjetivo::getObjetivosEspecificos));
+		objetivosEspecificos(doc, ObjetivosEspecificos.partir(textoO(ao, AlcanceObjetivo::getObjetivosEspecificos)));
 		parrafoOPlaceholder(doc, "Alcance del trabajo: " + textoO(ao, AlcanceObjetivo::getAlcanceTrabajo));
+	}
+
+	// Uno por renglón y numerados (2026-09-22): antes era un párrafo, y una lista escrita a mano salía pegada.
+	private void objetivosEspecificos(XWPFDocument doc, List<String> objetivos) {
+		if (objetivos.isEmpty()) {
+			placeholder(doc, "Objetivos específicos: (pendiente)");
+			return;
+		}
+		parrafo(doc, "Objetivos específicos:");
+		for (int i = 0; i < objetivos.size(); i++) {
+			XWPFParagraph p = doc.createParagraph();
+			p.setIndentationLeft(360);
+			p.createRun().setText((i + 1) + ". " + objetivos.get(i));
+		}
 	}
 
 	private void equipoDeTrabajo(XWPFDocument doc, MpaBorradorDatos datos) {

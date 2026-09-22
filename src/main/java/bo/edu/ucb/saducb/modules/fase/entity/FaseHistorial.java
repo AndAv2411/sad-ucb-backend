@@ -33,11 +33,16 @@ public class FaseHistorial {
 	private EstadoFase estadoAnterior;
 
 	@Enumerated(EnumType.STRING)
-	@Column(name = "estado_nuevo", nullable = false, length = 20)
+	// Nullable desde V25: retirar una sub-fase que nunca se observó la devuelve a NULL ("Por iniciar").
+	@Column(name = "estado_nuevo", length = 20)
 	private EstadoFase estadoNuevo;
 
 	@Column(name = "comentario")
 	private String comentario;
+
+	/** El operativo la retiró de revisión (V25): no la revisó nadie, aunque quede PREPARADO → OBSERVADO. */
+	@Column(name = "retirada", nullable = false)
+	private boolean retirada;
 
 	@Column(name = "usuario_id", nullable = false)
 	private Long usuarioId;

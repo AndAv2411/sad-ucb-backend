@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.evidencia.service;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
+import bo.edu.ucb.saducb.common.exception.DescripcionDemasiadoLargaException;
 import bo.edu.ucb.saducb.common.exception.EvidenciaNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.MpaBloqueadoException;
@@ -28,6 +29,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class EvidenciaService {
+
+	/** Largo de {@code evidencia.descripcion} (V24). */
+	static final int MAX_DESCRIPCION = 500;
 
 	private final EvidenciaRepository evidenciaRepository;
 	private final FaseRepository faseRepository;
@@ -56,7 +60,13 @@ public class EvidenciaService {
 
 	@Transactional
 	public EvidenciaResponse subir(
-			MultipartFile archivo, Long faseId, ContextoEvidencia contexto, Long cicloId, Long usuarioId) {
+			MultipartFile archivo,
+			Long faseId,
+			ContextoEvidencia contexto,
+			Long cicloId,
+			String descripcion,
+			Long usuarioId) {
+		String descripcionNormalizada = normalizarDescripcion(descripcion);
 		faseService.validarNoAprobada(faseId);
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		validarMpaNoBloqueado(fase, contexto);
@@ -68,11 +78,20 @@ public class EvidenciaService {
 		} catch (IOException ex) {
 			throw new UncheckedIOException("No se pudo leer el archivo subido", ex);
 		}
-		return guardar(fase, faseId, contexto, cicloId, usuarioId, contenido, archivo.getOriginalFilename(), archivo.getContentType());
+		return guardar(
+				fase,
+				faseId,
+				contexto,
+				cicloId,
+				descripcionNormalizada,
+				usuarioId,
+				contenido,
+				archivo.getOriginalFilename(),
+				archivo.getContentType());
 	}
 
 	/**
-	 * Igual que {@link #subir(MultipartFile, Long, ContextoEvidencia, Long, Long)}, para cuando el
+	 * Igual que {@link #subir(MultipartFile, Long, ContextoEvidencia, Long, String, Long)}, sin descripción, para cuando el
 	 * llamador ya leyó los bytes del archivo por su cuenta (evita leer el mismo {@code MultipartFile}
 	 * dos veces — ver {@code MuestreoService.subirPoblacion}, que necesita los bytes para parsear el
 	 * Excel antes de guardarlo también como evidencia).
@@ -90,7 +109,7 @@ public class EvidenciaService {
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		validarMpaNoBloqueado(fase, contexto);
 		validarArchivo(contenido, tipoMime);
-		return guardar(fase, faseId, contexto, cicloId, usuarioId, contenido, nombreArchivo, tipoMime);
+		return guardar(fase, faseId, contexto, cicloId, null, usuarioId, contenido, nombreArchivo, tipoMime);
 	}
 
 	private EvidenciaResponse guardar(
@@ -98,6 +117,7 @@ public class EvidenciaService {
 			Long faseId,
 			ContextoEvidencia contexto,
 			Long cicloId,
+			String descripcion,
 			Long usuarioId,
 			byte[] contenido,
 			String nombreArchivo,
@@ -112,6 +132,7 @@ public class EvidenciaService {
 		evidencia.setCicloId(resolverCicloId(cicloId, fase.getProyectoId()));
 		evidencia.setContexto(contexto);
 		evidencia.setNombreArchivo(nombreArchivo);
+		evidencia.setDescripcion(descripcion);
 		evidencia.setUrlStorage(urlStorage);
 		evidencia.setTipoMime(tipoMime);
 		evidencia.setTamanoBytes((long) contenido.length);
@@ -124,6 +145,18 @@ public class EvidenciaService {
 		return evidenciaRepository.buscar(proyectoId, contexto, cicloId, faseId).stream()
 				.map(EvidenciaResponse::desde)
 				.toList();
+	}
+
+	// En blanco vale lo mismo que no mandarla: así el listado no muestra una descripción vacía.
+	private static String normalizarDescripcion(String descripcion) {
+		if (descripcion == null || descripcion.isBlank()) {
+			return null;
+		}
+		String recortada = descripcion.strip();
+		if (recortada.length() > MAX_DESCRIPCION) {
+			throw new DescripcionDemasiadoLargaException(MAX_DESCRIPCION);
+		}
+		return recortada;
 	}
 
 	private Long resolverCicloId(Long cicloId, Long proyectoId) {

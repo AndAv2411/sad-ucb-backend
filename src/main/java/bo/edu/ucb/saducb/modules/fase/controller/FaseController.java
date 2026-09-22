@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/fases")
-@Tag(name = "Fases", description = "Máquina de estados de fase: preparar / aprobar / observar, e historial")
+@Tag(name = "Fases", description = "Máquina de estados de fase: preparar / retirar / aprobar / observar, e historial")
 @SecurityRequirement(name = "bearerAuth")
 public class FaseController {
 
@@ -53,6 +53,18 @@ public class FaseController {
 					+ "fases anteriores estén aprobadas.")
 	public FaseResponse preparar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		return faseService.preparar(id, principal.getUsuario().getId());
+	}
+
+	@PostMapping("/{id}/retirar")
+	@PreAuthorize("@proyectoSecurity.esOperativoDeFase(#id, authentication)")
+	@Operation(
+			summary = "Retirar una fase de revisión",
+			description = "Transición PREPARADO → estado previo: OBSERVADO si venía de una observación (el "
+					+ "comentario sigue a la vista), NULL si no. Solo operativo (SENIOR/JUNIOR), para deshacer un "
+					+ "\"preparar\" por error. 409 desde cualquier otro estado, incluido APROBADO. Queda en el "
+					+ "historial con retirada=true y avisa a los revisores.")
+	public FaseResponse retirar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.retirar(id, principal.getUsuario().getId());
 	}
 
 	@PostMapping("/{id}/aprobar")

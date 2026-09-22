@@ -311,4 +311,113 @@ class FaseControllerTest {
 						.header("Authorization", "Bearer " + e.tokenRevisor()))
 				.andExpect(status().isOk());
 	}
+
+	// --- Retirar de revisión (2026-09-22) ---------------------------------------------------------
+
+	private void preparar(Escenario e) throws Exception {
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar")
+						.header("Authorization", "Bearer " + e.tokenOperativo()))
+				.andExpect(status().isOk());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions retirar(Escenario e, String token) throws Exception {
+		return mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/retirar").header("Authorization", "Bearer " + token));
+	}
+
+	// El caso para el que existe: se marcó preparada por error y nunca se había observado → vuelve a "Por iniciar",
+	// y el proyecto deja de figurar "en revisión".
+	@Test
+	void retirarUnaFaseRecienPreparadaLaDevuelveAPorIniciar() throws Exception {
+		Escenario e = armarEscenario();
+		preparar(e);
+
+		retirar(e, e.tokenOperativo())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.estado").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.preparadoPor").value(org.hamcrest.Matchers.nullValue()));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId()).header("Authorization", "Bearer " + e.tokenOperativo()))
+				.andExpect(jsonPath("$.estado").value("POR_INICIAR"));
+	}
+
+	// Si venía de una observación, vuelve a OBSERVADO y la observación sigue a la vista: todavía no se corrigió.
+	@Test
+	void retirarDespuesDeUnaObservacionLaDevuelveAObservadoConSuComentario() throws Exception {
+		Escenario e = armarEscenario();
+		preparar(e);
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/observar")
+						.header("Authorization", "Bearer " + e.tokenRevisor())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"comentario":"Falta el marco normativo"}"""))
+				.andExpect(status().isOk());
+		preparar(e);
+
+		retirar(e, e.tokenOperativo())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.estado").value("OBSERVADO"))
+				.andExpect(jsonPath("$.comentarioObservacion").value("Falta el marco normativo"));
+	}
+
+	// PREPARADO → OBSERVADO también lo escribe un revisor al observar: la marca es lo que evita que el historial diga
+	// que alguien la revisó.
+	@Test
+	void elHistorialDistingueUnRetiroDeUnaRevision() throws Exception {
+		Escenario e = armarEscenario();
+		preparar(e);
+		retirar(e, e.tokenOperativo()).andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/historial")
+						.header("Authorization", "Bearer " + e.tokenOperativo()))
+				.andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].estadoAnterior").value("PREPARADO"))
+				.andExpect(jsonPath("$[0].estadoNuevo").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$[0].retirada").value(true))
+				.andExpect(jsonPath("$[1].estadoNuevo").value("PREPARADO"))
+				.andExpect(jsonPath("$[1].retirada").value(false));
+
+		assertThat(auditoriaLogRepository.findAll())
+				.anyMatch(a -> "FASE_RETIRADA".equals(a.getAccion()) && e.proyectoId().equals(a.getProyectoId()));
+	}
+
+	// Es para el operativo que se equivocó: un revisor tiene aprobar y observar, no esto.
+	@Test
+	void retirarPorRevisorDevuelve403() throws Exception {
+		Escenario e = armarEscenario();
+		preparar(e);
+
+		retirar(e, e.tokenRevisor()).andExpect(status().isForbidden());
+	}
+
+	// Solo desde PREPARADO. Aprobar sigue siendo terminal: retirar no es una puerta trasera para desaprobar.
+	@Test
+	void retirarFueraDeRevisionDevuelve409() throws Exception {
+		Escenario e = armarEscenario();
+		retirar(e, e.tokenOperativo()).andExpect(status().isConflict());
+
+		preparar(e);
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + e.tokenRevisor()))
+				.andExpect(status().isOk());
+
+		retirar(e, e.tokenOperativo())
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.detail").value("No se puede retirar de revisión una fase en estado APROBADO"));
+	}
+
+	// Los revisores recibieron "espera tu revisión": se les avisa que ya no, y la sub-fase se puede volver a preparar.
+	@Test
+	void retirarAvisaALosRevisoresYSePuedeVolverAPreparar() throws Exception {
+		Escenario e = armarEscenario();
+		preparar(e);
+		retirar(e, e.tokenOperativo()).andExpect(status().isOk());
+
+		String notificaciones = mockMvc.perform(
+						get("/api/v1/notificaciones?size=50").header("Authorization", "Bearer " + e.tokenRevisor()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		assertThat(notificaciones).contains("se retiró de revisión");
+
+		preparar(e);
+	}
 }

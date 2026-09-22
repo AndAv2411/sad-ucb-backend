@@ -20,7 +20,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 298 tests, 0 fallos.** La migración más alta aplicada es **V23**; la próxima libre es **V24**.
+**Suite completa: 313 tests, 0 fallos.** La migración más alta aplicada es **V25**; la próxima libre es **V26**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1397,3 +1397,97 @@ de datos y el administrador de arranque. Se pueden encender a propósito en otro
 corren **sin** el perfil dev, así que ven la configuración de producción. Se comprobó que el test es
 real: con la configuración vieja falla (200 en vez de 404). Y en dev, las dos rutas siguen respondiendo
 200. **298 tests.**
+
+---
+
+### 2026-09-22 — Descripción opcional en las evidencias, y 1.2 sin bloque propio de análisis de riesgo
+
+Pedido del usuario: en 1.2 aparecían **dos zonas de subida**, y una se llamaba "Análisis de riesgo",
+igual que la de 4.3. Se dejó solo la de documentos de respaldo, y a **todos** los archivos se les
+puede poner una descripción opcional que diga qué son.
+
+- **`V24__evidencia_descripcion.sql`**: `evidencia.descripcion VARCHAR(500)` y un `UPDATE` que pasa a
+  `'otro'` los `'analisis_riesgo'` de la fase 1.2. Sin ese `UPDATE`, esos archivos quedaban
+  invisibles: la pantalla ya no los pide. Aplicada contra la base de desarrollo: los **11** de 1.2
+  pasaron a `'otro'`; los 11 de 4.3 no se tocaron.
+- **Un defecto que se arregló de paso.** El anexo "Mapa de calor de riesgos" del borrador del MPA
+  lista **todo** `'analisis_riesgo'` del proyecto, sin filtrar por fase, así que los análisis de
+  riesgo de 1.2 aparecían ahí como si fueran mapas de calor. Con la migración ya no hay de esos en
+  1.2, y el anexo queda con lo de 4.3. No hizo falta tocar `MpaBorradorService`.
+- **`POST /evidencias`** acepta `descripcion` (opcional). Se recorta; en blanco se guarda `null`.
+  Pasarse de 500 da **400** `"Error de validación"` con `detail` `"descripcion: ..."`, con el mismo
+  formato que el resto de los errores de validación, y sin dejar el archivo guardado a medias. Va
+  en una excepción propia (`DescripcionDemasiadoLargaException`) y no en `ArchivoInvalidoException`,
+  porque el archivo está bien: lo que falla es un campo. `EvidenciaResponse` trae `descripcion`.
+- Solo se escribe al subir: **no hay endpoint para editarla después**. Si hace falta, sería un
+  `PATCH /evidencias/{id}`.
+- `'analisis_riesgo'` **sigue siendo válido** para cualquier fase por API (el `CHECK` no cambió); lo
+  que cambió es que el frontend ya no lo ofrece en 1.2.
+
+3 tests nuevos en `EvidenciaControllerTest` (se guarda y aparece en el listado; en blanco da `null`;
+500 entra y 501 da 400). **301 tests.**
+
+---
+
+### 2026-09-22 — Retirar una sub-fase de revisión
+
+Pedido del usuario: quien marca una sub-fase como preparada por error no tenía cómo deshacerlo.
+Dependía de que un revisor la observara, lo que exige un comentario y deja en el historial una
+revisión que no fue tal.
+
+- **`POST /fases/{id}/retirar`**, solo operativos (`esOperativoDeFase`), solo desde `PREPARADO`. Desde
+  cualquier otro estado da 409, incluido `APROBADO`: la aprobación sigue siendo terminal, y esto no
+  es una forma de desaprobar.
+- **A qué estado vuelve.** `OBSERVADO` si venía de una observación, con el comentario a la vista, y
+  `NULL` si no. Se deriva de `comentario_observacion` y no del historial: preparar nunca lo borra,
+  observar siempre lo escribe, y solo aprobar (terminal) lo limpia. Funciona también con datos
+  sembrados sin historial. `preparado_por` y `preparado_en` se limpian, porque ya no está preparada;
+  quién la preparó sigue en el historial.
+- **`V25__fase_historial_retirada.sql`**:
+  - `estado_nuevo` pasa a admitir `NULL`, porque sin eso no se podía registrar la vuelta a "Por
+    iniciar".
+  - Nueva columna `retirada BOOLEAN NOT NULL DEFAULT false`. Retirar una sub-fase observada escribe
+    `PREPARADO → OBSERVADO`, la misma fila que un revisor al observar, y la marca es lo que las
+    distingue.
+  - `FaseHistorialResponse` trae `retirada`.
+  - Aplicada contra la base de desarrollo.
+- **Bitácora** `FASE_RETIRADA`, y **aviso a los revisores**: al prepararla les llegó "espera tu
+  revisión", y sin el aviso la abrirían y la encontrarían editable. El estado del proyecto se
+  recalcula igual que en las otras transiciones. En 5.2, retirarla desbloquea la versión final del
+  MPA, igual que observarla.
+- Si un revisor aprueba u observa al mismo tiempo, pasa solo la primera: la otra encuentra un estado
+  que ya no es `PREPARADO` y recibe 409.
+
+6 tests nuevos en `FaseControllerTest`:
+- vuelve a "Por iniciar" y el proyecto deja de estar en revisión;
+- vuelve a observada con su comentario;
+- el historial distingue el retiro y queda en la bitácora;
+- un revisor recibe 403;
+- da 409 desde "Por iniciar" y desde aprobada;
+- avisa a los revisores y se puede volver a preparar.
+
+**307 tests.**
+
+---
+
+### 2026-09-22 — Objetivos específicos como lista
+
+Pedido del usuario: "objetivos específicos" se llenaba en un área de texto libre, y cada persona lo
+escribía a su manera. En la base de desarrollo, solo 2 de los 15 proyectos con el campo lleno lo
+habían escrito como lista; el resto, en una sola línea. El borrador del MPA lo copiaba en un
+párrafo, así que una lista escrita a mano salía pegada.
+
+**Se decidió no cambiar el esquema.** La columna sigue siendo un solo `TEXT`, ahora con un objetivo
+por línea. No hay migración, y el contrato de la API no cambió. Se descartó una tabla propia
+(como `equipo_encargo`) porque nada del sistema consulta un objetivo por separado. Si algún día hace
+falta (por ejemplo, enlazar cada objetivo con un riesgo), partir este texto sería la migración.
+
+- **`alcance/service/ObjetivosEspecificos.partir`**: parte por línea y quita la numeración o viñeta
+  escrita a mano ("1. ", "2) ", "- ", "• "), **solo si la sigue un espacio**, para que "1.5 % de
+  materialidad" no pierda su número. No parte por comas: "CxC, inventarios" es un objetivo. La misma
+  regla está en `src/lib/objetivos.ts` del frontend, con los mismos casos en sus tests.
+- **Borrador del MPA**: "Objetivos específicos:" y debajo cada uno en su renglón, numerado y con
+  sangría. Sin objetivos, sigue el placeholder "(pendiente)".
+
+`ObjetivosEspecificosTest` (6, unitarios puros), y `MpaControllerTest` manda los objetivos ya
+numerados a mano y comprueba que salen uno por renglón y sin numeración doble. **313 tests.**

@@ -39,6 +39,9 @@ public class Evidencia {
 	@Column(name = "url_storage", nullable = false, length = 500)
 	private String urlStorage;
 
+	@Column(name = "descripcion", length = 500)
+	private String descripcion;
+
 	@Column(name = "tipo_mime", length = 100)
 	private String tipoMime;
 

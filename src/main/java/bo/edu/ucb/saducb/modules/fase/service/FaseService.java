@@ -112,6 +112,46 @@ public class FaseService {
 		return FaseResponse.desde(fase);
 	}
 
+	/**
+	 * Retirar de revisión (2026-09-22): el operativo que la marcó preparada por error la devuelve al
+	 * estado que tenía, sin que un revisor tenga que observarla —observar exige un comentario y deja en
+	 * el historial una revisión que no fue tal—. Solo desde PREPARADO: APROBADO sigue siendo terminal.
+	 *
+	 * <p>El estado de destino se deriva de {@code comentarioObservacion} y no del historial: preparar
+	 * nunca lo borra, observar siempre lo escribe y aprobar (terminal) es lo único que lo limpia. Así que
+	 * si hay comentario, la sub-fase venía de una observación que todavía no se corrigió, y vuelve a
+	 * OBSERVADO con esa observación a la vista; si no, vuelve a "Por iniciar". Vale también para datos
+	 * sembrados sin historial.
+	 *
+	 * <p>{@code preparadoPor}/{@code preparadoEn} se limpian: la sub-fase ya no está preparada. Quién
+	 * la preparó y cuándo sigue en el historial.
+	 */
+	@Transactional
+	@Auditable(accion = "FASE_RETIRADA")
+	public FaseResponse retirar(Long faseId, Long usuarioId) {
+		Fase fase = obtenerFase(faseId);
+		EstadoFase anterior = fase.getEstado();
+		if (anterior != EstadoFase.PREPARADO) {
+			throw new TransicionInvalidaException(anterior, "retirar de revisión");
+		}
+		EstadoFase destino = fase.getComentarioObservacion() != null ? EstadoFase.OBSERVADO : null;
+		fase.setEstado(destino);
+		fase.setPreparadoPor(null);
+		fase.setPreparadoEn(null);
+		FaseHistorial historial = new FaseHistorial(faseId, anterior, destino, null, usuarioId);
+		historial.setRetirada(true);
+		faseHistorialRepository.save(historial);
+		// Los revisores recibieron "espera tu revisión" al prepararla: sin este aviso la abrirían y la
+		// encontrarían editable, sin saber por qué.
+		notificarRevisores(
+				fase.getProyectoId(),
+				faseId,
+				"La fase " + fase.getCodigo() + " - " + fase.getNombre()
+						+ " se retiró de revisión: el equipo operativo sigue trabajando en ella.");
+		recalcularEstadoProyecto(fase.getProyectoId());
+		return FaseResponse.desde(fase);
+	}
+
 	/** Para que Sprint 4 bloquee escritura de contenido sobre una fase ya aprobada (HANDOFF.md §6 regla 4). */
 	public void validarNoAprobada(Long faseId) {
 		Fase fase = obtenerFase(faseId);

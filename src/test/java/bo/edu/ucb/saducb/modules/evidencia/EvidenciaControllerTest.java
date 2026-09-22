@@ -345,4 +345,69 @@ class EvidenciaControllerTest {
 						.header("Authorization", "Bearer " + token(ajeno.getEmail())))
 				.andExpect(status().isForbidden());
 	}
+
+	// Descripción opcional (V24, 2026-09-22): viaja en la subida y vuelve en la respuesta y en el listado,
+	// recortada de espacios.
+	@Test
+	void laDescripcionSeGuardaYApareceEnElListado() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "acta.pdf", "application/pdf", "acta".getBytes());
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.param("descripcion", "  Acta de la reunión de inicio con gerencia  ")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.descripcion").value("Acta de la reunión de inicio con gerencia"));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$[0].descripcion").value("Acta de la reunión de inicio con gerencia"));
+	}
+
+	// Sin descripción, o con una en blanco, queda en null: el listado no tiene que distinguir "" de "no hay".
+	@Test
+	void unaDescripcionEnBlancoSeGuardaComoNull() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "acta.pdf", "application/pdf", "acta".getBytes());
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.param("descripcion", "   ")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.descripcion").value(org.hamcrest.Matchers.nullValue()));
+	}
+
+	// Borde exacto y borde más uno contra VARCHAR(500): pasarse es un 400 que nombra el campo, no el 500 del
+	// insert, y no deja el archivo subido a medias.
+	@Test
+	void unaDescripcionDeMasDe500CaracteresDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "acta.pdf", "application/pdf", "acta".getBytes());
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.param("descripcion", "a".repeat(500))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.param("descripcion", "a".repeat(501))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith("descripcion:")));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(1));
+	}
 }

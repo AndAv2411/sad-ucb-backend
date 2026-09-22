@@ -52,6 +52,7 @@ Aparece en **todas** las pantallas de contenido de fase (Figuras 21-25, 26, 29, 
 | Acción en la UI | Endpoint | Rol | Body |
 |---|---|---|---|
 | Checkbox "Preparado" | `POST /fases/{id}/preparar` | operativo (SENIOR/JUNIOR) de ese proyecto | ninguno |
+| Retirar de revisión (desde el 2026-09-22) | `POST /fases/{id}/retirar` | operativo (SENIOR/JUNIOR) | ninguno |
 | Checkbox "Revisado" ✓ (aprobar) | `POST /fases/{id}/aprobar` | revisor (GERENTE/SUPERVISOR) | ninguno |
 | Checkbox "Revisado" con comentario (rechazar) | `POST /fases/{id}/observar` | revisor | `{"comentario": "texto obligatorio"}` |
 | Ver por qué se observó / historial de cambios | `GET /fases/{id}/historial` | miembro | — |
@@ -72,7 +73,7 @@ Aparece en **todas** las pantallas de contenido de fase (Figuras 21-25, 26, 29, 
 - No hay desbloqueo secuencial — cualquier operativo puede preparar cualquier sub-fase en cualquier momento, sin importar el estado de las anteriores (decisión deliberada, contradice a propósito el diseño original documentado en `HANDOFF.md` §6 regla 5).
 - `APROBADO` es **terminal** — no existe endpoint para desaprobar. Si hace falta corregir algo después de aprobado, no hay vuelta atrás por API.
 - Mientras una fase está `APROBADO`, **todos** sus endpoints de contenido (PUT del formulario, subir/borrar evidencia) responden 409 — hay que bloquear la edición en la UI cuando `estado === "APROBADO"`, no solo confiar en que el botón de guardar falle.
-- El "Preparado" de la UI y el checkbox real no son 1:1 perfecto: una vez `PREPARADO`, no hay endpoint para "despreparar" — solo el revisor puede sacarlo de ahí (aprobando u observando). Si el operativo se equivoca, tiene que pedirle al revisor que observe para poder volver a tocarlo.
+- ~~Una vez `PREPARADO`, no hay endpoint para "despreparar": si el operativo se equivoca, tiene que pedirle al revisor que observe.~~ **[ACTUALIZACIÓN 2026-09-22]** Ahora sí: `POST /fases/{id}/retirar` (operativo, solo desde `PREPARADO`) la devuelve a `OBSERVADO` si venía de una observación, o a `NULL` si no. 409 desde cualquier otro estado, incluido `APROBADO`. `FaseHistorialResponse` trae `retirada: boolean`: sin esa marca, retirar una sub-fase observada (`PREPARADO → OBSERVADO`) se leería igual que una observación del revisor. `estadoNuevo` puede venir `null` (volvió a "Por iniciar").
 
 ---
 
@@ -196,7 +197,7 @@ Todas estas pantallas comparten el encabezado Preparado/Revisado de la sección 
 | Campo | Endpoint | Notas |
 |---|---|---|
 | Toda la pantalla, al cargar | `GET /fases/{id}/alcance-objetivo` | `AlcanceObjetivoResponse {objetivoPrincipal, objetivosEspecificos, alcanceTrabajo, equipo: MiembroEquipoDto[]}`. |
-| Objetivo Principal, Objetivos específicos, Alcance del trabajo, tabla "Equipo del encargo" → "Guardar" | `PUT /fases/{id}/alcance-objetivo` | `alcanceTrabajo` es **un solo campo de texto**, no una lista de "alcances" (el mockup original mostraba una tabla ahí, no corresponde al backend real). "Equipo del encargo" **sí es una lista real** — reemplazo completo igual que competidores. `MiembroEquipoDto {nombre (@NotBlank), cargo, responsabilidad, orden}` — texto libre, **no está vinculado a `usuarioId`** de ningún `ProyectoMiembro` real, es solo texto para el documento. Este mismo equipo se reutiliza tal cual en la sección 3 del borrador del MPA (Figura 31). |
+| Objetivo Principal, Objetivos específicos, Alcance del trabajo, tabla "Equipo del encargo" → "Guardar" | `PUT /fases/{id}/alcance-objetivo` | `objetivosEspecificos` es **un objetivo por línea** (desde el 2026-09-22): sigue siendo un solo `String`, pero el frontend lo edita como lista y lo une con `\n`, y el borrador del MPA lo imprime numerado, uno por renglón. Al leerlo se quita la numeración escrita a mano ("1. ", "- "), solo si la sigue un espacio (`ObjetivosEspecificos.partir` / `lib/objetivos.ts`). `alcanceTrabajo` es **un solo campo de texto**, no una lista de "alcances" (el mockup original mostraba una tabla ahí, no corresponde al backend real). "Equipo del encargo" **sí es una lista real** — reemplazo completo igual que competidores. `MiembroEquipoDto {nombre (@NotBlank), cargo, responsabilidad, orden}` — texto libre, **no está vinculado a `usuarioId`** de ningún `ProyectoMiembro` real, es solo texto para el documento. Este mismo equipo se reutiliza tal cual en la sección 3 del borrador del MPA (Figura 31). |
 
 ### Figura 24 — Tiempo y recursos (2.2)
 | Campo | Endpoint | Notas |
@@ -226,7 +227,7 @@ Mismo layout para las dos — comparten catálogo de ciclos y el mismo mecanismo
 | Elemento | Endpoint | Notas |
 |---|---|---|
 | Lista de ciclos, cada uno con sus archivos | `GET /proyectos/{id}/ciclos` (ver arriba) | La pantalla se arma por ciclo. Ya no hay selector: el `cicloId` de la subida sale del bloque desde el que se pulsó el botón. |
-| Zona de subida → "Subir cuestionario" | `POST /evidencias` (multipart) | Campos: `archivo`, `faseId` (el id de la sub-fase 3.1), `contexto="CUESTIONARIO_CI"`, `cicloId` (opcional, el id del ciclo seleccionado). Whitelist de MIME (la de evidencias, no la de diccionario): PDF, PNG, JPEG, DOC, DOCX, XLS, XLSX — **máx. 25 MB**. `EvidenciaResponse {id, proyectoId, faseId, cicloId, contexto, nombreArchivo, tipoMime, tamanoBytes, subidoPor, subidoEn}`. |
+| Zona de subida → "Subir cuestionario" | `POST /evidencias` (multipart) | Campos: `archivo`, `faseId` (el id de la sub-fase 3.1), `contexto="CUESTIONARIO_CI"`, `cicloId` (opcional, el id del ciclo seleccionado), `descripcion` (opcional desde el 2026-09-22, hasta 500 caracteres; en blanco se guarda `null`, pasarse da 400 `"descripcion: ..."`). Whitelist de MIME (la de evidencias, no la de diccionario): PDF, PNG, JPEG, DOC, DOCX, XLS, XLSX — **máx. 25 MB**. `EvidenciaResponse {id, proyectoId, faseId, cicloId, contexto, nombreArchivo, descripcion, tipoMime, tamanoBytes, subidoPor, subidoEn}`. |
 | Listado de cuestionarios subidos | `GET /proyectos/{id}/evidencias?contexto=CUESTIONARIO_CI` (agregá `&cicloId=N` si además filtrás por ciclo, y/o `&faseId=N` para traer solo las de una sub-fase puntual — los tres filtros son independientes y opcionales) | Array de `EvidenciaResponse`. `subidoPor` es solo el **id numérico** del usuario — para mostrar el nombre, cruzalo contra `GET /proyectos/{id}/miembros`. `faseId` es útil sobre todo para el bloque "Documentos de respaldo" (`contexto=OTRO`, presente en las 11 sub-fases): sin `faseId` el listado por proyecto trae mezclados los `OTRO` de todas las sub-fases; con `?faseId={id}&contexto=OTRO` trae solo los de esta pantalla, sin recortar en el cliente. |
 | Botón "Descargar" por fila | `GET /evidencias/{id}/download` (blob + header Authorization) | Cualquier miembro del proyecto puede descargar cualquier evidencia, sin importar quién la subió. |
 | Botón "Eliminar" por fila | `DELETE /evidencias/{id}` | Mismo criterio — cualquier miembro puede borrar, no solo quien subió. 409 si la fase ya está `APROBADO`. |
@@ -395,6 +396,7 @@ solo se marca como leída.
 | GET | `/fases/{id}` | todas las de fase | miembro de la fase |
 | GET | `/fases/{id}/historial` | todas las de fase | miembro de la fase |
 | POST | `/fases/{id}/preparar` | todas las de fase | operativo de la fase |
+| POST | `/fases/{id}/retirar` | todas las de fase | operativo de la fase |
 | POST | `/fases/{id}/aprobar` | todas las de fase | revisor de la fase |
 | POST | `/fases/{id}/observar` | todas las de fase | revisor de la fase |
 | GET/PUT | `/fases/{id}/entorno-externo` | 21 | miembro de la fase |

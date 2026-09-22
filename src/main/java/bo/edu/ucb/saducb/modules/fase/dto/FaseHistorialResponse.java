@@ -5,7 +5,13 @@ import bo.edu.ucb.saducb.modules.fase.entity.FaseHistorial;
 import java.time.OffsetDateTime;
 
 public record FaseHistorialResponse(
-		Long id, EstadoFase estadoAnterior, EstadoFase estadoNuevo, String comentario, Long usuarioId, OffsetDateTime creadoEn) {
+		Long id,
+		EstadoFase estadoAnterior,
+		EstadoFase estadoNuevo,
+		String comentario,
+		boolean retirada,
+		Long usuarioId,
+		OffsetDateTime creadoEn) {
 
 	public static FaseHistorialResponse desde(FaseHistorial historial) {
 		return new FaseHistorialResponse(
@@ -13,6 +19,7 @@ public record FaseHistorialResponse(
 				historial.getEstadoAnterior(),
 				historial.getEstadoNuevo(),
 				historial.getComentario(),
+				historial.isRetirada(),
 				historial.getUsuarioId(),
 				historial.getCreadoEn());
 	}
