@@ -791,7 +791,7 @@ Ninguno bloquea el arranque del desarrollo, pero conviene resolverlos antes de l
 - **Versionado de API:** `/api/v1/...` desde el inicio.
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`) — facilita generar el changelog para la documentación de tesis.
 - **Ramas:** `main` (desplegable) + ramas de feature. Con un solo desarrollador no hace falta más ceremonia.
-- **Documentación de API:** springdoc-openapi, expuesta en `/swagger-ui.html`. Sirve además como anexo del documento de tesis.
+- **Documentación de API:** springdoc-openapi, expuesta en `/swagger-ui.html`. Sirve además como anexo del documento de tesis. **[ACTUALIZACIÓN — 2026-09-22]** Solo existe en el perfil `dev`: fuera de él está apagada (`springdoc.*.enabled: false` en `application.yaml`) y responde 404, porque en producción le entregaría a cualquiera el mapa completo de la API. **Para el anexo de la tesis no cambia nada**: se genera en local, con el backend arrancado en `dev`, desde `/v3/api-docs`. Si hiciera falta en un entorno real, se enciende a propósito con `SPRINGDOC_API_DOCS_ENABLED` y `SPRINGDOC_SWAGGER_UI_ENABLED`. Detalle en la sección Seguridad del `README.md`.
 
 ---
 

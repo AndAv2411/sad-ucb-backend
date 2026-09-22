@@ -11,7 +11,7 @@
 **Última actualización:** 21 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** el último commit del backend es `027bb2c` («Restablecimiento de contraseña, cierre real de sesión y validación consistente»), con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
+**Ojo:** el último commit del backend es `8abd540` («Apagar Swagger y el OpenAPI fuera del perfil dev»), con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
 
 **Hecho el 20 de septiembre — el administrador del sistema.** Las cuatro partes del plan, implementadas y verificadas contra el backend y el navegador reales:
 
