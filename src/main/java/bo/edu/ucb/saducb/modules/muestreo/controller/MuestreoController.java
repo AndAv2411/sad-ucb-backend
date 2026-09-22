@@ -46,26 +46,36 @@ public class MuestreoController {
 	@PostMapping(value = "/poblacion/vista-previa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@Operation(
 			summary = "Vista previa cruda del Excel de población",
-			description = "Primeras ~15 filas, todas las columnas, sin persistir nada. Para que el usuario elija fila de encabezado y columnas.")
-	public PoblacionVistaPreviaResponse vistaPrevia(@PathVariable Long id, @RequestParam MultipartFile archivo) {
-		return muestreoService.subirPoblacionVistaPrevia(archivo);
+			description = "Primeras ~15 filas, todas las columnas, sin persistir nada. Para que el usuario elija fila de encabezado y columnas. "
+					+ "Trae además las hojas visibles del libro (hojas: [{indice, nombre}]) y la previsualizada (hoja). hoja es opcional: "
+					+ "sin ella se usa la primera visible; una que no existe o está oculta da 400.")
+	public PoblacionVistaPreviaResponse vistaPrevia(
+			@PathVariable Long id, @RequestParam MultipartFile archivo, @RequestParam(required = false) Integer hoja) {
+		return muestreoService.subirPoblacionVistaPrevia(archivo, hoja);
 	}
 
 	@PostMapping(value = "/poblacion", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
-	@Operation(summary = "Importar la población", description = "Reemplazo completo. También guarda el archivo original como evidencia.")
+	@Operation(
+			summary = "Importar la población",
+			description = "Reemplazo completo. También guarda el archivo original como evidencia. hoja (opcional) es el indice que "
+					+ "devolvió la vista previa: sin ella se usa la primera hoja visible, igual que en la vista previa. colSaldo es "
+					+ "obligatoria; colNumeroFila, colCodigo y colCliente son opcionales (sin colNumeroFila se usa el número de fila "
+					+ "del Excel). Se omiten, y se informan en la respuesta, los clientes sin saldo y las filas que no identifican a "
+					+ "nadie (totales). Los saldos escritos como texto aceptan 2.181,61 y 2,181.61; un guion o paréntesis es negativo.")
 	public PoblacionResumenResponse subirPoblacion(
 			@PathVariable Long id,
 			@RequestParam MultipartFile archivo,
 			@RequestParam(required = false) String nombrePoblacion,
+			@RequestParam(required = false) Integer hoja,
 			@RequestParam int filaHeader,
-			@RequestParam int colNumeroFila,
-			@RequestParam int colCodigo,
-			@RequestParam int colCliente,
+			@RequestParam(required = false) Integer colNumeroFila,
+			@RequestParam(required = false) Integer colCodigo,
+			@RequestParam(required = false) Integer colCliente,
 			@RequestParam int colSaldo,
 			@AuthenticationPrincipal CustomUserDetails principal) {
 		return muestreoService.subirPoblacion(
-				id, archivo, nombrePoblacion, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo, principal.getUsuario().getId());
+				id, archivo, nombrePoblacion, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo, principal.getUsuario().getId());
 	}
 
 	@GetMapping("/poblacion")

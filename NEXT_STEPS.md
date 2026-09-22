@@ -20,7 +20,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 313 tests, 0 fallos.** La migración más alta aplicada es **V25**; la próxima libre es **V26**.
+**Suite completa: 332 tests, 0 fallos.** La migración más alta aplicada es **V25**; la próxima libre es **V26**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1491,3 +1491,106 @@ falta (por ejemplo, enlazar cada objetivo con un riesgo), partir este texto ser�
 
 `ObjetivosEspecificosTest` (6, unitarios puros), y `MpaControllerTest` manda los objetivos ya
 numerados a mano y comprueba que salen uno por renglón y sin numeración doble. **313 tests.**
+
+---
+
+### 2026-09-22 — Elegir la hoja del Excel de población
+
+El usuario preguntó si la importación de 4.2 dejaba elegir la hoja cuando el Excel tiene varias.
+**No lo hacía:** `PoblacionExcelParser` leía siempre `getSheetAt(0)`, tanto en la vista previa como
+en la importación. Con una carátula o un resumen como primera hoja, la vista previa mostraba eso y
+nada avisaba que había otras hojas. Si se seguía adelante, se importaban filas equivocadas.
+
+- **La vista previa** devuelve `hojas: [{indice, nombre}]`, solo con las **visibles**, y la `hoja`
+  previsualizada. `indice` es la posición real en el libro, contando las ocultas, así que no hay
+  ambigüedad si hay una oculta en medio.
+- **`hoja` es opcional** en `POST /poblacion/vista-previa` y en `POST /poblacion`. Sin ella se usa
+  la primera hoja **visible**. Antes se usaba la número 0 aunque estuviera oculta; eso se corrigió
+  de paso. Una hoja inexistente, u oculta, da 400 con el motivo, porque la vista previa no la
+  ofrece, así que pedirla es un error del cliente.
+- Las ocultas y las "muy ocultas" (las que solo se muestran desde VBA) no se ofrecen: suelen ser
+  tablas auxiliares.
+
+4 tests nuevos en `MuestreoControllerTest`, sobre un libro con carátula, una hoja oculta y la
+población en la tercera:
+- la vista previa lista solo las visibles, con su índice real;
+- se previsualiza e importa la hoja elegida;
+- una hoja oculta o inexistente da 400 sin importar nada;
+- sin elegir, se usa la primera visible aunque haya una oculta delante.
+
+El test viejo de la vista previa también comprueba ahora `hojas` y `hoja`. **317 tests.**
+
+---
+
+### 2026-09-22 — La importación de población, contra una planilla real (BEBA)
+
+El usuario probó la práctica "Selección de la muestra BEBA" y la importación se cortaba en la fila 73.
+Al revisar el archivo aparecieron tres casos, cada uno de los cuales cortaba la importación entera,
+y un defecto silencioso.
+
+- **Cliente sin saldo** (Comextro, fila 73). Ahora **se omite y se informa** con su fila, su
+  número de registro y el nombre del cliente (decisión del usuario, que prefirió omitirlo a
+  importarlo con 0).
+- **Fila de totales** (472: solo saldo, sin número, código ni cliente). Ahora se salta y se
+  informa. La regla: una fila con saldo que no identifica a nadie no es un cliente. Si no se mapeó
+  ninguna columna identificadora, no hay forma de reconocerla y se importa.
+- **Saldo escrito como texto:** `‐  2.181,61` (fila 381), con guion blando, guion tipográfico,
+  espacios y formato boliviano. Ahora lo lee **`MontoExcel`**:
+  - Reconoce los dos formatos: el último separador que aparece es el decimal.
+  - Un único separador seguido de 3 dígitos se toma como separador de miles.
+  - Cualquier guion, al principio o al final, o los paréntesis, indican **negativo**. Por
+    indicación del usuario, esos saldos se quedan en la población.
+  - Quita espacios duros y el símbolo de moneda.
+- **El defecto silencioso.** El texto se leía quitando las comas, como si estuviera en formato
+  estadounidense, así que `2.181,61` quedaba en **2,18 sin ningún error**. En la planilla de BEBA no
+  llegaba a pasar solo porque los guiones hacían fallar la lectura antes.
+- **De paso:**
+  - Las celdas con **fórmula** se leen por el resultado que Excel dejó guardado; antes se leía el
+    texto de la fórmula.
+  - `colNumeroFila`, `colCodigo` y `colCliente` son **opcionales**. Sin número de registro se usa
+    la fila del Excel.
+  - El código y el cliente se validan contra su columna (50 y 200 caracteres), con un 400 que
+    indica la fila. Antes, pasarse daba un 500 al insertar.
+- **`PoblacionResumenResponse`** suma `omitidasSinSaldo`, `filasNoDatos`, `saldosNegativos` y
+  `saldosEnCero`. Negativos y ceros se importan y suman al total, pero **no entran a la muestra**:
+  `ejecutar` también los descarta de las partidas específicas. En cuentas por cobrar son saldos
+  acreedores, que se revisan aparte.
+
+**Verificado con el archivo real**, en un proyecto temporal que después se borró:
+- 462 clientes importados (463 menos Comextro), la fila 472 saltada y 4 negativos;
+- el registro 374 quedó en −2.181,61;
+- el total, **1.594.858,84**, coincide al centavo con una suma independiente hecha directamente
+  sobre el archivo.
+
+**Ojo con la práctica:** la fila de totales del Excel dice 4.009.500,29, y es el "valor monetario de
+la población" que usa el ejercicio. No es una fórmula y **no coincide con la lista**, que suma
+1.594.858,84. Si en la configuración se ingresa 4.009.500,29, con el intervalo de la práctica
+(655.308,61) salen 7 posiciones, pero solo unas 3 caen dentro de la población real: las demás no
+seleccionan a nadie.
+
+Tests:
+- `MontoExcelTest`: 8, unitarios puros.
+- `MuestreoControllerTest`: 3 nuevos. Uno arma una planilla con los casos de BEBA más una
+  fórmula; otro prueba las columnas opcionales; el tercero, el cliente demasiado largo.
+
+**328 tests.**
+
+---
+
+### 2026-09-22 — Factor de confianza: coma decimal, notas y el porcentaje por error
+
+El usuario preguntó si para un 95 % había que escribir 95 o 0,95. **Ninguno de los dos: es 3**, el
+factor de confiabilidad del MUM. Al revisarlo aparecieron dos problemas:
+
+- **El factor se leía con `new BigDecimal(texto)`.** Así, "3,0" con coma decimal, o
+  "2,31 (90 %)" —el formato que el propio código documentaba como habitual—, recién fallaban al
+  ejecutar. Ahora **`FactorConfianza.interpretar`** toma el número del comienzo, con coma o punto.
+- **Nada frenaba el porcentaje en vez del factor.** Con 95, el intervalo salía 30 veces más chico y
+  la muestra absurda; con 0,95, la muestra salía tres veces más chica que con 3. Todo sin ningún
+  error. Ahora el factor tiene que estar entre **1 y 10**, y si no, da un 400 que explica que es el
+  factor y no el porcentaje, con la tabla de valores.
+  - El mínimo en 1 deja afuera el 0,7 (50 % de confianza), un factor poco usado, a cambio de
+    atrapar el 0,95. Si algún día hace falta, se baja en esa clase.
+
+`FactorConfianzaTest` suma 4 tests unitarios puros. El test existente con "abc" sigue dando 400.
+**332 tests.**

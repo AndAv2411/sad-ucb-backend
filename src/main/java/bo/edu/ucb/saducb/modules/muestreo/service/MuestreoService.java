@@ -78,9 +78,9 @@ public class MuestreoService {
 		this.maxTamanoBytes = maxTamanoBytes;
 	}
 
-	public PoblacionVistaPreviaResponse subirPoblacionVistaPrevia(MultipartFile archivo) {
+	public PoblacionVistaPreviaResponse subirPoblacionVistaPrevia(MultipartFile archivo, Integer hoja) {
 		validarArchivoXlsx(archivo);
-		return new PoblacionVistaPreviaResponse(poblacionExcelParser.previsualizar(leerBytes(archivo)));
+		return poblacionExcelParser.previsualizar(leerBytes(archivo), hoja);
 	}
 
 	@Transactional
@@ -88,18 +88,20 @@ public class MuestreoService {
 			Long faseId,
 			MultipartFile archivo,
 			String nombrePoblacion,
+			Integer hoja,
 			int filaHeader,
-			int colNumeroFila,
-			int colCodigo,
-			int colCliente,
+			Integer colNumeroFila,
+			Integer colCodigo,
+			Integer colCliente,
 			int colSaldo,
 			Long usuarioId) {
 		faseService.validarNoAprobada(faseId);
 		validarArchivoXlsx(archivo);
 
 		byte[] contenido = leerBytes(archivo);
-		List<FilaPoblacionDto> filas =
-				poblacionExcelParser.parsearConMapeo(contenido, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
+		PoblacionExcelParser.ResultadoParseo resultado =
+				poblacionExcelParser.parsearConMapeo(contenido, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
+		List<FilaPoblacionDto> filas = resultado.filas();
 		if (filas.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo no contiene filas de datos válidas");
 		}
@@ -129,7 +131,18 @@ public class MuestreoService {
 				.map(f -> new PoblacionElemento(muestreoId, f.numeroFila(), f.codigo(), f.cliente(), f.saldo()))
 				.toList());
 
-		return new PoblacionResumenResponse(muestreo.getPoblacionNombre(), muestreo.getTotalRegistrosPoblacion(), muestreo.getTotalMontoPoblacion());
+		// Negativos y ceros se importan y suman, pero no entran a la muestra —ni al sorteo ni como partida específica,
+		// ver ejecutar—: se avisa para que el auditor los revise aparte.
+		int negativos = (int) filas.stream().filter(f -> f.saldo().signum() < 0).count();
+		int enCero = (int) filas.stream().filter(f -> f.saldo().signum() == 0).count();
+		return new PoblacionResumenResponse(
+				muestreo.getPoblacionNombre(),
+				muestreo.getTotalRegistrosPoblacion(),
+				muestreo.getTotalMontoPoblacion(),
+				resultado.omitidasSinSaldo(),
+				resultado.filasNoDatos(),
+				negativos,
+				enCero);
 	}
 
 	@Transactional(readOnly = true)
@@ -213,16 +226,8 @@ public class MuestreoService {
 			throw new MuestreoConfiguracionInvalidaException(
 					"Falta definir el valor monetario de la población antes de ejecutar el muestreo.");
 		}
-		BigDecimal factorConfianza;
-		try {
-			factorConfianza = new BigDecimal(muestreo.getFactorConfianza().trim());
-		} catch (NumberFormatException ex) {
-			throw new MuestreoConfiguracionInvalidaException(
-					"El factor de confianza '%s' no es un número válido.".formatted(muestreo.getFactorConfianza()));
-		}
-		if (factorConfianza.compareTo(BigDecimal.ZERO) <= 0) {
-			throw new MuestreoConfiguracionInvalidaException("El factor de confianza debe ser mayor a cero.");
-		}
+		// Acepta "3,0" y "2,31 (90 %)", y rechaza el porcentaje (95) en vez del factor: ver FactorConfianza.
+		BigDecimal factorConfianza = FactorConfianza.interpretar(muestreo.getFactorConfianza());
 		if (poblacionElementoRepository.countByMuestreoId(muestreo.getId()) == 0) {
 			throw new MuestreoConfiguracionInvalidaException("No se cargó ninguna población para esta fase.");
 		}

@@ -203,7 +203,9 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.filas[2].celdas[1]").value("Nro"))
-				.andExpect(jsonPath("$.filas[2].celdas[4]").value("Cliente"));
+				.andExpect(jsonPath("$.filas[2].celdas[4]").value("Cliente"))
+				.andExpect(jsonPath("$.hojas.length()").value(1))
+				.andExpect(jsonPath("$.hoja").value(0));
 
 		assertThat(muestreoRepository.findByFaseId(e.faseId())).isEmpty();
 	}
@@ -544,5 +546,252 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.title").value("Cuerpo inválido"))
 				// El valor recibido no se repite en la respuesta (criterio del 2026-09-16).
 				.andExpect(jsonPath("$.detail").value(not(containsString("MEDIO"))));
+	}
+
+	// --- Elegir la hoja (2026-09-22) --------------------------------------------------------------
+
+	/**
+	 * Un libro como los reales: una carátula primero, una hoja auxiliar oculta, y la población recién en la tercera
+	 * (índice 2), con el mismo layout que {@link #construirExcelPoblacion}. Con {@code ocultaPrimero} la oculta va
+	 * delante de todo, para probar que "sin elegir" no cae en ella.
+	 */
+	private byte[] construirExcelConVariasHojas(boolean ocultaPrimero) throws IOException {
+		try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+			if (ocultaPrimero) {
+				workbook.createSheet("Aux").createRow(0).createCell(0).setCellValue("tabla auxiliar");
+				workbook.setSheetHidden(0, true);
+			} else {
+				workbook.createSheet("Carátula").createRow(0).createCell(0).setCellValue("Informe de auditoría");
+				workbook.createSheet("Aux").createRow(0).createCell(0).setCellValue("tabla auxiliar");
+				workbook.setSheetHidden(1, true);
+			}
+			Sheet sheet = workbook.createSheet("Poblacion");
+			sheet.createRow(0).createCell(0).setCellValue("Empresa Demo S.A.");
+			sheet.createRow(1).createCell(0).setCellValue("Al 31/12/2026");
+			Row header = sheet.createRow(2);
+			header.createCell(1).setCellValue("Nro");
+			header.createCell(2).setCellValue("Codigo");
+			header.createCell(4).setCellValue("Cliente");
+			header.createCell(6).setCellValue("Saldo");
+			for (int i = 0; i < 2; i++) {
+				Row row = sheet.createRow(3 + i);
+				row.createCell(1).setCellValue(i + 1);
+				row.createCell(2).setCellValue("C00" + (i + 1));
+				row.createCell(4).setCellValue("Cliente " + (i + 1));
+				row.createCell(6).setCellValue(1000.0 * (i + 1));
+			}
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			workbook.write(out);
+			return out.toByteArray();
+		}
+	}
+
+	private MockMultipartFile libroConVariasHojas(boolean ocultaPrimero) throws IOException {
+		return new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, construirExcelConVariasHojas(ocultaPrimero));
+	}
+
+	// La vista previa lista solo las hojas visibles, con su posición real en el libro (la oculta del medio no aparece,
+	// y "Poblacion" conserva el índice 2), y sin elegir muestra la primera.
+	@Test
+	void vistaPreviaListaLasHojasVisiblesYMuestraLaPrimera() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(libroConVariasHojas(false))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hojas.length()").value(2))
+				.andExpect(jsonPath("$.hojas[0].indice").value(0))
+				.andExpect(jsonPath("$.hojas[0].nombre").value("Carátula"))
+				.andExpect(jsonPath("$.hojas[1].indice").value(2))
+				.andExpect(jsonPath("$.hojas[1].nombre").value("Poblacion"))
+				.andExpect(jsonPath("$.hoja").value(0))
+				.andExpect(jsonPath("$.filas[0].celdas[0]").value("Informe de auditoría"));
+	}
+
+	// El caso que motivó el cambio: la población no está en la primera hoja. Se previsualiza y se importa la elegida.
+	@Test
+	void seImportaLaHojaElegidaYNoLaPrimera() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(libroConVariasHojas(false))
+						.param("hoja", "2")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hoja").value(2))
+				.andExpect(jsonPath("$.filas[2].celdas[1]").value("Nro"));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(libroConVariasHojas(false))
+						.param("hoja", "2")
+						.param("filaHeader", "3")
+						.param("colNumeroFila", "1")
+						.param("colCodigo", "2")
+						.param("colCliente", "4")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(2))
+				.andExpect(jsonPath("$.totalMontoPoblacion").value(3000.00));
+	}
+
+	// Una hoja oculta no se ofrece, así que pedirla es un error del cliente; una que no existe, también. Los dos son
+	// 400 con motivo, no un 500 ni una importación de la hoja equivocada.
+	@Test
+	void unaHojaOcultaOInexistenteDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(libroConVariasHojas(false))
+						.param("hoja", "1")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("La hoja 1 no existe en el archivo o está oculta"));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(libroConVariasHojas(false))
+						.param("hoja", "9")
+						.param("filaHeader", "3")
+						.param("colNumeroFila", "1")
+						.param("colCodigo", "2")
+						.param("colCliente", "4")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest());
+
+		assertThat(muestreoRepository.findByFaseId(e.faseId())).isEmpty();
+	}
+
+	// Sin elegir, "la primera" es la primera **visible**: antes era getSheetAt(0), que acá sería la auxiliar oculta.
+	@Test
+	void sinElegirSeUsaLaPrimeraHojaVisible() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(libroConVariasHojas(true))
+						.param("filaHeader", "3")
+						.param("colNumeroFila", "1")
+						.param("colCodigo", "2")
+						.param("colCliente", "4")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(2));
+	}
+
+	// --- Planillas reales (2026-09-22, a partir de la de BEBA) --------------------------------------
+
+	/**
+	 * Lo que traía la planilla real de BEBA y cortaba la importación: un cliente sin saldo (su fila 73), un saldo
+	 * negativo escrito como texto con guiones tipográficos y formato boliviano (su fila 381), y la fila de totales al
+	 * final. Se suma un saldo con fórmula, que antes se leía como el texto de la fórmula. Layout: encabezado en la
+	 * fila 1, Nro en A, Cliente en B, Saldo en C.
+	 */
+	private byte[] construirPlanillaReal() throws IOException {
+		try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+			Sheet sheet = workbook.createSheet("LISTA DE CLIENTES");
+			Row header = sheet.createRow(0);
+			header.createCell(0).setCellValue("Nro");
+			header.createCell(1).setCellValue("CLIENTE");
+			header.createCell(2).setCellValue("Saldo");
+			Object[][] filas = {
+				{1, "Huanca", 120.97},
+				{2, "Comextro", null}, // sin saldo: se omite y se informa
+				{3, "Álvarez", "-\u00AD\u2010   2.181,61"}, // texto, formato boliviano, guiones: -2181.61
+				{4, "Basilio", -12.27},
+				{5, "Fórmula", "=100+23.5"}, // 123.50
+			};
+			for (int i = 0; i < filas.length; i++) {
+				Row row = sheet.createRow(i + 1);
+				row.createCell(0).setCellValue((Integer) filas[i][0]);
+				row.createCell(1).setCellValue((String) filas[i][1]);
+				Object saldo = filas[i][2];
+				if (saldo instanceof Double d) {
+					row.createCell(2).setCellValue(d);
+				} else if (saldo instanceof String t && t.startsWith("=")) {
+					row.createCell(2).setCellFormula(t.substring(1));
+				} else if (saldo instanceof String t) {
+					row.createCell(2).setCellValue(t);
+				}
+			}
+			// Fila de totales: solo el saldo, sin número ni cliente.
+			sheet.createRow(filas.length + 2).createCell(2).setCellValue(9999.99);
+			workbook.getCreationHelper().createFormulaEvaluator().evaluateAll(); // deja guardado el resultado, como Excel
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			workbook.write(out);
+			return out.toByteArray();
+		}
+	}
+
+	@Test
+	void unaPlanillaRealSeImportaYAvisaLoQueDejoAfuera() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "beba.xlsx", MIME_XLSX, construirPlanillaReal());
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(archivo)
+						.param("filaHeader", "1")
+						.param("colNumeroFila", "0")
+						.param("colCliente", "1")
+						.param("colSaldo", "2")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				// Huanca, Álvarez, Basilio y la fórmula; Comextro y los totales, afuera.
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(4))
+				// 120.97 - 2181.61 - 12.27 + 123.50
+				.andExpect(jsonPath("$.totalMontoPoblacion").value(-1949.41))
+				.andExpect(jsonPath("$.omitidasSinSaldo.length()").value(1))
+				.andExpect(jsonPath("$.omitidasSinSaldo[0].filaExcel").value(3))
+				.andExpect(jsonPath("$.omitidasSinSaldo[0].numeroRegistro").value(2))
+				.andExpect(jsonPath("$.omitidasSinSaldo[0].cliente").value("Comextro"))
+				.andExpect(jsonPath("$.filasNoDatos[0]").value(8))
+				.andExpect(jsonPath("$.saldosNegativos").value(2))
+				.andExpect(jsonPath("$.saldosEnCero").value(0));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.elementos[1].cliente").value("Álvarez"))
+				.andExpect(jsonPath("$.elementos[1].saldo").value(-2181.61))
+				.andExpect(jsonPath("$.elementos[3].saldo").value(123.50));
+	}
+
+	// Sin columna de número de registro, se numera con la fila del Excel; sin código, queda vacío.
+	@Test
+	void numeroDeRegistroCodigoYClienteSonOpcionales() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "beba.xlsx", MIME_XLSX, construirPlanillaReal());
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(archivo)
+						.param("filaHeader", "1")
+						.param("colCliente", "1")
+						.param("colSaldo", "2")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(4));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.elementos[0].numeroFila").value(2))
+				.andExpect(jsonPath("$.elementos[0].codigo").value(org.hamcrest.Matchers.nullValue()));
+	}
+
+	// Un cliente más largo que la columna era un 500 al insertar; ahora es un 400 que dice la fila.
+	@Test
+	void unClienteDemasiadoLargoDevuelve400ConLaFila() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(
+				List.<Object[]>of(new Object[] {1, "C001", "x".repeat(201), new BigDecimal("1000.00")}));
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(archivo)
+						.param("filaHeader", "3")
+						.param("colNumeroFila", "1")
+						.param("colCodigo", "2")
+						.param("colCliente", "4")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("Fila 4 del Excel: el cliente tiene 201 caracteres y el máximo es 200"));
 	}
 }

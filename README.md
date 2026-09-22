@@ -179,7 +179,7 @@ Todas tienen un default razonable para desarrollo local — solo hace falta sete
 ./mvnw clean test
 ```
 
-Corre la suite completa de tests de integración (Testcontainers levanta su propio Postgres por corrida — necesita Docker corriendo, no toca la base de `docker compose`). **313 tests.** Casi todos son de integración reales contra la app completa (`MockMvc` + Spring context), no mocks aislados; unos pocos son unitarios puros, donde no hace falta levantar nada (el generador de contraseñas temporales, el modelo de riesgo). Corren **sin** el perfil `dev`, así que ven la misma configuración que un despliegue.
+Corre la suite completa de tests de integración (Testcontainers levanta su propio Postgres por corrida — necesita Docker corriendo, no toca la base de `docker compose`). **332 tests.** Casi todos son de integración reales contra la app completa (`MockMvc` + Spring context), no mocks aislados; unos pocos son unitarios puros, donde no hace falta levantar nada (el generador de contraseñas temporales, el modelo de riesgo). Corren **sin** el perfil `dev`, así que ven la misma configuración que un despliegue.
 
 ## Imagen Docker
 
