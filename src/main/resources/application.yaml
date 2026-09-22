@@ -32,6 +32,11 @@ sad-ucb:
     secret: ${JWT_SECRET:dev-only-insecure-secret-do-not-use-in-production-0123456789}
     access-token-expiration-minutes: 30
     refresh-token-expiration-days: 7
+  tokens:
+    # Purga de token_revocado: borra las revocaciones de tokens que ya vencieron, que no aportan
+    # nada porque a un token vencido lo rechaza igual la validación de la firma. Sin esto la tabla
+    # solo crece. De madrugada porque lo que se gana es espacio, no corrección.
+    purga-cron: ${SAD_UCB_TOKENS_PURGA_CRON:0 30 3 * * *}
   storage:
     tipo: ${SAD_UCB_STORAGE_TIPO:local}
     max-tamano-bytes: 26214400

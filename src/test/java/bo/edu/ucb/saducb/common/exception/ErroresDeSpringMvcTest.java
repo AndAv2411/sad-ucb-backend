@@ -145,4 +145,31 @@ class ErroresDeSpringMvcTest {
 				.getContentAsString();
 		return JsonPath.read(body, "$.accessToken");
 	}
+
+	/**
+	 * El idioma de los mensajes de validación es una propiedad del sistema, no de quien llama.
+	 *
+	 * <p>Hibernate Validator traduce según el idioma del pedido, y Spring lo toma del header
+	 * {@code Accept-Language}. Hasta el 2026-09-21 eso significaba que un navegador en inglés recibía
+	 * "size must be between 0 and 200" dentro de una interfaz que está entera en español. No se
+	 * notaba en desarrollo porque el respaldo es el idioma de la JVM, y acá es español; en Cloud Run,
+	 * que arranca en inglés, habría salido en inglés siempre.
+	 *
+	 * <p>El test manda el header a propósito: sin él, pasaría igual estando el defecto presente.
+	 */
+	@Test
+	void losMensajesDeValidacionSonSiempreEnEspanol() throws Exception {
+		String token = crearAdministradorYObtenerToken();
+
+		mockMvc.perform(post("/api/v1/usuarios")
+						.header("Authorization", "Bearer " + token)
+						.header("Accept-Language", "en-US")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"nombre":"%s","email":"a@ucb.edu.bo","password":"clave12345","rolSistema":"USUARIO"}"""
+								.formatted("a".repeat(151))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("tamaño")))
+				.andExpect(jsonPath("$.detail").value(not(containsString("must be"))));
+	}
 }

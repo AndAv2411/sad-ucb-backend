@@ -74,10 +74,29 @@ public class AuthService {
 		return emitirPar(usuario);
 	}
 
+	/**
+	 * Cierra la sesión de <b>este</b> dispositivo: revoca el access token y también el refresh token
+	 * de su mismo par.
+	 *
+	 * <p>Hasta el 2026-09-21 revocaba solo el access, y el refresh seguía canjeable en
+	 * {@code /auth/refresh} durante los siete días de su vida. O sea que "cerrar sesión" no cerraba
+	 * la sesión: alcanzaba con un refresh para volver a entrar. Los tests no lo veían porque
+	 * {@code logoutRevocaElAccessToken} comprobaba justamente lo único que sí funcionaba.
+	 *
+	 * <p>Se revocan los dos jti y <b>no</b> se incrementa {@code tokenGeneracion}, que sería la forma
+	 * fácil de matar todo: eso cerraría también las sesiones de los demás dispositivos de esa
+	 * persona, que no es lo que nadie espera al pulsar "cerrar sesión" acá. Para eso está cambiar la
+	 * contraseña, que sí lo hace a propósito.
+	 */
 	@Transactional
 	public void logout(String accessToken) {
 		Claims claims = jwtService.validarYObtenerClaims(accessToken, TipoToken.ACCESS);
 		revocar(claims);
+
+		JwtService.RefreshEnlazado refresh = jwtService.obtenerRefreshEnlazado(claims);
+		if (refresh != null) {
+			revocarJti(jwtService.obtenerUsuarioId(claims), refresh.jti(), refresh.expiraEn());
+		}
 	}
 
 	@Transactional
@@ -124,15 +143,36 @@ public class AuthService {
 				"USUARIO_PASSWORD_DEFINIDA", Map.of("usuarioId", usuario.getId(), "trasReseteo", veniaDeUnReseteo));
 	}
 
+	/**
+	 * El refresh se genera <b>primero</b> para poder grabarlo dentro del access token: es lo que
+	 * después le permite a {@code logout} revocar los dos. Ver {@code JwtService.CLAIM_REFRESH_JTI}.
+	 */
 	private TokenResponse emitirPar(Usuario usuario) {
-		TokenGenerado access = jwtService.generarAccessToken(usuario);
 		TokenGenerado refresh = jwtService.generarRefreshToken(usuario);
+		TokenGenerado access = jwtService.generarAccessToken(usuario, refresh);
 		return new TokenResponse(access.valor(), refresh.valor());
 	}
 
 	private void revocar(Claims claims) {
 		Long usuarioId = jwtService.obtenerUsuarioId(claims);
 		OffsetDateTime expiraEn = claims.getExpiration().toInstant().atOffset(ZoneOffset.UTC);
-		tokenRevocadoRepository.save(new TokenRevocado(usuarioId, claims.getId(), expiraEn));
+		revocarJti(usuarioId, claims.getId(), expiraEn);
+	}
+
+	/**
+	 * Revoca un jti suelto: el del refresh token enlazado, que no viene con {@code Claims} propios
+	 * porque no llega en la petición.
+	 *
+	 * <p>Comprueba antes de insertar porque {@code token_revocado.token_jti} es {@code UNIQUE} y ese
+	 * jti <b>puede estar ya revocado</b>: si alguien renovó la sesión y después cierra sesión con un
+	 * access token viejo que todavía no venció, su refresh enlazado ya se revocó al rotar. Sin esta
+	 * comprobación, ese logout terminaría en una violación de constraint — un 500 en la acción de
+	 * cerrar sesión, que es de las peores para fallar.
+	 */
+	private void revocarJti(Long usuarioId, String jti, OffsetDateTime expiraEn) {
+		if (tokenRevocadoRepository.existsByTokenJti(jti)) {
+			return;
+		}
+		tokenRevocadoRepository.save(new TokenRevocado(usuarioId, jti, expiraEn));
 	}
 }

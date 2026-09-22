@@ -208,4 +208,62 @@ class AlcanceControllerTest {
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/alcance-objetivo").header("Authorization", "Bearer " + token(ajeno.getEmail())))
 				.andExpect(status().isForbidden());
 	}
+
+	// --- Validación de las listas anidadas (equipo y sucursales) --------------------------------
+
+	/**
+	 * Las dos listas de este módulo tenían el mismo defecto que los competidores de la fase 1: se
+	 * declaraban sin {@code @Valid}, así que el {@code @NotBlank} de sus records <b>no se
+	 * evaluaba</b>. Corregido el 2026-09-21; estos dos tests son lo que evita que vuelva.
+	 */
+	@Test
+	void miembroDelEquipoSinNombreDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"objetivoPrincipal":"Auditar","equipo":[{"nombre":"","cargo":"Senior","orden":1}]}"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"));
+	}
+
+	@Test
+	void sucursalSinNombreDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseTiempoRecursoId() + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"presupuesto":1000.00,"moneda":"BOB","sucursales":[{"nombreSucursal":" ","orden":1}]}"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"));
+	}
+
+	/**
+	 * {@code equipo_encargo.cargo} es {@code VARCHAR(100)}. Sin {@code @Size} esto era un 500 crudo
+	 * de Postgres; ahora nombra el campo. Se prueban los dos bordes: 100 justos pasan, 101 no.
+	 */
+	@Test
+	void cargoDelEquipoDemasiadoLargoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		String json = """
+				{"objetivoPrincipal":"Auditar","equipo":[{"nombre":"Ana","cargo":"%s","orden":1}]}""";
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json.formatted("a".repeat(100))))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json.formatted("a".repeat(101))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("cargo")));
+	}
 }

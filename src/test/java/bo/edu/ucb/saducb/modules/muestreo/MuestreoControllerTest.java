@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.modules.muestreo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -518,5 +520,29 @@ class MuestreoControllerTest {
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.materialidadEjecucion").value(700.00));
+	}
+
+	/**
+	 * El vocabulario del enum se valida en el borde HTTP: "MEDIO" no existe (es ALTO/MODERADO/BAJO).
+	 *
+	 * <p>Este caso se reportó como un 500 el 2026-09-09, pero dejó de serlo el 2026-09-11, cuando
+	 * GlobalExceptionHandler ganó el manejo de HttpMessageNotReadableException. El test entra recién
+	 * ahora porque la corrección nunca se fijó para este endpoint, y la deuda siguió anotada dos
+	 * semanas de más: sin un test, "ya está arreglado" es una creencia, no un hecho. Hermano de
+	 * RiesgoControllerTest.nivelDeRiesgoInvalidoDevuelve400, que cubre el mismo valor en otro módulo.
+	 */
+	@Test
+	void riesgoIncorreccionMaterialInvalidoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":500.00,"riesgoIncorreccionMaterial":"MEDIO","version":null}"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Cuerpo inválido"))
+				// El valor recibido no se repite en la respuesta (criterio del 2026-09-16).
+				.andExpect(jsonPath("$.detail").value(not(containsString("MEDIO"))));
 	}
 }

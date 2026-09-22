@@ -345,4 +345,76 @@ class ConocimientoControllerTest {
 		copiaB.setSectorEconomico("Editado por B (stale)");
 		assertThrows(OptimisticLockingFailureException.class, () -> entornoExternoRepository.save(copiaB));
 	}
+
+	// --- Validación de la lista anidada de competidores -----------------------------------------
+
+	/**
+	 * {@code CompetidorDto.razonSocial} está anotado {@code @NotBlank} desde el baseline, pero hasta
+	 * el 2026-09-21 <b>esa regla no se estaba evaluando</b>: la lista se declaraba
+	 * {@code List<CompetidorDto>} sin {@code @Valid}, y Bean Validation no baja a los records
+	 * anidados sin esa cascada. Se podía guardar un competidor sin nombre.
+	 *
+	 * <p>Va antes que los tests de largo a propósito: una anotación que no corre es peor que una que
+	 * falta, porque el código afirma que la regla está.
+	 */
+	@Test
+	void competidorSinRazonSocialDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"sectorEconomico":"Retail","competidores":[{"razonSocial":"  ","orden":1}]}"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"));
+	}
+
+	/**
+	 * El otro lado de la misma cascada: {@code entorno_externo_competidor.razon_social} es
+	 * {@code VARCHAR(200)} y Postgres no recorta, rechaza. Sin {@code @Size} eso salía como un 500
+	 * crudo que no le decía nada a nadie.
+	 *
+	 * <p>Se prueban los dos bordes, como en {@code AuthControllerTest}: 200 justos pasan, 201 no.
+	 */
+	@Test
+	void razonSocialDeCompetidorDemasiadoLargaDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		String json = """
+				{"sectorEconomico":"Retail","competidores":[{"razonSocial":"%s","orden":1}]}""";
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json.formatted("a".repeat(200))))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json.formatted("a".repeat(201))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("razonSocial")));
+	}
+
+	/**
+	 * Los campos {@code TEXT} no producen ningún 500 —Postgres acepta lo que le manden—, así que este
+	 * tope es de cordura, no de esquema: sin él, cualquiera puede mandarle megabytes de texto a la
+	 * API salteándose la interfaz. El número es el mismo que el frontend ya aplica en
+	 * {@code schemas/limites.ts}, para que los dos lados digan lo mismo.
+	 */
+	@Test
+	void textoLibreDeMasDe5000CaracteresDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"sectorEconomico":"%s"}""".formatted("a".repeat(5001))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Error de validación"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("sectorEconomico")));
+	}
 }

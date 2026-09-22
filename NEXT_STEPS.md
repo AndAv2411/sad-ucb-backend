@@ -467,9 +467,10 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 
 Anota aquí lo que se dejó a medias para no olvidarlo.
 
+- [x] ~~`token_revocado` crece sin límite~~ — **hecho el 2026-09-21, el mismo día que se anotó.** `PurgaTokensRevocados` (`@Scheduled`, cron diario de madrugada, configurable por `SAD_UCB_TOKENS_PURGA_CRON`) borra las filas cuyo `expira_en` ya pasó, con un borrado masivo (`@Modifying @Query`) y no un `deleteBy...` derivado, que cargaría cada fila para nada. Verificado contra la base de desarrollo real: 50 filas vencidas esperando la próxima corrida. Tres tests fijan lo que importa: que borre lo vencido, que **no** toque una revocación vigente (borrar de más le devolvería validez a un token que alguien cerró), y que correrla dos veces seguidas sea inofensivo (el cron puede solaparse)
 - [ ] **Decidir si registro e invitaciones deben dejar de confirmar qué correos tienen cuenta** (2026-09-16). `EmailYaRegistradoException` ("Ya existe un usuario registrado con el email…") en `POST /auth/register` y `UsuarioNoEncontradoPorEmailException` ("No existe una cuenta con el correo…") al invitar permiten averiguar qué correos están registrados. Se dejó igual a propósito: cambiarlo afecta cómo funcionan esas dos pantallas, así que es una decisión de producto del usuario, no un cambio de redacción
-- [ ] **La tabla `mpa` del baseline quedó sin uso** (2026-09-16): el estado del MPA se deriva de la fase y se borraron su entidad y su repositorio. Las filas existentes no se leen. Quitarla necesita una migración nueva, que requiere el visto bueno del usuario; mientras tanto no molesta (`ddl-auto: validate` solo valida tablas mapeadas)
-- [ ] Los errores de Bean Validation salen con el mensaje por defecto en inglés ("must be less than or equal to 100"). No exponen nada interno. Si se traducen, **mantener el formato `campo: mensaje` separado por `;`**, que el frontend parsea para marcar cada campo
+- [x] ~~**La tabla `mpa` del baseline quedó sin uso**~~ — **borrada el 2026-09-21** (`V23__eliminar_tabla_mpa.sql`, `DROP TABLE mpa`). Confirmado antes de borrar que ninguna clase la mapea y que sus 6 filas no aportaban nada que `fase.estado` no reconstruya. Verificado contra la base de desarrollo real (no solo Testcontainers): Flyway aplicó la V23 sin errores, la tabla ya no existe (`to_regclass('public.mpa')` da `NULL`), y el backend arrancó sano. 297 tests
+- [x] ~~Los errores de Bean Validation salen con el mensaje por defecto en inglés~~ — **corregido el 2026-09-21** (`config/ValidacionConfig.java`). El diagnóstico original estaba incompleto y por eso convenía mirarlo antes de traducir nada: Hibernate Validator **sí trae los mensajes en español**, pero elige el idioma según el header `Accept-Language` de quien llama, con el idioma de la JVM como respaldo. O sea que la misma petición devolvía "el tamaño debe estar entre 0 y 200" o "size must be between 0 and 200" según el navegador, y en una máquina de desarrollo en español parecía que todo estaba bien — en Cloud Run, que arranca en inglés, habría salido en inglés siempre. Se fija el idioma con un `MessageInterpolator` que ignora el locale del pedido: un solo lugar, y cubre también las restricciones que se agreguen después. El formato `campo: mensaje` separado por `;` **no cambió** — el frontend lo sigue parseando igual. Fijado por `ErroresDeSpringMvcTest.losMensajesDeValidacionSonSiempreEnEspanol`, que manda `Accept-Language: en-US` a propósito, porque sin ese header el test pasaría aun con el defecto presente.
 - [x] ~~Validar todo el `pom.xml` contra Maven Central~~ — resuelto 2026-08-31: las 5 dependencias con versión fijada a mano (`springdoc-openapi-starter-webmvc-ui:3.1.0`, `jjwt-*:0.12.6`, `google-cloud-storage:2.42.0`, `poi-ooxml:5.4.0`, `caffeine:3.1.8`) existen y son resolubles — confirmado contra `repo1.maven.org/.../maven-metadata.xml` de cada una. El resto no tiene versión propia (la gestiona el BOM de `spring-boot-starter-parent:4.1.0`). Gaps frente a la última versión real: springdoc al día; jjwt/poi/caffeine un minor atrás; `google-cloud-storage` bastante atrás (2.42.0 vs 2.72.0, pero nunca se probó contra un bucket real, ver el ítem de deuda técnica de GCS). Decisión: no actualizar sin una razón concreta — todo funciona y está probado con las versiones actuales, y subir de versión cerca del deadline es riesgo sin beneficio claro
 - [x] ~~Definir la escala de nota en `evaluacion`~~ — resuelto 2026-08-28 (escala 0-100) e implementado en el Sprint 7A: migración `V5` amplía `nota` a `NUMERIC(5,2)` y agrega el `CHECK`
 - [x] ~~Confirmar con el Dr. Mendoza la fórmula del intervalo de muestreo~~ — resuelto 2026-08-26 analizando tres Excel reales de la cátedra (dos casos prácticos de MUM + un ejemplo de ranking aleatorio); ver detalle en la sección del Sprint 6 arriba
@@ -1257,3 +1258,118 @@ por este caso sería desproporcionado.
 inventa en `POST /usuarios` (una línea, cierra el mismo agujero, pero cambia el alta y no es lo que
 se pidió), y el vencimiento de la contraseña temporal — sin correo, "venció" y "pedile otra al
 administrador" son la misma cosa.
+
+**Dos correcciones del 21 de septiembre, las dos señaladas por el usuario leyendo la pantalla.**
+
+1. **Voseo en tres textos de cara al usuario.** El módulo nació con *"vas a tener que comunicársela
+   vos"* en el diálogo de confirmación del frontend, *"por acá"* en el 409 de cuenta propia y *"vas
+   a tener que"* en el aviso al afectado. La convención del proyecto es español neutro, tuteo,
+   nunca voseo (§15 de `HANDOFF.md`) — y esa nota ya advertía que **no hay test ni lint que lo
+   atrape**. Se cumplió la advertencia: no lo cazó nada automático. Quedó anotado ahí que la
+   convención se sostiene solo con revisión deliberada al cerrar cada módulo, y que los mensajes de
+   `NotificacionService` son los más fáciles de olvidar porque no son errores.
+
+2. **El aviso al afectado pedía algo ya hecho.** Decía *"La próxima vez que entres tendrás que
+   definir una nueva"*, y es **imposible de leer antes de haberlo hecho**: con la marca puesta,
+   `GET /notificaciones` cae en el 403 del filtro, y la única pantalla a la que el frontend deja
+   llegar no tiene campana. Para cuando alguien abre su bandeja ya definió la suya, así que la
+   instrucción en futuro sonaba a pendiente inexistente. Ahora dice *"X restableció tu contraseña.
+   Si no lo pediste, avisa a un administrador"* — un hecho más una salida, que es para lo que el
+   aviso existe realmente: no guiar a nadie (de eso ya se encarga el candado, por la fuerza) sino
+   ser el hilo del que tirar ante un restablecimiento que nadie pidió. El test lo fija en las tres
+   direcciones: que nombre el hecho, que dé la salida y que **no** diga "tendrás que" ni "próxima
+   vez". El porqué quedó en `HANDOFF.md` §10, porque es de las cosas que alguien deshace sin querer
+   al "mejorar" un texto.
+
+**Señalado y no hecho:** la pantalla de definir contraseña dice *"Un administrador restableció tu
+contraseña"*, en genérico. Nombrar **quién** sería el primer momento en que alguien podría notar
+algo raro —antes que la notificación—, pero pide exponer en `/auth/me` quién hizo el último
+restablecimiento, y eso hoy no está. Queda como opción, no como supuesto.
+
+---
+
+## Sesión 21 de septiembre de 2026 — dos deudas técnicas, y una tercera que no estaba anotada
+
+A pedido del usuario, tras repasar el registro de deuda. De las dos que se atacaron, **una ya estaba
+resuelta** y la otra resultó más chica de lo anotado; lo que sí apareció fue un defecto silencioso
+que nadie había visto.
+
+### El logout no cerraba la sesión (la única deuda 🔴)
+
+Revocaba solo el access token; el refresh seguía canjeable siete días. El detalle, el porqué del
+enfoque y los casos borde están en `HANDOFF.md` §10, nota del 2026-09-21. Lo que vale recordar acá:
+
+- **Se resolvió sin cambiar el contrato ni la base**, grabando dentro del access token cuál es su
+  refresh (claims `rjti`/`rexp`). La pieza que lo hizo posible ya existía y estaba sin usar:
+  `TokenGenerado` devuelve el `jti` desde siempre, y `emitirPar` lo tiraba.
+- **Sobrevivió tanto porque había un test verde que miraba la mitad correcta.**
+  `logoutRevocaElAccessToken` comprobaba justamente lo único que sí funcionaba. Es el mejor ejemplo
+  que tenemos de que la cobertura no es lo mismo que la garantía.
+
+### Los 500 que debían ser 400 — y el defecto que escondían
+
+- **`@Size` faltante:** al ir a cubrir "todos los DTO con columnas `VARCHAR`" resultó que muestreo,
+  materialidad y riesgo **ya los tenían**, coincidiendo con el DDL. Lo único que faltaba eran los
+  cinco campos de los tres records anidados.
+- **El hallazgo serio, que no estaba en ninguna lista:** las tres listas de las fases 1 y 2
+  (`competidores`, `equipo`, `sucursales`) se declaraban **sin `@Valid`**, y Bean Validation no baja
+  a los records anidados sin esa cascada. O sea que los `@NotBlank` que esos records tienen **desde
+  el baseline nunca se estaban evaluando**: se podía guardar un competidor sin nombre. Los tests se
+  escribieron antes del arreglo para verlos fallar, y los tres modos de falla quedaron registrados:
+  **200** (la regla muerta), **500** (la deuda anotada) y **200** (sin tope en los `TEXT`).
+- **Tope de 5000 en los campos `TEXT`**, por decisión del usuario. No evita ningún 500 —Postgres
+  acepta lo que le manden— sino que cierra el hueco de mandar megabytes salteándose la interfaz.
+  Vive en `common/Limites.java`, que es el primer lugar del backend donde un largo compartido se
+  puede auditar de un vistazo; los de columna siguen como literal al lado de su campo.
+- **El enum del muestreo ya estaba arreglado.** El reporte era del 2026-09-09 y el handler de
+  `HttpMessageNotReadableException` entró el 2026-09-11. Solo faltaba el test que lo fijara para ese
+  endpoint; la deuda llevaba dos semanas anotada de más.
+
+**Es la segunda vez en dos días que una deuda anotada resulta estar resuelta** (la anterior fue
+`estructura_propiedad`, que figuraba a la vez como hecha y como pendiente). Vale revisar el resto de
+la lista contra el código antes de estimar trabajo a partir de ella.
+
+**Verificación: 293 tests, 0 fallos** (263 al empezar el día). El ensayo del frontend pasó de 123 a
+**124/124**: la línea del refresh token tras el logout era una nota informativa desde el 2026-09-16
+y ahora es una comprobación.
+
+**Adenda del mismo día — el idioma de los mensajes de validación.** Salió de preguntarse si quedaba
+algo *roto* en el código, no pendiente. Sí quedaba, y era consecuencia directa de lo de recién: al
+convertir varios 500 en 400, esos mensajes de Bean Validation pasaron a verse mucho más, y su idioma
+**dependía del navegador de quien llamara** (`Accept-Language`), con el idioma de la JVM como
+respaldo. Comprobado contra el backend corriendo: el mismo `PUT` devolvía *"el tamaño debe estar
+entre 0 y 200"* sin el header y *"size must be between 0 and 200"* con `Accept-Language: en-US`.
+
+Lo que lo hace interesante como caso: **en una máquina de desarrollo configurada en español no se
+ve**. El respaldo era el idioma correcto por casualidad. En Cloud Run, que arranca en inglés, habría
+salido en inglés siempre y para todos — un defecto que solo aparece al desplegar. Y la deuda estaba
+anotada con el diagnóstico equivocado ("salen en inglés"), que habría llevado a traducir a mano
+mensajes que ya venían traducidos.
+
+Corregido en `config/ValidacionConfig.java` con un `MessageInterpolator` que ignora el locale del
+pedido. **294 tests.**
+
+---
+
+## Sesión 21 de septiembre de 2026 (tercera parte) — las tres deudas restantes
+
+A pedido del usuario, tras confirmar que solo quedaban tres arreglos de código reales (el resto era
+decisión de producto o estaba bloqueado desde afuera): la purga de `token_revocado`, la tabla `mpa`
+sin uso, y (del lado del frontend) que 4.2 perdiera la configuración al cambiar de paso.
+
+- **`PurgaTokensRevocados`** — `@Scheduled`, cron diario de madrugada (`SAD_UCB_TOKENS_PURGA_CRON`),
+  borrado masivo de las filas ya vencidas. Verificado contra la base de desarrollo real: 50 filas
+  esperando. Tres tests, y el que más importa es el que confirma que **no** toca una revocación
+  vigente — borrar de más ahí le devolvería validez a un token que alguien cerró.
+- **Tabla `mpa` borrada** (`V23__eliminar_tabla_mpa.sql`). Antes de tocarla: confirmado que ninguna
+  clase la mapea (`@Table("mpa")` no aparece en ningún lado) y que sus 6 filas no traían nada que
+  `fase.estado` no reconstruya — 4 tenían `estado = NULL`, dato válido del dominio, no huérfano.
+  Verificado contra la base real y no solo Testcontainers: Flyway aplicó la V23, la tabla desapareció
+  y el backend arrancó sano.
+
+**Verificación: 297 tests, 0 fallos.** Frontend **570** (el arreglo de `MuestreoPanel` está de su
+lado). El ensayo contra el backend real: **124/124**, con la base ya en V23.
+
+Con esto, la lista de deuda técnica del backend queda en lo bloqueado desde afuera (GCP, Gemini, el
+servicio de IA) y en lo que es decisión de producto, no código (la enumeración de correos) o
+requisito de tesis pendiente de sprint propio (las pruebas unitarias puras).

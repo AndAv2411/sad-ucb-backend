@@ -191,6 +191,87 @@ class AuthControllerTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	// --- Que cerrar sesión cierre la sesión -----------------------------------------------------
+
+	/** Inicia sesión y devuelve el par entero, que es lo que hace falta para mirar el refresh. */
+	private String[] loguearYObtenerPar(String email) throws Exception {
+		String cuerpo = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(email, PASSWORD)))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return new String[] {JsonPath.read(cuerpo, "$.accessToken"), JsonPath.read(cuerpo, "$.refreshToken")};
+	}
+
+	private void cerrarSesion(String accessToken) throws Exception {
+		mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + accessToken))
+				.andExpect(status().isNoContent());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions refrescar(String refreshToken) throws Exception {
+		return mockMvc.perform(post("/api/v1/auth/refresh")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"refreshToken":"%s"}""".formatted(refreshToken)));
+	}
+
+	/**
+	 * <b>El test que faltaba.</b> Hasta el 2026-09-21 el logout revocaba solo el access token, así
+	 * que el refresh seguía canjeable durante sus siete días de vida: cerrar sesión no cerraba nada,
+	 * alcanzaba un /refresh para volver a entrar.
+	 *
+	 * <p>Sobrevivió tanto porque {@code logoutRevocaElAccessToken} comprueba justo la mitad que sí
+	 * funcionaba. Es un buen recordatorio de que un test verde solo cubre lo que mira.
+	 */
+	@Test
+	void logoutRevocaTambienElRefreshToken() throws Exception {
+		String email = emailUnico();
+		registrarYLoguear(email);
+		String[] par = loguearYObtenerPar(email);
+
+		cerrarSesion(par[0]);
+
+		refrescar(par[1]).andExpect(status().isUnauthorized());
+	}
+
+	/**
+	 * La otra mitad, y la que impide "arreglarlo" incrementando {@code tokenGeneracion}: eso cerraría
+	 * las sesiones de todos los dispositivos de esa persona. Cerrar sesión en el navegador de la
+	 * universidad no puede echarte del teléfono.
+	 */
+	@Test
+	void logoutNoAfectaLaSesionDeOtroDispositivo() throws Exception {
+		String email = emailUnico();
+		registrarYLoguear(email);
+		String[] telefono = loguearYObtenerPar(email);
+		String[] laptop = loguearYObtenerPar(email);
+
+		cerrarSesion(laptop[0]);
+
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + telefono[0]))
+				.andExpect(status().isOk());
+		refrescar(telefono[1]).andExpect(status().isOk());
+	}
+
+	/**
+	 * Caso borde del {@code UNIQUE} de {@code token_revocado}: si alguien renovó la sesión y después
+	 * cierra sesión con el access token <b>viejo</b> (que todavía no venció), el refresh enlazado a
+	 * ese access ya se revocó al rotar. Insertarlo de nuevo sería una violación de constraint, o sea
+	 * un 500 justo al cerrar sesión.
+	 */
+	@Test
+	void logoutDespuesDeRotarElRefreshNoRevienta() throws Exception {
+		String email = emailUnico();
+		registrarYLoguear(email);
+		String[] par = loguearYObtenerPar(email);
+
+		refrescar(par[1]).andExpect(status().isOk());
+
+		cerrarSesion(par[0]);
+	}
+
 	// Cada /refresh emite un refresh token nuevo distinto del anterior (rotación); reusar el viejo ya consumido rechaza con 401.
 	@Test
 	void refreshRotaElTokenYRechazaReuso() throws Exception {

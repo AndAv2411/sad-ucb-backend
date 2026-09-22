@@ -69,8 +69,11 @@ public class AuthController {
 	@SecurityRequirement(name = "bearerAuth")
 	@Operation(
 			summary = "Cerrar sesión",
-			description = "Revoca el access token actual (queda registrado en token_revocado); "
-					+ "usarlo después de esto responde 401.")
+			description = "Revoca el access token actual **y el refresh token de su mismo par**, los dos en "
+					+ "token_revocado: usarlos después de esto responde 401. No hace falta mandar el refresh "
+					+ "token, el servidor sabe cuál es.\n\nCierra solo la sesión de este dispositivo: las que la "
+					+ "misma persona tenga abiertas en otros siguen funcionando. Para cerrarlas todas de una vez "
+					+ "está POST /auth/cambiar-password.")
 	public void logout(HttpServletRequest request) {
 		String header = request.getHeader("Authorization");
 		if (header == null || !header.startsWith(PREFIJO_BEARER)) {
