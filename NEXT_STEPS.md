@@ -8,7 +8,7 @@
 
 ## Estado actual
 
-**Última actualización:** 21 de septiembre de 2026
+**Última actualización:** 22 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
 **Ojo:** el último commit del backend es `8abd540` («Apagar Swagger y el OpenAPI fuera del perfil dev»), con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
@@ -20,7 +20,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 332 tests, 0 fallos.** La migración más alta aplicada es **V25**; la próxima libre es **V26**.
+**Suite completa: 364 tests, 0 fallos.** La migración más alta aplicada es **V28**; la próxima libre es **V29**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1594,3 +1594,193 @@ factor de confiabilidad del MUM. Al revisarlo aparecieron dos problemas:
 
 `FactorConfianzaTest` suma 4 tests unitarios puros. El test existente con "abc" sigue dando 400.
 **332 tests.**
+
+---
+
+### 2026-09-22 — El muestreo, según la NIA 530
+
+El usuario dijo que la forma de manejar el muestreo era confusa y pidió alinearla con la normativa
+internacional, para tamaño de muestra y para selección. Lo era, y por una razón concreta: el
+cuestionario venía del mockup y mezclaba **dos muestreos distintos** con **cuatro campos de texto
+libre que no entraban en ningún cálculo**. El único número que el backend usaba de verdad era el
+factor, y lo tecleaba el auditor copiándolo de una tabla impresa.
+
+**Qué se corrigió, campo por campo:**
+
+- **El factor de confianza ya no se teclea.** Se deriva del riesgo con `-ln(riesgo de aceptación
+  incorrecta)`, redondeado hacia arriba a dos decimales: eso reproduce **exactamente** la tabla de
+  factores de confiabilidad publicada (1 % → 4,61; 5 % → 3,00; 10 % → 2,31; 50 % → 0,70), que es la
+  que el auditor copiaba. Los nueve valores están pinchados uno por uno en
+  `ModeloMuestreoMumTest.elFactorReproduceLaTablaPublicada`: si ese test se cae, el número que
+  muestra la pantalla dejó de ser defendible. `FactorConfianza` (y su test) se eliminaron.
+- **El riesgo de aceptación incorrecta sale del modelo de riesgo de auditoría**, `RA / (RIM × ROPS)`
+  con RA = 5 %: el riesgo de incorrección material valorado en 4.3 (alto 100 %, moderado 60 %, bajo
+  30 %) y si hay o no otros procedimientos sustantivos sobre la misma afirmación (100 % o 50 %). Son
+  seis combinaciones, pinchadas en un test parametrizado.
+- **`reduccionRiesgoPruebasControles` se fue: contaba dos veces el mismo alivio.** El riesgo de
+  control ya está dentro del riesgo de incorrección material (inherente × control,
+  `ModeloRiesgoAuditoria`). Preguntarlo de nuevo daba muestras más chicas de lo que la norma admite.
+- **`desviacionesEsperadas` se fue: es de otro muestreo.** Una tasa de desviaciones pertenece al
+  muestreo de **atributos**, que sirve para pruebas de controles; este módulo hace pruebas de
+  detalle sobre saldos. No se usaba en ningún cálculo, y estar ahí sugería que sí. Si algún día se
+  implementan pruebas de controles, es una tabla aparte, no un campo de esta.
+- **`incorreccionEsperada` es nueva**, y entra ampliada por el **factor de expansión** (tabla del
+  AICPA, escrita entera porque no tiene forma cerrada). Antes la fórmula solo servía para el caso de
+  esperar cero errores. Si lo esperado, ampliado, llega a la materialidad de ejecución, se rechaza
+  **al guardar** el cuestionario —no al ejecutarlo—, con un mensaje que dice qué hacer.
+- **`valorMonetarioPoblacion` se fue, y este era un bug de verdad.** El auditor tecleaba a mano el
+  valor de una población que el sistema ya había importado y sumado. Si los dos números no
+  coincidían, el tamaño se calculaba sobre uno y la selección recorría el otro: con un valor
+  tecleado mayor al real, la muestra salía **con menos elementos de los calculados** y nadie se
+  enteraba. Ahora el valor sale de los elementos importados, separando lo que es partida específica
+  (examen al 100 %, no es muestreo) de la población que sí se sortea.
+
+**La selección** pasó a una sola pasada sobre la población (antes recorría la población una vez por
+cada posición de la muestra: con 20 000 filas y 500 posiciones, diez millones de comparaciones), y
+ahora guarda el **arranque aleatorio**: con él y el intervalo, la muestra ejecutada se reconstruye
+dos años después, que es lo que pide la NIA 230. También se arregló que marcar partidas específicas
+**no** invalidaba la muestra ya ejecutada, aunque le cambiara la población por debajo.
+
+**Contrato nuevo** (`V26__muestreo_nia_530.sql`, ruptura limpia decidida con el usuario): el
+cuestionario queda en cuatro decisiones más la justificación, y el `GET` devuelve dos bloques
+derivados, `calculo` (cómo sale el tamaño, paso por paso) y `ejecucion` (la corrida, si la hay). La
+pantalla de configuración del frontend (Figura 33) **hay que rehacerla**; el contrato está escrito
+en `GUIA_ENDPOINTS_FRONTEND.md`.
+
+**Pendiente de validar con el Dr. Mendoza:** el mapeo de niveles de riesgo a porcentajes (100/60/30)
+y el 50 % de otros procedimientos sustantivos. Son los valores habituales de la literatura y es
+criterio profesional, no una cuenta: están en un solo lugar (`ModeloMuestreoMum`) por si hay que
+moverlos. La **evaluación** de los resultados de la muestra —proyectar las incorrecciones
+encontradas, NIA 530 ¶14-15— sigue sin implementarse: es la otra mitad de la norma y el siguiente
+paso natural de este módulo.
+
+`ModeloMuestreoMumTest` suma 21 tests unitarios puros (sin Spring: son cuentas).
+`MuestreoControllerTest` queda en 26.
+
+**Simplificación, el mismo día (`V27__muestreo_una_sola_fuente.sql`).** El usuario pidió dejar solo los
+campos que valen. La V26 guardaba cuatro columnas para describir una corrida ejecutada
+(`valor_poblacion_sujeta_muestreo`, `intervalo_muestreo_calculado`, `tamano_muestra`,
+`arranque_aleatorio`), y tres de las cuatro son **derivadas** de datos que ya están en la fila.
+Guardarlas no agregaba nada y repetía el patrón que causó el bug que esta misma sesión arregló: dos
+fuentes para el mismo número. Acá ni siquiera pueden separarse, porque cualquier cambio que afecte el
+cálculo ya borra la corrida entera — mientras hay corrida, lo guardado y lo calculado son iguales por
+construcción. Quedó **solo `arranque_aleatorio`**, que es lo único que no se puede recalcular (es el
+azar) y de paso marca que la muestra se ejecutó. `EjecucionMuestreoDto` bajó de 5 campos a 2, y
+`calculo` devuelve el factor de expansión en `null` cuando no se espera ninguna incorrección, que es el
+caso habitual. Diagramas de clases de la tesis actualizados (`docs/tesis/uml/`, los derivados con `/`).
+
+---
+
+### 2026-09-22 — Advertencia antes de subir el MPA
+
+Pedido del usuario: avisar, antes de subir el MPA, si alguna fase anterior sigue etiquetada como
+"Por iniciar". El memorándum de planificación resume el trabajo previo; si la mitad de ese trabajo
+figura como no empezado, el documento dice algo que la propia herramienta contradice.
+
+**Dónde vive el aviso: en el estado, no en un endpoint nuevo.** `GET /fases/{id}/mpa` ya lo pide la
+pantalla del MPA al cargar, así que `MpaResponse` suma un campo `advertencia`. La pantalla lo tiene
+**antes** de subir nada y sin una llamada de más; y como `POST /mpa/final` devuelve ese mismo objeto,
+el aviso vuelve también después, para quien entró directo a subir el archivo sin mirar la pantalla.
+
+**Es advertencia, no bloqueo** (y está escrito en el javadoc de `AdvertenciaFasesPrevias`, para que
+no se "corrija" más adelante): hay motivos legítimos para adelantar el MPA —un equipo que documenta
+en otro orden, una sub-fase que no aplica al encargo— y el sistema no está para decidir eso. La
+subida funciona igual; hay un test que lo fija.
+
+**Detalles que importan:**
+
+- `advertencia` es `null` cuando no hay nada pendiente, no una lista vacía: la pantalla pregunta una
+  sola cosa.
+- "Por iniciar" es `estado IS NULL`, no un cuarto valor del enum. Una sub-fase **preparada** ya no
+  entra al aviso aunque no esté aprobada: es trabajo hecho y entregado. Una **observada** tampoco —
+  alguien la trabajó y el revisor la devolvió, que es un problema distinto del que este aviso señala.
+- El `mensaje` viene armado del servidor y nombra hasta **tres** sub-fases; de ahí en adelante manda
+  el número. Con un proyecto recién creado son diez, y enumerarlas todas da un aviso que nadie
+  termina de leer. La lista completa viaja igual en `fases`.
+- `FaseService.previasPorIniciar` quedó genérico (cualquier sub-fase puede mirar hacia atrás), pero
+  el texto del mensaje vive en `MpaService`, que es de quien es el criterio.
+
+`MpaControllerTest` suma 5 tests: las 10 pendientes de un proyecto nuevo, que la subida no se
+bloquea, que una fase preparada sale del aviso, que sin pendientes no hay advertencia, y el singular
+del mensaje con una sola pendiente.
+
+**357 tests.**
+
+---
+
+### 2026-09-22 — Rangos de fecha: que no se puedan ni elegir
+
+Pedido del usuario: los intervalos inválidos ya se rechazaban al guardar, pero avisar recién ahí le
+hace perder el tiempo a quien ya eligió las dos fechas. Que el calendario no deje elegirlas.
+
+**La parte del backend.** La sub-fase 2.2 (Tiempo y recursos) **no validaba ninguna de sus cinco
+fechas**: un fin anterior al inicio entraba, quedaba guardado, y el borrador del MPA lo imprimía tal
+cual. Ahora `TiempoRecursoService` valida los dos rangos —el del encargo y el del trabajo de campo—
+y responde 400 "Fechas inválidas". El proyecto ya lo hacía desde el baseline
+(`ProyectoService.validarFechas`).
+
+La regla vive en los dos lados a propósito: lo que solo valida el cliente no está validado. La
+pantalla evita el viaje perdido; el backend evita el dato malo.
+
+**Dos decisiones del usuario, para no inventar reglas:**
+
+- **Solo los dos pares.** Que el trabajo de campo caiga dentro del período del encargo, o que la
+  reunión de cierre venga después, parece razonable pero es una suposición sobre cómo trabaja cada
+  equipo. Una regla que el sistema impone sin que nadie la haya pedido es un obstáculo, no una
+  ayuda. Lo único que no puede pasar es que un rango termine antes de empezar.
+- **Una fecha sola es válida.** Inicio sin fin, o al revés: la pantalla se llena de a poco y guardar
+  a medias es normal. Solo se comparan cuando están las dos.
+
+`AlcanceControllerTest` suma 3 tests: los dos pares invertidos, y uno que fija lo que **no** se
+valida (fechas sueltas y órdenes poco habituales se guardan sin error).
+
+**La parte del frontend** (repo `sad-ucb-frontend`, con autorización del usuario) está en su propio
+`NEXT_STEPS.md`: los cuatro rangos de la aplicación —proyecto nuevo, editar proyecto, 2.2 y el
+filtro de la bitácora— ahora se limitan entre sí con `:min-date` / `:max-date`. 11 tests nuevos.
+
+**360 tests.**
+
+**352 tests.**
+
+---
+
+### 2026-09-22 — Solo el autor borra su evidencia, y es borrado lógico
+
+Pedido del usuario: si un usuario sube un documento en cualquier apartado que lo permita, cualquier
+otro usuario podía borrarlo. Pidió que solo pueda borrarlo quien lo subió, y que el borrado sea
+lógico, no físico.
+
+Confirmado el bug: `DELETE /evidencias/{id}` solo exigía `esMiembroDeEvidencia` —ser miembro del
+**proyecto**, sin mirar quién subió el archivo—. Cualquier SENIOR, JUNIOR, GERENTE o SUPERVISOR
+podía borrar lo que hubiera subido cualquier otro miembro. El `@proyectoSecurity` de `diccionario`
+(la biblioteca de plantillas/normativa, ADMINISTRADOR-only para subir y borrar) no tiene este
+problema, así que quedó fuera del alcance.
+
+**Autoría** (`ProyectoSecurity.esAutorDeEvidencia`, mismo patrón que `esInvitado`): compara
+`evidencia.subidoPor` contra el usuario autenticado. El `@PreAuthorize` del DELETE ahora exige
+`esMiembroDeEvidencia AND esAutorDeEvidencia`. Sin excepción por rol —ni GERENTE/SUPERVISOR
+(revisor) ni ADMINISTRADOR—: ninguna se pidió, y con el borrado ya lógico un archivo mal subido no
+queda atrapado para siempre si hiciera falta revisarlo por otra vía.
+
+**Borrado lógico** (`V28__evidencia_borrado_logico.sql`): `evidencia` suma `eliminado_en` (NULL =
+vigente, mismo criterio que `fase.estado` NULL = "Por iniciar") y `eliminado_por`. `eliminar()` ya
+no llama a `storageService.borrar()` ni a `evidenciaRepository.delete()` — marca las dos columnas y
+nada más. El archivo original **no se toca** en el storage.
+
+Las consultas existentes se adaptaron para que una evidencia borrada desaparezca de todos lados
+igual que antes desaparecía con el borrado físico:
+
+- `EvidenciaRepository.buscar()` (el listado del proyecto, y los anexos del borrador del MPA que
+  reutilizan el mismo método) suma `AND e.eliminadoEn IS NULL`.
+- `obtenerEvidencia()` (usado por descargar y por borrar) pasa a `findByIdAndEliminadoEnIsNull`:
+  descargar o volver a borrar una evidencia ya borrada da 404, igual que si nunca hubiera existido.
+
+`EvidenciaControllerTest` suma 5 tests (otro miembro no puede, un revisor tampoco, un ajeno al
+proyecto tampoco, borrar dos veces da 404 la segunda vez) y el test de ciclo de vida existente
+ahora comprueba también que, tras borrar, descargar da 404 y la fila sigue viva con el rastro de
+quién y cuándo.
+
+**La parte del frontend** está en el `NEXT_STEPS.md` de `sad-ucb-frontend`: el botón de borrar ya
+no aparece si no sos el autor, en las tres pantallas que lo muestran.
+
+**364 tests.**

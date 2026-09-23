@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
+import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
@@ -47,6 +49,9 @@ class EvidenciaControllerTest {
 	@Autowired
 	private FaseRepository faseRepository;
 
+	@Autowired
+	private EvidenciaRepository evidenciaRepository;
+
 	private Usuario crearUsuario() {
 		Usuario usuario = new Usuario();
 		usuario.setNombre("Usuario Evidencia");
@@ -70,7 +75,7 @@ class EvidenciaControllerTest {
 		return JsonPath.read(body, "$.accessToken");
 	}
 
-	private record Escenario(String token, Long faseId, Long proyectoId) {
+	private record Escenario(String token, Long faseId, Long proyectoId, Long usuarioId) {
 	}
 
 	private Escenario armarEscenario() throws Exception {
@@ -90,7 +95,7 @@ class EvidenciaControllerTest {
 				.getContentAsString();
 		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
 		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
-		return new Escenario(token, fases.get(4).getId(), proyectoId); // fase 3.1 = cuestionario_ci
+		return new Escenario(token, fases.get(4).getId(), proyectoId, usuario.getId()); // fase 3.1 = cuestionario_ci
 	}
 
 	// Ciclo de vida completo de un archivo: subir (multipart), aparece en el listado del proyecto, se descarga
@@ -129,6 +134,15 @@ class EvidenciaControllerTest {
 
 		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.length()").value(0));
+
+		// Borrado lógico (2026-09-22): descargarla da 404 igual que si nunca hubiera existido...
+		mockMvc.perform(get("/api/v1/evidencias/" + evidenciaId + "/download").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNotFound());
+
+		// ...pero la fila sigue ahí, con el rastro de quién y cuándo, y el archivo nunca se tocó en el storage.
+		Evidencia borrada = evidenciaRepository.findById(evidenciaId).orElseThrow();
+		assertThat(borrada.getEliminadoEn()).isNotNull();
+		assertThat(borrada.getEliminadoPor()).isEqualTo(e.usuarioId());
 	}
 
 	// contexto=FLUJOGRAMA (fase 3.2) es el mismo código genérico que cuestionario_ci — se prueba
@@ -410,4 +424,110 @@ class EvidenciaControllerTest {
 		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.length()").value(1));
 	}
+
+	// --- Borrado lógico, solo el autor (2026-09-22) --------------------------------------------
+
+	/**
+	 * Otro miembro del mismo proyecto —no quien la subió— no puede borrar la evidencia: 403. Antes bastaba con
+	 * ser miembro; ahora hace falta además ser el autor.
+	 */
+	@Test
+	void otroMiembroNoPuedeBorrarUnaEvidenciaAjena() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "x.pdf", "application/pdf", "x".getBytes());
+		String subida = mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long evidenciaId = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		Usuario otroMiembro = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SENIOR\"}".formatted(otroMiembro.getId())));
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + token(otroMiembro.getEmail())))
+				.andExpect(status().isForbidden());
+
+		// Y sigue vigente: ni se borró ni se marcó.
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	/**
+	 * Ni un revisor (GERENTE) del mismo proyecto puede borrar la evidencia de otro: la regla no tiene excepción
+	 * de rol, a propósito (ver el javadoc de {@code ProyectoSecurity.esAutorDeEvidencia}).
+	 */
+	@Test
+	void unRevisorTampocoPuedeBorrarUnaEvidenciaAjena() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "x.pdf", "application/pdf", "x".getBytes());
+		String subida = mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long evidenciaId = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		Usuario revisor = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())));
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + token(revisor.getEmail())))
+				.andExpect(status().isForbidden());
+	}
+
+	/** Un usuario ajeno al proyecto (ni miembro, ni mucho menos autor) recibe 403 al intentar borrar. */
+	@Test
+	void unUsuarioAjenoAlProyectoRecibe403AlBorrar() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "x.pdf", "application/pdf", "x".getBytes());
+		String subida = mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long evidenciaId = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		Usuario ajeno = crearUsuario();
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + token(ajeno.getEmail())))
+				.andExpect(status().isForbidden());
+	}
+
+	/** Borrar dos veces la misma evidencia: la primera funciona, la segunda da 404 — ya no está vigente. */
+	@Test
+	void borrarDosVecesLaMismaEvidenciaDa404LaSegundaVez() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "x.pdf", "application/pdf", "x".getBytes());
+		String subida = mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long evidenciaId = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNotFound());
+	}
+
 }

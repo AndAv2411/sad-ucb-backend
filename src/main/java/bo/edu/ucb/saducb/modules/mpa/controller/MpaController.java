@@ -41,7 +41,9 @@ public class MpaController {
 	@Operation(
 			summary = "Ver el estado del MPA",
 			description = "bloqueado=true mientras la sub-fase esté PREPARADO o APROBADO; fechaBloqueo es cuándo se "
-					+ "preparó. Una observación del revisor lo desbloquea. Nunca 404.")
+					+ "preparó. Una observación del revisor lo desbloquea. Nunca 404. Trae también advertencia: las "
+					+ "sub-fases anteriores que siguen en «Por iniciar», con el mensaje ya armado, o null si no hay "
+					+ "ninguna. Es un aviso, no un bloqueo: la pantalla lo muestra antes de subir la versión final.")
 	public MpaResponse obtenerEstado(@PathVariable Long id) {
 		return mpaService.obtenerEstado(id);
 	}
@@ -64,7 +66,8 @@ public class MpaController {
 	@Operation(
 			summary = "Subir la versión final del MPA",
 			description = "No bloquea nada: se pueden subir y borrar versiones hasta preparar la sub-fase. Con la "
-					+ "sub-fase PREPARADO responde 409 (MPA bloqueado).")
+					+ "sub-fase PREPARADO responde 409 (MPA bloqueado). Devuelve el mismo estado que el GET, "
+					+ "advertencia incluida.")
 	public MpaResponse subirFinal(
 			@PathVariable Long id, @RequestParam MultipartFile archivo, @AuthenticationPrincipal CustomUserDetails principal) {
 		return mpaService.subirFinal(id, archivo, principal.getUsuario().getId());

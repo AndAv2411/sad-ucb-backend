@@ -15,6 +15,13 @@ import java.time.OffsetDateTime;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * El muestreo de la sub-fase 4.2: la poblacion importada, el cuestionario de la NIA 530 y la corrida ejecutada.
+ *
+ * <p>Los tres bloques, en ese orden: lo que trajo el Excel, lo que decide el auditor, y lo que fija una ejecucion.
+ * Lo que el sistema deriva del cuestionario -riesgo de aceptacion incorrecta, factor de confiabilidad, factor de
+ * expansion- no esta aca a proposito: se calcula en {@code ModeloMuestreoMum} cada vez que hace falta.
+ */
 @Entity
 @Table(name = "muestreo")
 @Getter
@@ -28,6 +35,8 @@ public class Muestreo {
 	@Column(name = "fase_id", nullable = false, unique = true)
 	private Long faseId;
 
+	// --- Poblacion importada ---------------------------------------------------------------------
+
 	@Column(name = "poblacion_nombre", length = 150)
 	private String poblacionNombre;
 
@@ -37,36 +46,39 @@ public class Muestreo {
 	@Column(name = "total_monto_poblacion", precision = 16, scale = 2)
 	private BigDecimal totalMontoPoblacion;
 
-	@Column(name = "valor_monetario_poblacion", precision = 16, scale = 2)
-	private BigDecimal valorMonetarioPoblacion;
+	// --- Cuestionario del auditor ----------------------------------------------------------------
 
+	/** Error tolerable de la NIA 530: la materialidad de ejecucion que se fijo en 4.1. */
 	@Column(name = "materialidad_ejecucion", precision = 14, scale = 2)
 	private BigDecimal materialidadEjecucion;
 
-	@Column(name = "factor_confianza", length = 20)
-	private String factorConfianza;
+	/** Incorreccion monetaria que el auditor espera encontrar. Nula o cero significa "no espero errores". */
+	@Column(name = "incorreccion_esperada", precision = 14, scale = 2)
+	private BigDecimal incorreccionEsperada;
 
-	@Column(name = "justificacion_factor_confianza")
-	private String justificacionFactorConfianza;
-
-	@Column(name = "desviaciones_esperadas", length = 60)
-	private String desviacionesEsperadas;
-
+	/** Normalmente copiado de la matriz de riesgos de 4.3. Con el siguiente campo determina el factor. */
 	@Enumerated(EnumType.STRING)
 	@Column(name = "riesgo_incorreccion_material", length = 20)
 	private RiesgoIncorreccionMaterial riesgoIncorreccionMaterial;
 
-	@Column(name = "reduccion_riesgo_pruebas_controles", length = 60)
-	private String reduccionRiesgoPruebasControles;
+	/** Si hay revision analitica u otra prueba sustantiva sobre la misma afirmacion. */
+	@Column(name = "otros_procedimientos_sustantivos", nullable = false)
+	private boolean otrosProcedimientosSustantivos;
 
-	@Column(name = "reduccion_riesgo_otros_procedimientos", length = 60)
-	private String reduccionRiesgoOtrosProcedimientos;
+	/** El juicio profesional detras del cuestionario, para el papel de trabajo (NIA 230). */
+	@Column(name = "justificacion")
+	private String justificacion;
 
-	@Column(name = "intervalo_muestreo_calculado", precision = 16, scale = 2)
-	private BigDecimal intervaloMuestreoCalculado;
+	// --- Corrida ejecutada -----------------------------------------------------------------------
 
-	@Column(name = "tamano_muestra")
-	private Integer tamanoMuestra;
+	/**
+	 * Unidad monetaria donde arranco la seleccion sistematica, en [0, intervalo).
+	 *
+	 * <p>Es lo unico de una corrida que no se puede recalcular -el intervalo y el tamano salen del cuestionario, ver
+	 * ModeloMuestreoMum- y por eso lo unico que se guarda. No nulo significa "esta muestra se ejecuto".
+	 */
+	@Column(name = "arranque_aleatorio", precision = 16, scale = 2)
+	private BigDecimal arranqueAleatorio;
 
 	@Version
 	@Column(name = "actualizado_en", nullable = false)

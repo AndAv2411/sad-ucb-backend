@@ -64,12 +64,14 @@ class Materialidad {
   - valorDesempenoRedondeado : BigDecimal
 }
 class Muestreo {
-  - valorMonetarioPoblacion : BigDecimal
   - materialidadEjecucion : BigDecimal
-  - factorConfianza : String
+  - incorreccionEsperada : BigDecimal
   - riesgoIncorreccionMaterial : RiesgoIncorreccionMaterial
-  - intervaloMuestreoCalculado : BigDecimal
-  - tamanoMuestra : Integer
+  - otrosProcedimientosSustantivos : boolean
+  - arranqueAleatorio : BigDecimal
+  - /factorConfiabilidad : BigDecimal
+  - /intervaloMuestreo : BigDecimal
+  - /tamanoMuestra : Integer
 }
 enum RiesgoIncorreccionMaterial {
   ALTO

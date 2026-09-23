@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.mpa;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -417,4 +418,96 @@ class MpaControllerTest {
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + token(ajeno.getEmail())))
 				.andExpect(status().isForbidden());
 	}
+
+	/**
+	 * La advertencia de fases anteriores sin empezar (pedido del usuario, 2026-09-22). Un proyecto recién creado
+	 * tiene las 11 sub-fases en "Por iniciar", así que las 10 anteriores al MPA entran al aviso. Con más de tres, el
+	 * mensaje cuenta en vez de enumerarlas todas, pero la lista completa igual viaja en `fases`.
+	 */
+	@Test
+	void elEstadoAvisaDeLasFasesAnterioresSinEmpezar() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.advertencia.fases.length()").value(10))
+				.andExpect(jsonPath("$.advertencia.fases[0].codigo").value("1.1"))
+				.andExpect(jsonPath("$.advertencia.fases[9].codigo").value("5.1"))
+				.andExpect(jsonPath("$.advertencia.mensaje").value(containsString("10 sub-fases")))
+				.andExpect(jsonPath("$.advertencia.mensaje").value(containsString("Por iniciar")))
+				.andExpect(jsonPath("$.advertencia.mensaje").value(containsString("antes de subir la versión final")));
+	}
+
+	/**
+	 * Es una advertencia, no un bloqueo: con las 10 anteriores sin empezar, la versión final se sube igual (201 del
+	 * servicio de evidencias adentro, 200 acá) y el aviso vuelve en la respuesta, para quien entró directo a subir
+	 * sin mirar la pantalla.
+	 */
+	@Test
+	void laAdvertenciaNoImpideSubirLaVersionFinal() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/mpa/final")
+						.file(docx("mpa-final.docx"))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.bloqueado").value(false))
+				.andExpect(jsonPath("$.advertencia.fases.length()").value(10));
+	}
+
+	/**
+	 * Una sub-fase deja de contar en cuanto sale de "Por iniciar", sin esperar a que la aprueben: preparada ya es
+	 * trabajo hecho y entregado a revisión. Observada también sale del aviso — alguien la trabajó y el revisor la
+	 * devolvió, que es un problema distinto del que esta advertencia señala.
+	 */
+	@Test
+	void unaFasePreparadaYaNoEntraEnLaAdvertencia() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase11 = faseId(e.proyectoId(), "1.1");
+
+		mockMvc.perform(post("/api/v1/fases/" + fase11 + "/preparar").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.advertencia.fases.length()").value(9))
+				.andExpect(jsonPath("$.advertencia.fases[0].codigo").value("1.2"));
+	}
+
+	/**
+	 * Sin nada pendiente no hay advertencia: viene `null`, no una lista vacía. Así la pantalla pregunta una sola
+	 * cosa —¿vino algo?— en vez de mirar si el arreglo tiene elementos.
+	 */
+	@Test
+	void sinFasesPendientesNoHayAdvertencia() throws Exception {
+		Escenario e = armarEscenario();
+		for (Fase fase : faseRepository.findByProyectoIdOrderByOrden(e.proyectoId())) {
+			if (fase.getOrden() < 11) {
+				mockMvc.perform(post("/api/v1/fases/" + fase.getId() + "/preparar")
+								.header("Authorization", "Bearer " + e.token()))
+						.andExpect(status().isOk());
+			}
+		}
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.advertencia").doesNotExist());
+	}
+
+	/** Con una sola pendiente el mensaje la nombra y va en singular, no "1 sub-fases". */
+	@Test
+	void conUnaSolaPendienteElMensajeLaNombra() throws Exception {
+		Escenario e = armarEscenario();
+		for (Fase fase : faseRepository.findByProyectoIdOrderByOrden(e.proyectoId())) {
+			if (fase.getOrden() < 11 && !"3.2".equals(fase.getCodigo())) {
+				mockMvc.perform(post("/api/v1/fases/" + fase.getId() + "/preparar")
+						.header("Authorization", "Bearer " + e.token()));
+			}
+		}
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.advertencia.fases.length()").value(1))
+				.andExpect(jsonPath("$.advertencia.mensaje").value(containsString("La sub-fase 3.2 Flujogramas")))
+				.andExpect(jsonPath("$.advertencia.mensaje").value(containsString("conviene revisarla")));
+	}
+
 }

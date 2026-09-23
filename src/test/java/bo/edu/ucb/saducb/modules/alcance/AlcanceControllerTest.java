@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.alcance;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -266,4 +267,61 @@ class AlcanceControllerTest {
 				.andExpect(jsonPath("$.title").value("Error de validación"))
 				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("cargo")));
 	}
+
+	/**
+	 * Un rango que termina antes de empezar se rechaza con 400 (2026-09-22). Hasta esta fecha entraba y quedaba
+	 * guardado: la sub-fase 2.2 no validaba ninguna de sus cinco fechas, y el borrador del MPA lo imprimía tal cual.
+	 * La pantalla ahora tampoco deja elegirlo, pero la regla tiene que vivir también acá: lo que solo valida el
+	 * cliente, no está validado.
+	 */
+	@Test
+	void tiempoRecursoConFinAnteriorAlInicioDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"presupuesto":1000,"moneda":"BOB","fechaInicio":"2026-06-30","fechaFin":"2026-01-01"}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseTiempoRecursoId() + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Fechas inválidas"));
+	}
+
+	/** El trabajo de campo es el otro par, y se valida igual que el del encargo. */
+	@Test
+	void tiempoRecursoConTrabajoDeCampoInvertidoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"presupuesto":1000,"moneda":"BOB","fechaInicio":"2026-01-01","fechaFin":"2026-06-30",\
+				"fechaTrabajoCampoInicio":"2026-03-01","fechaTrabajoCampoFin":"2026-02-01"}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseTiempoRecursoId() + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("trabajo de campo")));
+	}
+
+	/**
+	 * Media fecha no es un rango inválido: la pantalla se llena de a poco y guardar solo el inicio, o solo el fin,
+	 * es normal. Solo se compara cuando están las dos. Tampoco se encadena nada más: que el trabajo de campo caiga
+	 * fuera del período del encargo, o que la reunión de cierre sea antes, se guarda sin chistar — es criterio del
+	 * equipo, no una regla del sistema (decisión del usuario, 2026-09-22).
+	 */
+	@Test
+	void tiempoRecursoAceptaFechasSueltasYOrdenesPocoHabituales() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"presupuesto":1000,"moneda":"BOB","fechaInicio":"2026-03-01",\
+				"fechaTrabajoCampoInicio":"2026-01-05","fechaTrabajoCampoFin":"2026-01-20",\
+				"fechaReunionCierreGerencia":"2026-01-02"}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseTiempoRecursoId() + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.fechaFin").doesNotExist())
+				.andExpect(jsonPath("$.fechaReunionCierreGerencia").value("2026-01-02"));
+	}
+
 }

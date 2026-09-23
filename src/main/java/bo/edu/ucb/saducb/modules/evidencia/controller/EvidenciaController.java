@@ -84,9 +84,14 @@ public class EvidenciaController {
 
 	@DeleteMapping("/api/v1/evidencias/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication)")
-	@Operation(summary = "Borrar una evidencia")
-	public void eliminar(@PathVariable Long id) {
-		evidenciaService.eliminar(id);
+	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication) "
+			+ "and @proyectoSecurity.esAutorDeEvidencia(#id, authentication)")
+	@Operation(
+			summary = "Borrar una evidencia",
+			description = "Solo quien la subió puede borrarla — 403 para cualquier otro miembro del proyecto, "
+					+ "incluido un revisor. Es borrado lógico: la fila y el archivo original se conservan, la "
+					+ "evidencia solo deja de aparecer en el listado y de poder descargarse.")
+	public void eliminar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		evidenciaService.eliminar(id, principal.getUsuario().getId());
 	}
 }

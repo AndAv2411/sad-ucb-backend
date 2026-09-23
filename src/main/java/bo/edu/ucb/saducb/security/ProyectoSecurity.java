@@ -91,6 +91,24 @@ public class ProyectoSecurity {
 				.orElse(false);
 	}
 
+	/**
+	 * Quien subió la evidencia, y nadie más (pedido del usuario, 2026-09-22): antes bastaba con ser miembro del
+	 * proyecto, y cualquier SENIOR o JUNIOR podía borrar lo que hubiera subido otro. Sin bypass de lectura —esto
+	 * nunca se evalúa en un GET— y sin excepción para GERENTE/SUPERVISOR/ADMINISTRADOR: ninguno se pidió, y el
+	 * borrado ya es lógico (V28), así que un archivo mal subido no queda atrapado para siempre si hiciera falta
+	 * revisarlo por otra vía.
+	 */
+	public boolean esAutorDeEvidencia(Long evidenciaId, Authentication authentication) {
+		if (!(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
+			return false;
+		}
+		return evidenciaRepository
+				.findById(evidenciaId)
+				.map(Evidencia::getSubidoPor)
+				.map(subidoPor -> subidoPor.equals(userDetails.getUsuario().getId()))
+				.orElse(false);
+	}
+
 	public boolean esMiembroDeRiesgo(Long riesgoId, Authentication authentication) {
 		return riesgoRepository
 				.findById(riesgoId)

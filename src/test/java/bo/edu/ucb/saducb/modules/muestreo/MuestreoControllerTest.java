@@ -327,17 +327,25 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"valorMonetarioPoblacion":15000.00,"materialidadEjecucion":1000.00,"factorConfianza":"2"}"""))
+								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
 				.andExpect(status().isOk());
 
-		// intervalo = 1000/2 = 500; tamaño = ceil((15000-5000)/500) = 20
+		// Riesgo alto y sin otros procedimientos sustantivos: RAI = 5 %, factor = 3,00 (tabla del AICPA).
+		// intervalo = 1500/3,00 = 500; población sujeta a muestreo = 10000 (los 4 que no son partida
+		// específica); tamaño = ceil(10000/500) = 20.
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk());
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.intervaloMuestreoCalculado").value(500.00))
-				.andExpect(jsonPath("$.tamanoMuestra").value(20));
+				.andExpect(jsonPath("$.valorPartidasEspecificas").value(5000.00))
+				.andExpect(jsonPath("$.valorPoblacionSujetaAMuestreo").value(10000.00))
+				.andExpect(jsonPath("$.calculo.riesgoAceptacionIncorrecta").value(0.05))
+				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(3.00))
+				.andExpect(jsonPath("$.calculo.intervalo").value(500.00))
+				.andExpect(jsonPath("$.calculo.tamanoMuestra").value(20))
+				.andExpect(jsonPath("$.ejecucion.elementosSeleccionados").value(4))
+				.andExpect(jsonPath("$.ejecucion.arranqueAleatorio").isNotEmpty());
 
 		List<MuestreoElemento> resultado = muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId());
 		assertThat(resultado.stream().filter(x -> x.getTipo() == TipoMuestreoElemento.PARTIDA_ESPECIFICA).toList()).hasSize(1);
@@ -357,20 +365,117 @@ class MuestreoControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
-	// factor_confianza es VARCHAR en el esquema (el auditor tipea el valor de una tabla de referencia) — si
-	// no es parseable a número ("abc"), ejecutar rechaza con 400 en vez de reventar con NumberFormatException.
+	/**
+	 * Sin valorar el riesgo de incorrección material no hay factor de confiabilidad que derivar, así que no hay
+	 * tamaño de muestra: ejecutar rechaza con 400 y lo dice. Antes este campo era decorativo —el cálculo salía del
+	 * factor que el auditor tecleaba— y se podía ejecutar un muestreo sin haber valorado ningún riesgo.
+	 */
 	@Test
-	void ejecutarConFactorConfianzaNoNumericoRechaza400() throws Exception {
+	void ejecutarSinValorarElRiesgoRechaza400() throws Exception {
 		Escenario e = armarEscenario();
 		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"valorMonetarioPoblacion":1000.00,"materialidadEjecucion":500.00,"factorConfianza":"abc"}"""));
+						{"materialidadEjecucion":500.00}"""));
 
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("riesgo de incorrección material")));
+	}
+
+	/**
+	 * Esperar más incorrecciones de las que la materialidad de ejecución tolera no da una muestra enorme: no da
+	 * ninguna. Se rechaza al GUARDAR el cuestionario, no al ejecutarlo, para que el auditor lo vea mientras tiene
+	 * los dos campos delante.
+	 */
+	@Test
+	void guardarUnaIncorreccionEsperadaQueSeComeLaMaterialidadRechaza400() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":1000.00,"incorreccionEsperada":700.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
 				.andExpect(status().isBadRequest());
+
+		// Y no escribió nada: el cuestionario sigue vacío.
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist());
+	}
+
+	/**
+	 * El mismo cuestionario, con y sin otros procedimientos sustantivos: con ellos el muestreo carga con menos
+	 * riesgo, el factor baja de 3,00 a 2,31 y la muestra se achica. Es la mitad del modelo de riesgo que antes se
+	 * contestaba en un campo de texto libre que no entraba en ningún cálculo.
+	 */
+	@Test
+	void otrosProcedimientosSustantivosBajanElFactorYElTamano() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, List.of(
+				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("6000.00")},
+				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("6000.00")}));
+
+		String sinOtros = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
+				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(3.00))
+				.andExpect(jsonPath("$.calculo.intervalo").value(500.00))
+				.andExpect(jsonPath("$.calculo.tamanoMuestra").value(24))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String version = JsonPath.read(sinOtros, "$.version");
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO","otrosProcedimientosSustantivos":true,"version":"%s"}"""
+								.formatted(version)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.calculo.riesgoAceptacionIncorrecta").value(0.10))
+				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(2.31))
+				.andExpect(jsonPath("$.calculo.tamanoMuestra").value(19));
+	}
+
+	/**
+	 * Marcar partidas específicas cambia la población que se muestrea, así que invalida la muestra ya ejecutada. Sin
+	 * esto, la pantalla podía mostrar una muestra vieja calculada sobre una población que ya no era esa.
+	 */
+	@Test
+	void marcarPartidasEspecificasInvalidaLaMuestraEjecutada() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, List.of(
+				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")},
+				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2000.00")}));
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk());
+
+		Muestreo muestreo = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
+		Long primerId = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId()).get(0).getId();
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/partidas-especificas")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"poblacionElementoIds\":[%d]}".formatted(primerId)))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.ejecucion").doesNotExist())
+				.andExpect(jsonPath("$.valorPartidasEspecificas").value(1000.00))
+				.andExpect(jsonPath("$.valorPoblacionSujetaAMuestreo").value(2000.00));
+		assertThat(muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId())).isEmpty();
 	}
 
 	// Cuestionario completo pero ninguna población importada todavía — ejecutar rechaza con 400, no divide por cero.
@@ -381,7 +486,7 @@ class MuestreoControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"valorMonetarioPoblacion":1000.00,"materialidadEjecucion":500.00,"factorConfianza":"1"}"""));
+						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
 
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest());
@@ -399,7 +504,7 @@ class MuestreoControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"valorMonetarioPoblacion":3000.00,"materialidadEjecucion":500.00,"factorConfianza":"1"}"""));
+						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk());
 
@@ -409,8 +514,7 @@ class MuestreoControllerTest {
 		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno Nuevo", new BigDecimal("500.00")}));
 
 		Muestreo muestreoDespues = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
-		assertThat(muestreoDespues.getIntervaloMuestreoCalculado()).isNull();
-		assertThat(muestreoDespues.getTamanoMuestra()).isNull();
+		assertThat(muestreoDespues.getArranqueAleatorio()).isNull();
 		assertThat(muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreoDespues.getId())).isEmpty();
 	}
 
@@ -435,7 +539,7 @@ class MuestreoControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"valorMonetarioPoblacion":3000.00,"materialidadEjecucion":500.00,"factorConfianza":"1"}"""));
+						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk());
 
@@ -464,7 +568,7 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"valorMonetarioPoblacion":1000.00,"materialidadEjecucion":500.00,"factorConfianza":"1"}"""))
+								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
 				.andExpect(status().isConflict());
 	}
 
@@ -484,7 +588,8 @@ class MuestreoControllerTest {
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist())
-				.andExpect(jsonPath("$.tamanoMuestra").doesNotExist());
+				.andExpect(jsonPath("$.calculo").doesNotExist())
+				.andExpect(jsonPath("$.ejecucion").doesNotExist());
 	}
 
 	// Bloqueo optimista del cuestionario (2026-09-16): con la versión del último guardado funciona; con una vieja
@@ -496,7 +601,7 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"materialidadEjecucion":500.00,"factorConfianza":"3","version":null}"""))
+								{"materialidadEjecucion":500.00,"riesgoIncorreccionMaterial":"ALTO","version":null}"""))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.version").isNotEmpty())
 				.andReturn()
@@ -508,7 +613,7 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"materialidadEjecucion":700.00,"factorConfianza":"3","version":"%s"}""".formatted(versionVieja)))
+								{"materialidadEjecucion":700.00,"riesgoIncorreccionMaterial":"ALTO","version":"%s"}""".formatted(versionVieja)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
 
@@ -516,7 +621,7 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"materialidadEjecucion":1.00,"factorConfianza":"9","version":"%s"}""".formatted(versionVieja)))
+								{"materialidadEjecucion":1.00,"riesgoIncorreccionMaterial":"ALTO","version":"%s"}""".formatted(versionVieja)))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.title").value("Conflicto de edición"));
 

@@ -92,20 +92,32 @@ public class MuestreoController {
 	}
 
 	@GetMapping
-	@Operation(summary = "Ver el cuestionario de configuración del muestreo")
+	@Operation(
+			summary = "Ver el cuestionario de configuración del muestreo",
+			description = "Trae la población importada, lo que contestó el auditor, el cálculo derivado (calculo: riesgo de "
+					+ "aceptación incorrecta, factor de confiabilidad, factor de expansión, intervalo y tamaño) y la corrida ya "
+					+ "ejecutada (ejecucion), si la hay. calculo es null mientras falte materialidad o riesgo.")
 	public MuestreoConfiguracionResponse obtenerConfiguracion(@PathVariable Long id) {
 		return muestreoService.obtenerConfiguracion(id);
 	}
 
 	@PutMapping
-	@Operation(summary = "Guardar el cuestionario de configuración del muestreo")
+	@Operation(
+			summary = "Guardar el cuestionario de configuración del muestreo",
+			description = "Cuatro decisiones del auditor: materialidad de ejecución, incorrección esperada, riesgo de "
+					+ "incorrección material y si hay otros procedimientos sustantivos. El factor de confiabilidad ya no se "
+					+ "teclea: se deriva del riesgo (NIA 530). Guardar invalida la muestra ya ejecutada.")
 	public MuestreoConfiguracionResponse actualizarConfiguracion(
 			@PathVariable Long id, @Valid @RequestBody MuestreoConfiguracionRequest request) {
 		return muestreoService.actualizarConfiguracion(id, request);
 	}
 
 	@PostMapping("/ejecutar")
-	@Operation(summary = "Calcular intervalo/tamaño y correr la selección sistemática")
+	@Operation(
+			summary = "Calcular intervalo/tamaño y correr la selección sistemática",
+			description = "Calcula sobre la población sujeta a muestreo —los saldos positivos que no son partida "
+					+ "específica— y selecciona con arranque aleatorio recorriendo un intervalo monetario. 400 si falta la "
+					+ "materialidad, falta el riesgo o no hay población importada.")
 	public List<MuestreoElementoResponse> ejecutar(@PathVariable Long id) {
 		return muestreoService.ejecutar(id);
 	}

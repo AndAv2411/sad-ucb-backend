@@ -6,6 +6,8 @@ import bo.edu.ucb.saducb.common.exception.MuestreoNoEncontradoException;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.service.EvidenciaService;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.modules.muestreo.dto.CalculoMuestreoDto;
+import bo.edu.ucb.saducb.modules.muestreo.dto.EjecucionMuestreoDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionResponse;
@@ -26,7 +28,6 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -120,8 +121,7 @@ public class MuestreoService {
 		muestreo.setPoblacionNombre(nombre);
 		muestreo.setTotalRegistrosPoblacion(filas.size());
 		muestreo.setTotalMontoPoblacion(totalMonto);
-		muestreo.setIntervaloMuestreoCalculado(null);
-		muestreo.setTamanoMuestra(null);
+		olvidarEjecucion(muestreo);
 		muestreo = muestreoRepository.save(muestreo);
 		Long muestreoId = muestreo.getId();
 
@@ -163,6 +163,10 @@ public class MuestreoService {
 				.orElseGet(() -> new PoblacionPaginadaResponse(List.of(), 0, 0, 0, null, null, null));
 	}
 
+	/**
+	 * Marcar partidas específicas cambia la población que se muestrea —esas filas salen del sorteo y se examinan al
+	 * 100 %—, así que invalida la muestra ya ejecutada, igual que cambiar el cuestionario.
+	 */
 	@Transactional
 	public void actualizarPartidasEspecificas(Long faseId, PartidasEspecificasRequest request) {
 		faseService.validarNoAprobada(faseId);
@@ -172,6 +176,10 @@ public class MuestreoService {
 		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
 		todos.forEach(elemento -> elemento.setSeleccionado(idsSolicitados.contains(elemento.getId())));
 		poblacionElementoRepository.saveAll(todos);
+
+		olvidarEjecucion(muestreo);
+		muestreoRepository.save(muestreo);
+		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
 	}
 
 	@Transactional(readOnly = true)
@@ -191,17 +199,24 @@ public class MuestreoService {
 			throw new OptimisticLockingFailureException(
 					"La versión enviada para la configuración de muestreo de la fase " + faseId + " no coincide con la actual.");
 		}
-		muestreo.setValorMonetarioPoblacion(request.valorMonetarioPoblacion());
+		// Un cuestionario que no deja margen bajo la materialidad se rechaza al guardarlo, no al ejecutarlo: el
+		// auditor se entera mientras todavía está mirando los campos que lo causan.
+		boolean otrosProcedimientos = Boolean.TRUE.equals(request.otrosProcedimientosSustantivos());
+		if (request.materialidadEjecucion() != null && request.riesgoIncorreccionMaterial() != null) {
+			ModeloMuestreoMum.calcular(
+					BigDecimal.ZERO,
+					request.materialidadEjecucion(),
+					request.incorreccionEsperada(),
+					request.riesgoIncorreccionMaterial(),
+					otrosProcedimientos);
+		}
 		muestreo.setMaterialidadEjecucion(request.materialidadEjecucion());
-		muestreo.setFactorConfianza(request.factorConfianza());
-		muestreo.setJustificacionFactorConfianza(request.justificacionFactorConfianza());
-		muestreo.setDesviacionesEsperadas(request.desviacionesEsperadas());
+		muestreo.setIncorreccionEsperada(request.incorreccionEsperada());
 		muestreo.setRiesgoIncorreccionMaterial(request.riesgoIncorreccionMaterial());
-		muestreo.setReduccionRiesgoPruebasControles(request.reduccionRiesgoPruebasControles());
-		muestreo.setReduccionRiesgoOtrosProcedimientos(request.reduccionRiesgoOtrosProcedimientos());
+		muestreo.setOtrosProcedimientosSustantivos(otrosProcedimientos);
+		muestreo.setJustificacion(request.justificacion());
 		// Cambiar la configuración invalida cualquier muestra ya calculada, igual que un re-upload de población.
-		muestreo.setIntervaloMuestreoCalculado(null);
-		muestreo.setTamanoMuestra(null);
+		olvidarEjecucion(muestreo);
 		muestreo = muestreoRepository.saveAndFlush(muestreo);
 		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta tiene que ser la que el
 		// próximo PUT va a comparar (mismo motivo que en EntornoExternoService).
@@ -211,6 +226,10 @@ public class MuestreoService {
 		return mapearConfiguracion(muestreo);
 	}
 
+	/**
+	 * Calcula el tamaño de la muestra con el modelo de la NIA 530 y corre la selección sistemática sobre la población
+	 * sujeta a muestreo. Ver {@link ModeloMuestreoMum} para las fórmulas y de dónde sale cada factor.
+	 */
 	@Transactional
 	public List<MuestreoElementoResponse> ejecutar(Long faseId) {
 		faseService.validarNoAprobada(faseId);
@@ -219,22 +238,12 @@ public class MuestreoService {
 		if (muestreo.getMaterialidadEjecucion() == null) {
 			throw new MuestreoConfiguracionInvalidaException("Falta definir la materialidad de ejecución antes de ejecutar el muestreo.");
 		}
-		if (muestreo.getFactorConfianza() == null || muestreo.getFactorConfianza().isBlank()) {
-			throw new MuestreoConfiguracionInvalidaException("Falta definir el factor de confianza antes de ejecutar el muestreo.");
-		}
-		if (muestreo.getValorMonetarioPoblacion() == null) {
+		if (muestreo.getRiesgoIncorreccionMaterial() == null) {
 			throw new MuestreoConfiguracionInvalidaException(
-					"Falta definir el valor monetario de la población antes de ejecutar el muestreo.");
+					"Falta valorar el riesgo de incorrección material antes de ejecutar el muestreo: de ahí sale el factor de confiabilidad.");
 		}
-		// Acepta "3,0" y "2,31 (90 %)", y rechaza el porcentaje (95) en vez del factor: ver FactorConfianza.
-		BigDecimal factorConfianza = FactorConfianza.interpretar(muestreo.getFactorConfianza());
 		if (poblacionElementoRepository.countByMuestreoId(muestreo.getId()) == 0) {
 			throw new MuestreoConfiguracionInvalidaException("No se cargó ninguna población para esta fase.");
-		}
-
-		BigDecimal intervalo = muestreo.getMaterialidadEjecucion().divide(factorConfianza, 2, RoundingMode.HALF_UP);
-		if (intervalo.compareTo(BigDecimal.ZERO) <= 0) {
-			throw new MuestreoConfiguracionInvalidaException("El intervalo de muestreo calculado debe ser mayor a cero.");
 		}
 
 		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
@@ -245,18 +254,20 @@ public class MuestreoService {
 		List<PoblacionElemento> resto =
 				todos.stream().filter(e -> !e.isSeleccionado()).filter(this::tieneSaldoPositivo).toList();
 
-		BigDecimal sumaPartidasEspecificas =
-				partidasEspecificas.stream().map(PoblacionElemento::getSaldo).reduce(BigDecimal.ZERO, BigDecimal::add);
+		BigDecimal valorSujetoAMuestreo =
+				resto.stream().map(PoblacionElemento::getSaldo).reduce(BigDecimal.ZERO, BigDecimal::add);
 
-		BigDecimal numerador = muestreo.getValorMonetarioPoblacion().subtract(sumaPartidasEspecificas);
-		int tamanoMuestra;
-		if (numerador.compareTo(BigDecimal.ZERO) <= 0) {
-			tamanoMuestra = 0;
-		} else {
-			tamanoMuestra = numerador.divide(intervalo, MathContext.DECIMAL64).setScale(0, RoundingMode.CEILING).intValueExact();
-		}
+		ModeloMuestreoMum.Calculo calculo = ModeloMuestreoMum.calcular(
+				valorSujetoAMuestreo,
+				muestreo.getMaterialidadEjecucion(),
+				muestreo.getIncorreccionEsperada(),
+				muestreo.getRiesgoIncorreccionMaterial(),
+				muestreo.isOtrosProcedimientosSustantivos());
 
-		Set<Long> seleccionados = seleccionarSistematico(resto, intervalo, tamanoMuestra);
+		BigDecimal arranque = BigDecimal.valueOf(ThreadLocalRandom.current().nextDouble())
+				.multiply(calculo.intervalo())
+				.setScale(2, RoundingMode.HALF_UP);
+		Set<Long> seleccionados = seleccionarSistematico(resto, calculo.intervalo(), arranque);
 
 		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
 		List<MuestreoElemento> nuevosElementos = new ArrayList<>();
@@ -271,8 +282,7 @@ public class MuestreoService {
 		}
 		muestreoElementoRepository.saveAll(nuevosElementos);
 
-		muestreo.setIntervaloMuestreoCalculado(intervalo);
-		muestreo.setTamanoMuestra(tamanoMuestra);
+		muestreo.setArranqueAleatorio(arranque);
 		muestreoRepository.save(muestreo);
 
 		return obtenerResultado(faseId);
@@ -297,31 +307,43 @@ public class MuestreoService {
 	}
 
 	/**
-	 * Selección sistemática por intervalo monetario (MUM): arranque aleatorio en [0, intervalo), cada posición
-	 * objetivo sucesiva cae "intervalo" $ más adelante sobre el acumulado de la población. Un elemento con saldo
-	 * mayor al intervalo puede cubrir varias posiciones — se deduplica por elemento (comportamiento correcto).
+	 * Selección sistemática por intervalo monetario (MUM): se recorre la población acumulando saldos y se toma el
+	 * elemento donde cae cada unidad monetaria objetivo —el arranque aleatorio, y de ahí una cada "intervalo" pesos—.
+	 * Así cada boliviano de la población tiene la misma probabilidad de salir, que es de donde el MUM saca su
+	 * representatividad.
+	 *
+	 * <p>Un elemento con saldo mayor al intervalo cubre varias posiciones seguidas: entra una sola vez, porque una
+	 * sola vez se examina. Y no puede no salir. Ese es el rasgo que la NIA 530 busca en el MUM, no un sesgo: cuanto
+	 * más grande el saldo, más probable es que se revise.
+	 *
+	 * <p>El recorrido es una sola pasada sobre la población en orden de número de fila. Con el arranque guardado, la
+	 * misma población da exactamente la misma muestra.
 	 */
-	private Set<Long> seleccionarSistematico(List<PoblacionElemento> resto, BigDecimal intervalo, int tamanoMuestra) {
+	private Set<Long> seleccionarSistematico(List<PoblacionElemento> resto, BigDecimal intervalo, BigDecimal arranque) {
 		Set<Long> seleccionados = new LinkedHashSet<>();
-		if (tamanoMuestra <= 0 || resto.isEmpty()) {
-			return seleccionados;
-		}
-		BigDecimal arranque = BigDecimal.valueOf(ThreadLocalRandom.current().nextDouble())
-				.multiply(intervalo)
-				.setScale(2, RoundingMode.HALF_UP);
+		BigDecimal objetivo = arranque;
 		BigDecimal acumulado = BigDecimal.ZERO;
 		for (PoblacionElemento elemento : resto) {
-			BigDecimal inicioRango = acumulado;
 			BigDecimal finRango = acumulado.add(elemento.getSaldo());
-			for (int k = 0; k < tamanoMuestra; k++) {
-				BigDecimal objetivo = arranque.add(intervalo.multiply(BigDecimal.valueOf(k)));
-				if (objetivo.compareTo(inicioRango) >= 0 && objetivo.compareTo(finRango) < 0) {
-					seleccionados.add(elemento.getId());
-				}
+			boolean alcanzado = false;
+			while (objetivo.compareTo(finRango) < 0) {
+				alcanzado = true;
+				objetivo = objetivo.add(intervalo);
+			}
+			if (alcanzado) {
+				seleccionados.add(elemento.getId());
 			}
 			acumulado = finRango;
 		}
 		return seleccionados;
+	}
+
+	/**
+	 * La corrida deja de existir: esa muestra ya no corresponde a estos datos. Con el arranque se va todo, porque el
+	 * arranque es lo único que se guardaba de ella.
+	 */
+	private void olvidarEjecucion(Muestreo muestreo) {
+		muestreo.setArranqueAleatorio(null);
 	}
 
 	private boolean tieneSaldoPositivo(PoblacionElemento elemento) {
@@ -329,20 +351,42 @@ public class MuestreoService {
 	}
 
 	private MuestreoConfiguracionResponse mapearConfiguracion(Muestreo m) {
+		BigDecimal valorPartidasEspecificas = poblacionElementoRepository.sumarSaldosPositivos(m.getId(), true);
+		BigDecimal valorSujetoAMuestreo = poblacionElementoRepository.sumarSaldosPositivos(m.getId(), false);
+
+		CalculoMuestreoDto calculo = null;
+		if (m.getMaterialidadEjecucion() != null && m.getRiesgoIncorreccionMaterial() != null) {
+			calculo = CalculoMuestreoDto.desde(ModeloMuestreoMum.calcular(
+					valorSujetoAMuestreo,
+					m.getMaterialidadEjecucion(),
+					m.getIncorreccionEsperada(),
+					m.getRiesgoIncorreccionMaterial(),
+					m.isOtrosProcedimientosSustantivos()));
+		}
+		// El arranque aleatorio es la marca de que hubo corrida. Se cuentan solo las filas sorteadas: las partidas
+		// específicas están en la muestra porque alguien las eligió a mano, no porque salieran.
+		EjecucionMuestreoDto ejecucion = null;
+		if (m.getArranqueAleatorio() != null) {
+			int seleccionadasPorSorteo = (int) muestreoElementoRepository
+					.findByMuestreoIdOrderByTipoDescNumeroRegistro(m.getId()).stream()
+					.filter(e -> e.getTipo() == TipoMuestreoElemento.ALEATORIO)
+					.count();
+			ejecucion = new EjecucionMuestreoDto(m.getArranqueAleatorio(), seleccionadasPorSorteo);
+		}
+
 		return new MuestreoConfiguracionResponse(
 				m.getPoblacionNombre(),
 				m.getTotalRegistrosPoblacion(),
 				m.getTotalMontoPoblacion(),
-				m.getValorMonetarioPoblacion(),
+				valorPartidasEspecificas,
+				valorSujetoAMuestreo,
 				m.getMaterialidadEjecucion(),
-				m.getFactorConfianza(),
-				m.getJustificacionFactorConfianza(),
-				m.getDesviacionesEsperadas(),
+				m.getIncorreccionEsperada(),
 				m.getRiesgoIncorreccionMaterial(),
-				m.getReduccionRiesgoPruebasControles(),
-				m.getReduccionRiesgoOtrosProcedimientos(),
-				m.getIntervaloMuestreoCalculado(),
-				m.getTamanoMuestra(),
+				m.isOtrosProcedimientosSustantivos(),
+				m.getJustificacion(),
+				calculo,
+				ejecucion,
 				m.getActualizadoEn());
 	}
 

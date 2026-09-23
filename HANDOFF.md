@@ -582,7 +582,7 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 | POST | `/evidencias` (multipart: archivo + faseId + contexto + cicloId opcional) |
 | GET | `/proyectos/{id}/evidencias?contexto=...&cicloId=...&faseId=...` (los tres filtros opcionales) |
 | GET | `/evidencias/{id}/download` (devuelve signed URL de GCS) |
-| DELETE | `/evidencias/{id}` |
+| DELETE | `/evidencias/{id}` (solo quien la subió; borrado lógico, no toca el archivo — V28, 2026-09-22) |
 
 **[ACTUALIZACIÓN — 2026-08-31]** `evidencia.ciclo_id` (nullable, `ON DELETE SET NULL`) referencia un catálogo nuevo `ciclo_auditoria` (por proyecto), para emparejar cuestionarios (3.1) y flujogramas (3.2) del mismo ciclo de negocio sin obligar a que ambos existan. Aplica a cualquier contexto de `evidencia`, no solo esos dos. Ver `NEXT_STEPS.md` para el detalle de la migración `V6` y el módulo `ciclo`.
 
@@ -619,7 +619,7 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 ### MPA (fase 5.2 — 5.1 "Programas de auditoría" sube directo por `/evidencias`, ver adenda de la fase 5 en `NEXT_STEPS.md`)
 | Método | Endpoint |
 |---|---|
-| GET | `/fases/{id}/mpa` |
+| GET | `/fases/{id}/mpa` (estado + advertencia de sub-fases anteriores en "Por iniciar") |
 | GET | `/fases/{id}/mpa/borrador` (**genera .docx** al vuelo compilando fases previas, POI XWPF, sin persistir) |
 | POST | `/fases/{id}/mpa/final` (sube versión final) |
 
@@ -766,7 +766,7 @@ Spring 6+ trae `ProblemDetail` (RFC 7807) integrado. Úsalo desde el inicio con 
 
 Ninguno bloquea el arranque del desarrollo, pero conviene resolverlos antes de llegar al sprint correspondiente:
 
-1. **Fórmula exacta del muestreo (Sprint 6).** El mockup muestra `tamaño de muestra = (Valor monetario población − Partida específica) / Intervalo de muestreo`, pero no define cómo se calcula el intervalo. Lo habitual en MUM es `materialidad de ejecución / factor de confianza`. **Confirmar con el Dr. Mendoza** antes de implementar.
+1. ~~**Fórmula exacta del muestreo (Sprint 6).**~~ **Resuelto el 2026-09-22.** Se implementó el modelo de la NIA 530 completo: el intervalo es `(materialidad de ejecución − incorrección esperada × factor de expansión) / factor de confiabilidad`, y el factor de confiabilidad se **deriva** del riesgo valorado en 4.3 en vez de teclearse (`-ln(riesgo de aceptación incorrecta)`, la tabla del AICPA). El tamaño sigue siendo el del mockup, con la población sujeta a muestreo calculada a partir de los datos importados en vez de tecleada. Ver `ModeloMuestreoMum` y la migración `V26__muestreo_nia_530.sql`. Queda **pendiente de validar con el Dr. Mendoza** el mapeo de niveles de riesgo a porcentajes (alto 100 %, moderado 60 %, bajo 30 %) y el 50 % que se asigna a otros procedimientos sustantivos: son los valores habituales de la literatura, pero es criterio profesional y está en un solo lugar del código por si hay que moverlo.
 
 2. **Regla de redondeo de la materialidad (Sprint 5).** El mockup muestra un valor calculado de 14.813 redondeado a 15.000. ¿Redondeo al millar más cercano? ¿Hacia arriba siempre? ¿Configurable?
 

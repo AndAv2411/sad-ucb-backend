@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.alcance.service;
 
 import bo.edu.ucb.saducb.common.exception.EntregableDuplicadoException;
+import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
 import bo.edu.ucb.saducb.modules.alcance.dto.SucursalDto;
 import bo.edu.ucb.saducb.modules.alcance.dto.TiempoRecursoRequest;
 import bo.edu.ucb.saducb.modules.alcance.dto.TiempoRecursoResponse;
@@ -14,6 +15,7 @@ import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoSucursalReposit
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -71,6 +73,7 @@ public class TiempoRecursoService {
 		faseService.validarNoAprobada(faseId);
 		List<TipoEntregable> entregablesSolicitados = request.entregables() == null ? List.of() : request.entregables();
 		validarSinDuplicados(entregablesSolicitados);
+		validarRangos(request);
 
 		TiempoRecurso entidad = tiempoRecursoRepository.findByFaseId(faseId).orElseGet(() -> {
 			TiempoRecurso nueva = new TiempoRecurso();
@@ -114,6 +117,32 @@ public class TiempoRecursoService {
 				sucursales,
 				entregablesSolicitados,
 				entidad.getActualizadoEn());
+	}
+
+	/**
+	 * Los dos rangos de fechas de la pantalla no pueden ir para atrás (2026-09-22). Hasta esta fecha no se validaba
+	 * nada acá: un fin anterior al inicio entraba y quedaba guardado, y el borrador del MPA lo imprimía tal cual.
+	 *
+	 * <p>Son solo esos dos pares. Encadenar más —que el trabajo de campo caiga dentro del encargo, que la reunión de
+	 * cierre venga después— parece razonable, pero es una suposición sobre cómo trabaja cada equipo, y una regla que
+	 * el sistema impone sin que nadie la haya pedido es un obstáculo, no una ayuda. Lo que no puede pasar, y es lo
+	 * único que se valida, es que un rango termine antes de empezar.
+	 *
+	 * <p>Una fecha sola —inicio sin fin, o al revés— es válida: la pantalla se llena de a poco y guardar a medias es
+	 * normal.
+	 */
+	private void validarRangos(TiempoRecursoRequest request) {
+		validarRango(request.fechaInicio(), request.fechaFin(), "La fecha de fin no puede ser anterior a la de inicio.");
+		validarRango(
+				request.fechaTrabajoCampoInicio(),
+				request.fechaTrabajoCampoFin(),
+				"La fecha de fin del trabajo de campo no puede ser anterior a la de inicio.");
+	}
+
+	private void validarRango(LocalDate inicio, LocalDate fin, String mensaje) {
+		if (inicio != null && fin != null && fin.isBefore(inicio)) {
+			throw new FechasInvalidasException(mensaje);
+		}
 	}
 
 	private void validarSinDuplicados(List<TipoEntregable> entregables) {

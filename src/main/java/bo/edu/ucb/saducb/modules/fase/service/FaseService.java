@@ -5,6 +5,7 @@ import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.TransicionInvalidaException;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseHistorialResponse;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.FaseResumenResponse;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.entity.FaseHistorial;
@@ -44,6 +45,21 @@ public class FaseService {
 
 	public FaseResponse obtener(Long id) {
 		return FaseResponse.desde(obtenerFase(id));
+	}
+
+	/**
+	 * Las sub-fases anteriores a esta que siguen en "Por iniciar", en orden. Lista vacía si no hay ninguna.
+	 *
+	 * <p>No juzga nada: quien la llama decide qué hacer con eso. Hoy la usa el MPA (5.2) para advertir antes de
+	 * subir la versión final, pero sirve igual para cualquier sub-fase que quiera mirar hacia atrás.
+	 */
+	public List<FaseResumenResponse> previasPorIniciar(Long faseId) {
+		Fase fase = obtenerFase(faseId);
+		return faseRepository
+				.findByProyectoIdAndOrdenLessThanAndEstadoIsNullOrderByOrden(fase.getProyectoId(), fase.getOrden())
+				.stream()
+				.map(FaseResumenResponse::desde)
+				.toList();
 	}
 
 	public List<FaseHistorialResponse> historial(Long id) {

@@ -54,6 +54,13 @@ public class Evidencia {
 	@Column(name = "subido_en", nullable = false, updatable = false)
 	private OffsetDateTime subidoEn;
 
+	/** {@code null} = vigente. No nulo = borrado lógico: el archivo sigue en el storage (V28). */
+	@Column(name = "eliminado_en")
+	private OffsetDateTime eliminadoEn;
+
+	@Column(name = "eliminado_por")
+	private Long eliminadoPor;
+
 	@PrePersist
 	void alCrear() {
 		subidoEn = OffsetDateTime.now();

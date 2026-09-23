@@ -29,16 +29,16 @@ package "Muestreo (4.2)" {
     - poblacionNombre : String
     - totalRegistrosPoblacion : Integer
     - totalMontoPoblacion : BigDecimal
-    - valorMonetarioPoblacion : BigDecimal
     - materialidadEjecucion : BigDecimal
-    - factorConfianza : String
-    - justificacionFactorConfianza : String
-    - desviacionesEsperadas : String
+    - incorreccionEsperada : BigDecimal [0..1]
     - riesgoIncorreccionMaterial : RiesgoIncorreccionMaterial
-    - reduccionRiesgoPruebasControles : String
-    - reduccionRiesgoOtrosProcedimientos : String
-    - intervaloMuestreoCalculado : BigDecimal
-    - tamanoMuestra : Integer
+    - otrosProcedimientosSustantivos : boolean
+    - justificacion : String [0..1]
+    - arranqueAleatorio : BigDecimal [0..1] «corrida ejecutada»
+    - /riesgoAceptacionIncorrecta : BigDecimal «NIA 200»
+    - /factorConfiabilidad : BigDecimal «-ln(riesgo)»
+    - /intervaloMuestreo : BigDecimal
+    - /tamanoMuestra : Integer
     - actualizadoEn : OffsetDateTime «version»
   }
   class PoblacionElemento {
@@ -96,6 +96,15 @@ package "Riesgos (4.3)" {
     MODERADO
     BAJO
   }
+  note bottom of Muestreo
+    Muestreo por unidades monetarias (NIA 530).
+    El factor de confiabilidad y el tamaño de la
+    muestra se derivan del riesgo valorado en 4.3,
+    no se guardan; de una corrida solo se guarda el
+    arranque aleatorio, que es lo único que no se
+    puede recalcular.
+  end note
+
   note bottom of NivelRiesgo
     Modelo de riesgo de auditoría (NIA 200/315/330).
     El inherente y el de incorrección material se derivan,

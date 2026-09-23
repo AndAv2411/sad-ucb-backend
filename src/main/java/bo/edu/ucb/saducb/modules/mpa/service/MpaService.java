@@ -3,9 +3,13 @@ package bo.edu.ucb.saducb.modules.mpa.service;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.service.EvidenciaService;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.FaseResumenResponse;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.modules.mpa.dto.AdvertenciaFasesPrevias;
 import bo.edu.ucb.saducb.modules.mpa.dto.MpaResponse;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,6 +33,9 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class MpaService {
 
+	/** Cuántas sub-fases se nombran en el mensaje antes de pasar a contarlas. */
+	private static final int MAXIMO_NOMBRADAS = 3;
+
 	private final FaseService faseService;
 	private final EvidenciaService evidenciaService;
 
@@ -37,16 +44,65 @@ public class MpaService {
 		this.evidenciaService = evidenciaService;
 	}
 
+	/**
+	 * El estado del MPA, con la advertencia de sub-fases anteriores sin empezar si las hay.
+	 *
+	 * <p>La advertencia viaja acá, y no en un endpoint aparte, porque la pantalla del MPA ya pide este estado al
+	 * cargar: así la tiene <b>antes</b> de subir nada, sin una llamada de más. Y como la subida devuelve este mismo
+	 * objeto, el aviso vuelve a aparecer después, para quien haya entrado directo a subir el archivo.
+	 */
 	@Transactional(readOnly = true)
 	public MpaResponse obtenerEstado(Long faseId) {
 		FaseResponse fase = faseService.obtener(faseId);
 		boolean bloqueado = fase.estado() == EstadoFase.PREPARADO || fase.estado() == EstadoFase.APROBADO;
-		return bloqueado ? new MpaResponse(true, fase.preparadoEn()) : MpaResponse.vacio();
+		return new MpaResponse(bloqueado, bloqueado ? fase.preparadoEn() : null, advertencia(faseId));
 	}
 
 	@Transactional
 	public MpaResponse subirFinal(Long faseId, MultipartFile archivo, Long usuarioId) {
 		evidenciaService.subir(archivo, faseId, ContextoEvidencia.MPA_FINAL, null, null, usuarioId);
 		return obtenerEstado(faseId);
+	}
+
+	/**
+	 * El aviso, o {@code null} si no hay nada que avisar. No bloquea la subida: ver
+	 * {@link AdvertenciaFasesPrevias} para por qué es una advertencia y no una regla.
+	 */
+	private AdvertenciaFasesPrevias advertencia(Long faseId) {
+		List<FaseResumenResponse> pendientes = faseService.previasPorIniciar(faseId);
+		if (pendientes.isEmpty()) {
+			return null;
+		}
+		return new AdvertenciaFasesPrevias(mensaje(pendientes), pendientes);
+	}
+
+	/**
+	 * El mensaje, ya armado, para mostrar tal cual. Nombrar las sub-fases sirve —dice exactamente dónde ir— pero
+	 * nombrarlas todas no: con un proyecto recién creado son diez y el aviso se vuelve una lista ilegible que nadie
+	 * termina de leer. Hasta tres se nombran; de ahí en adelante manda el número, y el detalle completo va en
+	 * {@code fases} para que la pantalla lo despliegue si quiere.
+	 */
+	private String mensaje(List<FaseResumenResponse> pendientes) {
+		String cierre = " El MPA resume el trabajo de planificación: conviene revisarlas antes de subir la versión final.";
+		if (pendientes.size() == 1) {
+			FaseResumenResponse unica = pendientes.get(0);
+			return "La sub-fase %s %s sigue en «Por iniciar». El MPA resume el trabajo de planificación: conviene revisarla antes de subir la versión final."
+					.formatted(unica.codigo(), unica.nombre());
+		}
+		if (pendientes.size() <= MAXIMO_NOMBRADAS) {
+			return "Las sub-fases %s siguen en «Por iniciar».%s".formatted(enumerar(pendientes), cierre);
+		}
+		return "%d sub-fases anteriores siguen en «Por iniciar», entre ellas %s.%s"
+				.formatted(pendientes.size(), enumerar(pendientes.subList(0, MAXIMO_NOMBRADAS)), cierre);
+	}
+
+	/** "1.2 Naturaleza de la entidad, 3.1 Cuestionarios de control interno y 4.2 Muestreo de auditoría". */
+	private String enumerar(List<FaseResumenResponse> fases) {
+		List<String> nombres = fases.stream().map(f -> f.codigo() + " " + f.nombre()).toList();
+		if (nombres.size() == 1) {
+			return nombres.get(0);
+		}
+		String ultima = nombres.get(nombres.size() - 1);
+		return nombres.subList(0, nombres.size() - 1).stream().collect(Collectors.joining(", ")) + " y " + ultima;
 	}
 }

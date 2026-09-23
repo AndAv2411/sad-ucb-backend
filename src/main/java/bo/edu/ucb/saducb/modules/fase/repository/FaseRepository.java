@@ -18,6 +18,12 @@ public interface FaseRepository extends JpaRepository<Fase, Long> {
 
 	boolean existsByProyectoIdAndEstado(Long proyectoId, EstadoFase estado);
 
+	/**
+	 * Las sub-fases anteriores a una dada que siguen en "Por iniciar". {@code estado IS NULL} es "Por iniciar": no es
+	 * un cuarto valor del enum, es la ausencia de estado (HANDOFF.md, el enum de 3 valores).
+	 */
+	List<Fase> findByProyectoIdAndOrdenLessThanAndEstadoIsNullOrderByOrden(Long proyectoId, short orden);
+
 	@Query(
 			"""
 			SELECT new bo.edu.ucb.saducb.modules.fase.dto.ProgresoFases(

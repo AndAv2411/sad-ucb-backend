@@ -18,6 +18,7 @@ import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import bo.edu.ucb.saducb.shared.storage.StorageService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -182,16 +183,28 @@ public class EvidenciaService {
 						evidencia.getNombreArchivo()));
 	}
 
+	/**
+	 * Borrado lógico (2026-09-22): {@code eliminado_en}/{@code eliminado_por} se marcan y nada más. El archivo
+	 * <b>no</b> se toca en el storage —a propósito, ver V28— y la fila sigue en la base; solo deja de aparecer
+	 * en el listado y en los anexos del MPA ({@link EvidenciaRepository#buscar}), y deja de poder descargarse o
+	 * volver a borrarse ({@link #obtenerEvidencia} la filtra igual que a una que nunca existió).
+	 *
+	 * <p>Quién puede llamar a esto ya lo decidió el borde HTTP: {@code ProyectoSecurity.esAutorDeEvidencia}
+	 * exige que {@code usuarioId} sea quien la subió. Acá no se vuelve a comprobar —doble validación de lo
+	 * mismo, en capas distintas, es la fuente más común de que una diga una cosa y la otra otra— pero si
+	 * algún día esto se llama desde otro lado que no sea el controlador, hay que repensar esa confianza.
+	 */
 	@Transactional
-	public void eliminar(Long id) {
+	public void eliminar(Long id, Long usuarioId) {
 		Evidencia evidencia = obtenerEvidencia(id);
 		if (evidencia.getFaseId() != null) {
 			faseService.validarNoAprobada(evidencia.getFaseId());
 			faseRepository.findById(evidencia.getFaseId())
 					.ifPresent(fase -> validarMpaNoBloqueado(fase, evidencia.getContexto()));
 		}
-		storageService.borrar(evidencia.getUrlStorage());
-		evidenciaRepository.delete(evidencia);
+		evidencia.setEliminadoEn(OffsetDateTime.now());
+		evidencia.setEliminadoPor(usuarioId);
+		evidenciaRepository.save(evidencia);
 	}
 
 	/**
@@ -206,7 +219,7 @@ public class EvidenciaService {
 	}
 
 	private Evidencia obtenerEvidencia(Long id) {
-		return evidenciaRepository.findById(id).orElseThrow(() -> new EvidenciaNoEncontradaException(id));
+		return evidenciaRepository.findByIdAndEliminadoEnIsNull(id).orElseThrow(() -> new EvidenciaNoEncontradaException(id));
 	}
 
 	private void validarArchivo(MultipartFile archivo) {
