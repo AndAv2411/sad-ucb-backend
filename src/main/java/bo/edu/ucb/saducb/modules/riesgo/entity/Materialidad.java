@@ -59,6 +59,12 @@ public class Materialidad {
 	private BigDecimal valorRedondeado;
 
 	// Misma razón que porcentajeSeleccionado: fracción decimal, no puntos porcentuales.
+	@Column(name = "rango_desempeno_min", precision = 5, scale = 2)
+	private BigDecimal rangoDesempenoMin;
+
+	@Column(name = "rango_desempeno_max", precision = 5, scale = 2)
+	private BigDecimal rangoDesempenoMax;
+
 	@Column(name = "porcentaje_desempeno", precision = 5, scale = 4)
 	private BigDecimal porcentajeDesempeno;
 

@@ -11,7 +11,23 @@
 **Última actualización:** 22 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** el último commit del backend es `8abd540` («Apagar Swagger y el OpenAPI fuera del perfil dev»), con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
+**Ojo:** los últimos commits del backend son `dad2c04` y `b1a8951` (borrado lógico de evidencias, solo por su autor, y en la bitácora), sobre `4234004`, con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
+
+**Hecho el 22 de septiembre — cuatro pedidos del usuario, en la misma sesión:**
+
+1. **El muestreo, según la NIA 530.** El cuestionario mezclaba dos muestreos distintos y un factor
+   de confiabilidad que el auditor tecleaba a mano; ahora se deriva del riesgo valorado en 4.3
+   (`ModeloMuestreoMum`, migraciones `V26`/`V27`). Detalle en las notas del final.
+2. **Aviso de fases anteriores sin empezar, antes de subir el MPA.** Advertencia, no bloqueo —
+   `AdvertenciaFasesPrevias` en `GET /fases/{id}/mpa`.
+3. **Los rangos de fecha no dejan elegir un intervalo inválido.** Frontend: los calendarios se
+   limitan entre sí. Backend: la sub-fase 2.2 no validaba ninguna de sus cinco fechas y ahora sí
+   (`TiempoRecursoService`).
+4. **Borrado de evidencias: solo quien la subió, y lógico, no físico.** Cualquier miembro del
+   proyecto podía borrar lo que hubiera subido otro; ahora exige autoría
+   (`ProyectoSecurity.esAutorDeEvidencia`), el borrado marca `eliminado_en`/`eliminado_por` sin
+   tocar el archivo (`V28`), y queda en la bitácora (`EVIDENCIA_ELIMINADA`, con `proyectoId`
+   completo). Los cuatro, verificados en vivo contra el backend de desarrollo, no solo con tests.
 
 **Hecho el 20 de septiembre — el administrador del sistema.** Las cuatro partes del plan, implementadas y verificadas contra el backend y el navegador reales:
 
@@ -20,7 +36,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 365 tests, 0 fallos.** La migración más alta aplicada es **V28**; la próxima libre es **V29**.
+**Suite completa: 380 tests, 0 fallos.** La migración más alta aplicada es **V29**; la próxima libre es **V30**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1803,3 +1819,73 @@ correcto, `usuarioEmail` resuelto y `detalle: {"id": <evidenciaId>, "usuarioId":
 
 
 **365 tests.**
+
+---
+
+### 2026-09-22 — Los campos numéricos de la materialidad (4.1) ahora se validan
+
+A raíz de una pregunta del usuario ("¿está bien que el valor base permita negativos?"). **No estaba
+bien, y la única defensa era el frontend:** `MaterialidadRequest` no validaba nada de los siete
+campos numéricos, así que por la API se podía guardar una base negativa, con una materialidad
+negativa como resultado, sin ningún error.
+
+- **Piso en 0** en los siete campos: el valor base, los dos rangos PIE, los dos porcentajes y los dos
+  redondeos.
+- **Techos, que salen de las columnas** (V1 y V15). Sin ellos, un valor que no cabía era un 500 al
+  insertar:
+  - los tres montos, `NUMERIC(14,2)`: hasta 999.999.999.999,99;
+  - el rango PIE, `NUMERIC(5,2)`, en **puntos porcentuales**: hasta 100;
+  - los dos porcentajes, `NUMERIC(5,4)`, en **fracción**: hasta 1. Mandar 75 por 75 % ya no pasa.
+- Da 400 con `title: "Error de validación"` y `detail` `"campo: mensaje"`, como el resto.
+- 3 tests en `MaterialidadControllerTest`. Se comprobó que los dos de validación **fallan contra el
+  DTO anterior**. El tercero, con los bordes exactos (0, 100, 1,0 y el mayor monto), pasa en ambos
+  a propósito, porque fija que lo válido siga siendo válido.
+- Un detalle de los tests: hay que mandar `empresaPie`. Es un `boolean` primitivo y, sin él, el PUT
+  responde 400 "Cuerpo inválido" antes de llegar a la validación, así que un test sin ese campo
+  pasaría (o fallaría) por un motivo equivocado.
+
+**Suite completa: 373 tests, 0 fallos.**
+
+### 2026-09-23 — El % seleccionado tiene que caer dentro del rango PIE
+
+Pedido del usuario: la materialidad dejaba guardar un % seleccionado fuera del rango PIE elegido (por
+ejemplo, 5 % con un rango de 0,5 % a 2 %). Quedaba sin validar en las dos capas.
+
+- **`MaterialidadService.validarPorcentajeDentroDelRango`**: `porcentajeSeleccionado` va en fracción
+  y el rango en puntos porcentuales, así que se pasa a puntos antes de comparar. Los **bordes cuentan
+  como dentro**. Sin los tres valores, o con el rango invertido, no compara: ese es otro error y no se
+  inventa uno acá. Antes de aplicarla se comprobó que no hay ningún dato real fuera de rango en la base
+  de desarrollo, y que los tests y el ensayo existentes quedan dentro (el ensayo usa 5 % en 3–5, o sea,
+  justo en el borde).
+- **`CampoInvalidoException`** (nueva) para reglas que cruzan campos y que Bean Validation no puede
+  expresar por campo. Se responde igual que el resto: 400, `title: "Error de validación"` y `detail`
+  `"campo: mensaje"`, para que el frontend lo ponga junto al campo.
+- 3 tests nuevos en `MaterialidadControllerTest` (fuera de rango por encima y por debajo, bordes exactos,
+  sin rango o con el rango invertido). Se comprobó que el primero falla sin la regla.
+
+**Suite completa: 376 tests, 0 fallos.**
+
+### 2026-09-23 — El rango del % de desempeño (V29)
+
+Pedido del usuario, a partir de un ejemplo de la cátedra: en la **materialidad de desempeño** se
+**elige primero un rango** ("rango % para no PIE": 70 % a 80 %) y después el % usado dentro de él
+(75 %), que da el monto (1.965.926 × 75 % = 1.474.444 en el ejemplo). Es el mismo esquema que el rango
+PIE de la materialidad global.
+
+- **`V29__materialidad_rango_desempeno.sql`**: `rango_desempeno_min` y `rango_desempeno_max`,
+  `NUMERIC(5,2)` como el rango PIE, en puntos porcentuales. **Nullable a propósito**: las filas
+  existentes ya tienen `porcentaje_desempeno` sin rango y no se les inventa uno. Aplicada contra la base
+  de desarrollo.
+- `MaterialidadRequest` y `MaterialidadResponse` suman los dos campos, con el mismo piso (0) y techo
+  (100) que el rango PIE.
+- **La regla "el % cae dentro de su rango"** ya existía para el % seleccionado (2026-09-22) y ahora se
+  generaliza: `validarDentroDelRango`, con el nombre del campo y de su rango en el mensaje
+  (`"porcentajeDesempeno: El % de desempeño (60 %) tiene que estar dentro del rango de desempeño (70 % – 80 %)"`).
+  Los bordes cuentan como dentro.
+- **El API no obliga a tener el rango.** Se descartó exigirlo: habría rechazado al volver a guardar las
+  filas que ya tienen % de desempeño sin rango, un cambio de contrato por una regla que no existía
+  cuando se escribieron. Que se elija **antes** lo exige la pantalla.
+- 4 tests nuevos en `MaterialidadControllerTest` (se guarda y se devuelve; fuera de rango por arriba y
+  por abajo; bordes y sin rango; límites del propio rango).
+
+**Suite completa: 380 tests, 0 fallos.**

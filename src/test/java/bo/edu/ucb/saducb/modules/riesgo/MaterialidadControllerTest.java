@@ -255,4 +255,146 @@ class MaterialidadControllerTest {
 				.andExpect(jsonPath("$.puntoReferencia").value("Utilidad"))
 				.andExpect(jsonPath("$.valorBase").value(200.00));
 	}
+
+	// --- Topes de los campos numéricos (2026-09-22) -----------------------------------------------
+
+	private void putMaterialidad(Escenario e, String body, int estadoEsperado, String detalleEmpieza) throws Exception {
+		var r = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().is(estadoEsperado));
+		if (detalleEmpieza != null) {
+			r.andExpect(jsonPath("$.title").value("Error de validación"))
+					.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith(detalleEmpieza)));
+		}
+	}
+
+	// Un negativo daba una materialidad negativa sin ningún error: el backend no validaba nada de esto y la única
+	// defensa era el frontend. Cada campo responde 400 nombrando el campo.
+	@Test
+	void unValorNegativoDevuelve400ConElNombreDelCampo() throws Exception {
+		Escenario e = armarEscenario();
+		String[][] casos = {
+			{"valorBase", "-1"},
+			{"rangoPieMin", "-0.50"},
+			{"rangoPieMax", "-2"},
+			{"porcentajeSeleccionado", "-0.01"},
+			{"valorRedondeado", "-490000"},
+			{"porcentajeDesempeno", "-0.75"},
+			{"valorDesempenoRedondeado", "-365000"},
+		};
+		for (String[] caso : casos) {
+			putMaterialidad(e, "{\"empresaPie\":false,\"%s\":%s}".formatted(caso[0], caso[1]), 400, caso[0] + ":");
+		}
+	}
+
+	// Lo que no entra en la columna era un 500 al insertar (NUMERIC(5,2) admite hasta 999,99; NUMERIC(5,4), hasta
+	// 9,9999): 150 puntos de rango o un 200 % (2.0 en fracción) son datos imposibles, no un caso límite.
+	@Test
+	void unValorFueraDeRangoDevuelve400ConElNombreDelCampo() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoPieMax\":150}", 400, "rangoPieMax:");
+		putMaterialidad(e, "{\"empresaPie\":false,\"porcentajeSeleccionado\":2.0}", 400, "porcentajeSeleccionado:");
+		putMaterialidad(e, "{\"empresaPie\":false,\"porcentajeDesempeno\":75}", 400, "porcentajeDesempeno:");
+		putMaterialidad(e, "{\"empresaPie\":false,\"valorBase\":1000000000000.00}", 400, "valorBase:");
+	}
+
+	// Los bordes exactos siguen siendo válidos: 0, 100 puntos, 100 % (1.0) y el mayor monto que cabe en la columna.
+	@Test
+	void losBordesExactosSiSeAceptan() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"valorBase\":0,\"rangoPieMin\":0,\"rangoPieMax\":100,\"porcentajeSeleccionado\":1.0,"
+						+ "\"valorRedondeado\":999999999999.99,\"porcentajeDesempeno\":0,\"valorDesempenoRedondeado\":0}",
+				200,
+				null);
+	}
+
+	// --- El % seleccionado dentro del rango PIE (2026-09-22) --------------------------------------
+	// porcentajeSeleccionado va en fracción (0.05 = 5 %) y el rango en puntos porcentuales (3.00 = 3 %).
+
+	@Test
+	void unPorcentajeFueraDelRangoPieDevuelve400ConElNombreDelCampo() throws Exception {
+		Escenario e = armarEscenario();
+		// 5 % con un rango de 0,5 % a 2 %: el caso que se reportó.
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"rangoPieMin\":0.50,\"rangoPieMax\":2.00,\"porcentajeSeleccionado\":0.05}",
+				400,
+				"porcentajeSeleccionado: El % seleccionado (5 %) tiene que estar dentro del rango PIE (0,5 % – 2 %)");
+		// Por debajo del mínimo también.
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"rangoPieMin\":0.50,\"rangoPieMax\":2.00,\"porcentajeSeleccionado\":0.002}",
+				400,
+				"porcentajeSeleccionado:");
+	}
+
+	// Los bordes cuentan como dentro: 5 % en un rango de 3 a 5 (lo que usa el ensayo) es válido.
+	@Test
+	void losBordesDelRangoPieSiSeAceptan() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoPieMin\":3,\"rangoPieMax\":5,\"porcentajeSeleccionado\":0.05}", 200, null);
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoPieMin\":3,\"rangoPieMax\":5,\"porcentajeSeleccionado\":0.03}", 200, null);
+	}
+
+	// Sin rango, o con el rango invertido, no hay nada que comparar: no se inventa un error que no es este.
+	@Test
+	void sinRangoOConRangoInvertidoNoSeCompara() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(e, "{\"empresaPie\":false,\"porcentajeSeleccionado\":0.05}", 200, null);
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoPieMin\":5,\"rangoPieMax\":3,\"porcentajeSeleccionado\":0.04}", 200, null);
+	}
+
+	// --- El rango del % de desempeño (2026-09-23) ---------------------------------------------------
+	// Como en la global: se elige un rango y el % usado tiene que caer dentro. Ejemplo de la cátedra: 70 %–80 %, 75 %.
+
+	@Test
+	void elRangoDeDesempenoSeGuardaYSeDevuelve() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"empresaPie\":false,\"rangoDesempenoMin\":70.00,\"rangoDesempenoMax\":80.00,\"porcentajeDesempeno\":0.75}"))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.rangoDesempenoMin").value(70.00))
+				.andExpect(jsonPath("$.rangoDesempenoMax").value(80.00))
+				.andExpect(jsonPath("$.porcentajeDesempeno").value(0.75));
+	}
+
+	@Test
+	void unPorcentajeDeDesempenoFueraDeSuRangoDevuelve400ConElNombreDelCampo() throws Exception {
+		Escenario e = armarEscenario();
+		// 60 % con un rango de 70 % a 80 %.
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"rangoDesempenoMin\":70,\"rangoDesempenoMax\":80,\"porcentajeDesempeno\":0.60}",
+				400,
+				"porcentajeDesempeno: El % de desempeño (60 %) tiene que estar dentro del rango de desempeño (70 % – 80 %)");
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"rangoDesempenoMin\":70,\"rangoDesempenoMax\":80,\"porcentajeDesempeno\":0.85}",
+				400,
+				"porcentajeDesempeno:");
+	}
+
+	// Los bordes cuentan como dentro; y sin rango de desempeño el API no rechaza (hay filas guardadas así).
+	@Test
+	void losBordesDelRangoDeDesempenoSiSeAceptanYSinRangoNoSeCompara() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoDesempenoMin\":70,\"rangoDesempenoMax\":80,\"porcentajeDesempeno\":0.70}", 200, null);
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoDesempenoMin\":70,\"rangoDesempenoMax\":80,\"porcentajeDesempeno\":0.80}", 200, null);
+		putMaterialidad(e, "{\"empresaPie\":false,\"porcentajeDesempeno\":0.75}", 200, null);
+	}
+
+	@Test
+	void unRangoDeDesempenoFueraDeLimitesDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoDesempenoMin\":-1}", 400, "rangoDesempenoMin:");
+		putMaterialidad(e, "{\"empresaPie\":false,\"rangoDesempenoMax\":150}", 400, "rangoDesempenoMax:");
+	}
 }

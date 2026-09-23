@@ -162,6 +162,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Evidencia no encontrada", ex.getMessage());
 	}
 
+	@ExceptionHandler(CampoInvalidoException.class)
+	public ProblemDetail manejarCampoInvalido(CampoInvalidoException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Error de validación", ex.getMessage());
+	}
+
 	@ExceptionHandler(DescripcionDemasiadoLargaException.class)
 	public ProblemDetail manejarDescripcionDemasiadoLarga(DescripcionDemasiadoLargaException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Error de validación", ex.getMessage());

@@ -14,6 +14,8 @@ public record MaterialidadResponse(
 		BigDecimal materialidadCriterioMax,
 		BigDecimal valorCalculado,
 		BigDecimal valorRedondeado,
+		BigDecimal rangoDesempenoMin,
+		BigDecimal rangoDesempenoMax,
 		BigDecimal porcentajeDesempeno,
 		BigDecimal valorDesempenoCalculado,
 		BigDecimal valorDesempenoRedondeado,
@@ -21,6 +23,6 @@ public record MaterialidadResponse(
 		OffsetDateTime version) {
 
 	public static MaterialidadResponse vacio() {
-		return new MaterialidadResponse(false, null, null, null, null, null, null, null, null, null, null, null, null, null);
+		return new MaterialidadResponse(false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 }
