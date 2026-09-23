@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.common.audit.AuditoriaLogRepository;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
@@ -51,6 +52,9 @@ class EvidenciaControllerTest {
 
 	@Autowired
 	private EvidenciaRepository evidenciaRepository;
+
+	@Autowired
+	private AuditoriaLogRepository auditoriaLogRepository;
 
 	private Usuario crearUsuario() {
 		Usuario usuario = new Usuario();
@@ -528,6 +532,39 @@ class EvidenciaControllerTest {
 				.andExpect(status().isNoContent());
 		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isNotFound());
+	}
+
+	/**
+	 * Borrar una evidencia queda en la bitácora que ven los administradores (2026-09-22), con el
+	 * proyecto completo —no {@code null}—: a diferencia de {@code PROYECTO_ELIMINADO}, acá la fila
+	 * sigue existiendo cuando el aspecto se ejecuta (es borrado lógico), así que
+	 * {@code EvidenciaResponse.getProyectoId()} tiene de dónde sacarlo.
+	 */
+	@Test
+	void borrarQuedaRegistradoEnLaBitacoraConElProyecto() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo = new MockMultipartFile("archivo", "x.pdf", "application/pdf", "x".getBytes());
+		String subida = mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(archivo)
+						.param("faseId", e.faseId().toString())
+						.param("contexto", "OTRO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long evidenciaId = ((Number) JsonPath.read(subida, "$.id")).longValue();
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + evidenciaId).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+
+		assertThat(auditoriaLogRepository.findByAccion("EVIDENCIA_ELIMINADA"))
+				.anySatisfy(log -> {
+					assertThat(log.getUsuarioId()).isEqualTo(e.usuarioId());
+					assertThat(log.getProyectoId()).isEqualTo(e.proyectoId());
+					// jsonb normaliza el texto al guardarlo (espacio después de ":") — mismo criterio que
+					// ProyectoControllerTest para PROYECTO_ELIMINADO.
+					assertThat(log.getDetalle()).contains("\"id\": " + evidenciaId);
+				});
 	}
 
 }

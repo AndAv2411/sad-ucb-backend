@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.evidencia.service;
 
+import bo.edu.ucb.saducb.common.audit.Auditable;
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.DescripcionDemasiadoLargaException;
@@ -193,9 +194,18 @@ public class EvidenciaService {
 	 * exige que {@code usuarioId} sea quien la subió. Acá no se vuelve a comprobar —doble validación de lo
 	 * mismo, en capas distintas, es la fuente más común de que una diga una cosa y la otra otra— pero si
 	 * algún día esto se llama desde otro lado que no sea el controlador, hay que repensar esa confianza.
+	 *
+	 * <p>{@code @Auditable} (2026-09-22): queda en la bitácora que ven los administradores, igual que preparar
+	 * una fase o borrar un proyecto. Devuelve {@link EvidenciaResponse} —no {@code void}— justamente para que
+	 * eso funcione bien: {@code AuditoriaLogAspect} saca el {@code proyectoId} del valor devuelto
+	 * ({@code TieneProyectoId}), y como acá la fila sigue existiendo después de borrar (es lógico, no físico),
+	 * no hay el problema que sí tiene {@code ProyectoService.eliminar} —ese borra la fila de verdad, así que
+	 * para cuando el aspecto se ejecuta ya no hay de dónde sacar el proyecto y ese log queda con
+	 * {@code proyecto_id = null}—. Acá el registro sale completo, filtrable por proyecto como cualquier otro.
 	 */
 	@Transactional
-	public void eliminar(Long id, Long usuarioId) {
+	@Auditable(accion = "EVIDENCIA_ELIMINADA")
+	public EvidenciaResponse eliminar(Long id, Long usuarioId) {
 		Evidencia evidencia = obtenerEvidencia(id);
 		if (evidencia.getFaseId() != null) {
 			faseService.validarNoAprobada(evidencia.getFaseId());
@@ -204,7 +214,7 @@ public class EvidenciaService {
 		}
 		evidencia.setEliminadoEn(OffsetDateTime.now());
 		evidencia.setEliminadoPor(usuarioId);
-		evidenciaRepository.save(evidencia);
+		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
 	}
 
 	/**

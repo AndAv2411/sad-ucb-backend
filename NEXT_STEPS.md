@@ -20,7 +20,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 364 tests, 0 fallos.** La migración más alta aplicada es **V28**; la próxima libre es **V29**.
+**Suite completa: 365 tests, 0 fallos.** La migración más alta aplicada es **V28**; la próxima libre es **V29**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1783,4 +1783,23 @@ quién y cuándo.
 **La parte del frontend** está en el `NEXT_STEPS.md` de `sad-ucb-frontend`: el botón de borrar ya
 no aparece si no sos el autor, en las tres pantallas que lo muestran.
 
-**364 tests.**
+**El mismo día, el usuario preguntó si esto quedaba en la bitácora que ven los administradores.**
+No quedaba: `EvidenciaService.eliminar` no tenía `@Auditable`, el mecanismo que alimenta
+`auditoria_log` (ver `AuditoriaLogAspect`). Se agregó `@Auditable(accion = "EVIDENCIA_ELIMINADA")`,
+mismo patrón que `FASE_PREPARADA`/`PROYECTO_ELIMINADO`.
+
+Un detalle que vale la pena dejar escrito: `eliminar` pasó de devolver `void` a devolver
+`EvidenciaResponse` (el controlador sigue respondiendo 204 sin cuerpo, descarta el valor a
+propósito) para que `AuditoriaLogAspect` pueda sacar el `proyectoId` del resultado
+(`EvidenciaResponse implements TieneProyectoId`, mismo mecanismo que `FaseResponse`). Con
+`PROYECTO_ELIMINADO` eso no es posible —la fila ya no existe cuando el aspecto se ejecuta
+(`@AfterReturning`), y ese log queda con `proyecto_id = null`, documentado en su momento—, pero acá
+sí: el borrado es lógico, la fila sigue existiendo, así que el registro sale completo y filtrable
+por proyecto como cualquier otro. Verificado en vivo contra el backend de desarrollo: subir un
+archivo, borrarlo, y `GET /auditoria?accion=EVIDENCIA_ELIMINADA` trae la fila con `proyectoId`
+correcto, `usuarioEmail` resuelto y `detalle: {"id": <evidenciaId>, "usuarioId": <quien borró>}`.
+
+`EvidenciaControllerTest` suma un test (`borrarQuedaRegistradoEnLaBitacoraConElProyecto`).
+
+
+**365 tests.**

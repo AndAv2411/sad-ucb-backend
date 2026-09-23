@@ -92,6 +92,8 @@ public class EvidenciaController {
 					+ "incluido un revisor. Es borrado lógico: la fila y el archivo original se conservan, la "
 					+ "evidencia solo deja de aparecer en el listado y de poder descargarse.")
 	public void eliminar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		// El 204 no lleva cuerpo: se descarta a propósito lo que devuelve el servicio (EvidenciaResponse), que
+		// existe solo para que @Auditable pueda registrar el proyectoId — ver el javadoc de eliminar().
 		evidenciaService.eliminar(id, principal.getUsuario().getId());
 	}
 }
