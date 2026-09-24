@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.muestreo.dto;
 
 import bo.edu.ucb.saducb.modules.muestreo.entity.RiesgoIncorreccionMaterial;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -25,10 +26,22 @@ import java.time.OffsetDateTime;
  * @param justificacion el juicio profesional detras del cuestionario, para el papel de trabajo.
  */
 public record MuestreoConfiguracionRequest(
+		/**
+		 * La ficha de la prueba (2026-09-23): las siete respuestas que describen QUÉ prueba es, tomadas del papel
+		 * de trabajo de la cátedra. Antes caían todas en {@code justificacion}, que quedó de cajón de sastre.
+		 * Todas opcionales: la sub-fase se puede ir llenando de a poco.
+		 */
 		@Positive BigDecimal materialidadEjecucion,
 		@PositiveOrZero BigDecimal incorreccionEsperada,
 		RiesgoIncorreccionMaterial riesgoIncorreccionMaterial,
 		Boolean otrosProcedimientosSustantivos,
+		@Size(max = 5000) String finalidadPrueba,
+		@Size(max = 5000) String cuentaExaminada,
+		@Size(max = 5000) String objetivoPrueba,
+		@Size(max = 5000) String poblacionProbada,
+		@Size(max = 5000) String unidadMuestreo,
+		@Size(max = 5000) String procedimiento,
+		@Size(max = 5000) String definicionError,
 		String justificacion,
 		OffsetDateTime version) {
 }

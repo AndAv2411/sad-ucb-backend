@@ -26,6 +26,13 @@ public record MuestreoConfiguracionResponse(
 		BigDecimal incorreccionEsperada,
 		RiesgoIncorreccionMaterial riesgoIncorreccionMaterial,
 		boolean otrosProcedimientosSustantivos,
+		String finalidadPrueba,
+		String cuentaExaminada,
+		String objetivoPrueba,
+		String poblacionProbada,
+		String unidadMuestreo,
+		String procedimiento,
+		String definicionError,
 		String justificacion,
 		CalculoMuestreoDto calculo,
 		EjecucionMuestreoDto ejecucion,
@@ -33,6 +40,8 @@ public record MuestreoConfiguracionResponse(
 
 	public static MuestreoConfiguracionResponse vacio() {
 		return new MuestreoConfiguracionResponse(
-				null, null, null, null, null, null, null, null, false, null, null, null, null);
+				null, null, null, null, null, null, null, null, false,
+				null, null, null, null, null, null, null,
+				null, null, null, null);
 	}
 }

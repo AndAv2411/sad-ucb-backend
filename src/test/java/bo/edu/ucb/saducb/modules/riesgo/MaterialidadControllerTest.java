@@ -427,4 +427,118 @@ class MaterialidadControllerTest {
 		putMaterialidad(e, "{\"empresaPie\":false,\"rangoDesempenoMin\":-1}", 400, "rangoDesempenoMin:");
 		putMaterialidad(e, "{\"empresaPie\":false,\"rangoDesempenoMax\":150}", 400, "rangoDesempenoMax:");
 	}
+
+	// --- Materialidad específica por cuenta (V30, 2026-09-23) ---------------------------------------
+	// materialidad específica = materialidad de desempeño x raiz(saldo / base). Sale de los dos casos de la
+	// cátedra, que la calculan igual con bases distintas.
+
+	/**
+	 * Las cuatro cuentas del caso BEBA, con sus montos exactos.
+	 *
+	 * <p>Su hoja no redondea nada: desempeño 1.474.444,37 y base los ingresos, 98.296.291,08. Si este test se
+	 * cae, el número que muestra la pantalla dejó de coincidir con el papel de la cátedra.
+	 */
+	@Test
+	void laMaterialidadEspecificaReproduceElCasoDeLaCatedra() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"empresaPie":false,"puntoReferencia":"Ingresos","valorBase":98296291.08,				"rangoPieMin":0.50,"rangoPieMax":3.00,"porcentajeSeleccionado":0.02,				"rangoDesempenoMin":70.00,"rangoDesempenoMax":80.00,"porcentajeDesempeno":0.75,				"baseMaterialidadEspecifica":98296291.08,				"materialidadesEspecificas":[				{"cuenta":"Cuenta Corriente Banco Mercantil Santa Cruz S.A. MN","saldo":10255048.79,"orden":0},				{"cuenta":"Cuentas por cobrar comerciales","saldo":5278840.62,"orden":1},				{"cuenta":"Cuentas por cobrar comerciales","saldo":4099500.29,"orden":2},				{"cuenta":"Maquinaria","saldo":18506163.26,"orden":3}]}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.valorDesempenoCalculado").value(1474444.37));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.baseMaterialidadEspecifica").value(98296291.08))
+				.andExpect(jsonPath("$.materialidadesEspecificas.length()").value(4))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].cuenta")
+						.value("Cuenta Corriente Banco Mercantil Santa Cruz S.A. MN"))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].materialidad").value(476243.09))
+				.andExpect(jsonPath("$.materialidadesEspecificas[1].materialidad").value(341687.51))
+				.andExpect(jsonPath("$.materialidadesEspecificas[2].materialidad").value(301110.07))
+				.andExpect(jsonPath("$.materialidadesEspecificas[3].materialidad").value(639761.38));
+	}
+
+	/** El otro caso, MACOFI, que sí redondea y usa el total del activo como base: 11.300 x raiz(...) = 7.908,86. */
+	@Test
+	void laMaterialidadEspecificaTambienReproduceElCasoQueRedondea() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(
+				e,
+				"""
+				{"empresaPie":false,"valorBase":296266.00,"rangoPieMin":3.00,"rangoPieMax":10.00,				"porcentajeSeleccionado":0.05,"valorRedondeado":15000.00,"porcentajeDesempeno":0.75,				"valorDesempenoRedondeado":11300.00,"baseMaterialidadEspecifica":2238364.00,				"materialidadesEspecificas":[{"cuenta":"Activo fijo e intangibles","saldo":1096481.00,"orden":0}]}""",
+				200,
+				null);
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].materialidad").value(7908.86));
+	}
+
+	/** Sin base no hay denominador, y el monto viene en null en vez de inventarse: el saldo igual se guarda. */
+	@Test
+	void sinBaseLaMaterialidadEspecificaEsNula() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(
+				e,
+				"""
+				{"empresaPie":false,"valorBase":296266.00,"porcentajeSeleccionado":0.05,				"valorRedondeado":15000.00,"porcentajeDesempeno":0.75,				"materialidadesEspecificas":[{"cuenta":"Activo fijo","saldo":1096481.00,"orden":0}]}""",
+				200,
+				null);
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadesEspecificas.length()").value(1))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].saldo").value(1096481.00))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].materialidad").doesNotExist());
+	}
+
+	/** Mandar la lista la reemplaza entera; omitirla (null) deja lo que había, no la borra. */
+	@Test
+	void laListaSeReemplazaEnteraYOmitirlaNoLaBorra() throws Exception {
+		Escenario e = armarEscenario();
+		String conDos = """
+				{"empresaPie":false,"baseMaterialidadEspecifica":1000.00,"materialidadesEspecificas":[				{"cuenta":"A","saldo":10.00,"orden":0},{"cuenta":"B","saldo":20.00,"orden":1}]}""";
+		putMaterialidad(e, conDos, 200, null);
+		putMaterialidad(
+				e,
+				"""
+				{"empresaPie":false,"baseMaterialidadEspecifica":1000.00,				"materialidadesEspecificas":[{"cuenta":"C","saldo":30.00,"orden":0}]}""",
+				200,
+				null);
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadesEspecificas.length()").value(1))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].cuenta").value("C"));
+
+		// Sin el campo: la lista queda como estaba.
+		putMaterialidad(e, "{\"empresaPie\":false,\"baseMaterialidadEspecifica\":1000.00}", 200, null);
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadesEspecificas.length()").value(1))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].cuenta").value("C"));
+	}
+
+	/** Una cuenta sin nombre o con saldo negativo se rechaza con 400 nombrando el campo. */
+	@Test
+	void unaCuentaInvalidaDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"materialidadesEspecificas\":[{\"cuenta\":\"  \",\"saldo\":10.00,\"orden\":0}]}",
+				400,
+				"materialidadesEspecificas");
+		putMaterialidad(
+				e,
+				"{\"empresaPie\":false,\"materialidadesEspecificas\":[{\"cuenta\":\"A\",\"saldo\":-1.00,\"orden\":0}]}",
+				400,
+				"materialidadesEspecificas");
+	}
+
+	/** Sin fase todavía guardada, la lista viene vacía y no en null: quien la recorra no tiene que preguntar. */
+	@Test
+	void laMaterialidadVaciaTraeLaListaVacia() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadesEspecificas").isArray())
+				.andExpect(jsonPath("$.materialidadesEspecificas.length()").value(0));
+	}
 }

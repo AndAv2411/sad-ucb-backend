@@ -214,6 +214,14 @@ public class MuestreoService {
 		muestreo.setIncorreccionEsperada(request.incorreccionEsperada());
 		muestreo.setRiesgoIncorreccionMaterial(request.riesgoIncorreccionMaterial());
 		muestreo.setOtrosProcedimientosSustantivos(otrosProcedimientos);
+		// La ficha de la prueba: describe qué prueba es, no entra en ningún cálculo.
+		muestreo.setFinalidadPrueba(request.finalidadPrueba());
+		muestreo.setCuentaExaminada(request.cuentaExaminada());
+		muestreo.setObjetivoPrueba(request.objetivoPrueba());
+		muestreo.setPoblacionProbada(request.poblacionProbada());
+		muestreo.setUnidadMuestreo(request.unidadMuestreo());
+		muestreo.setProcedimiento(request.procedimiento());
+		muestreo.setDefinicionError(request.definicionError());
 		muestreo.setJustificacion(request.justificacion());
 		// Cambiar la configuración invalida cualquier muestra ya calculada, igual que un re-upload de población.
 		olvidarEjecucion(muestreo);
@@ -384,6 +392,13 @@ public class MuestreoService {
 				m.getIncorreccionEsperada(),
 				m.getRiesgoIncorreccionMaterial(),
 				m.isOtrosProcedimientosSustantivos(),
+				m.getFinalidadPrueba(),
+				m.getCuentaExaminada(),
+				m.getObjetivoPrueba(),
+				m.getPoblacionProbada(),
+				m.getUnidadMuestreo(),
+				m.getProcedimiento(),
+				m.getDefinicionError(),
 				m.getJustificacion(),
 				calculo,
 				ejecucion,

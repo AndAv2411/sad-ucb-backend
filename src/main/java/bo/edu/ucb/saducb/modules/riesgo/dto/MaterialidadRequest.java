@@ -1,10 +1,12 @@
 package bo.edu.ucb.saducb.modules.riesgo.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
  * Los topes salen de las columnas de {@code materialidad} (2026-09-22). Sin ellos, un negativo daba una materialidad
@@ -29,6 +31,8 @@ public record MaterialidadRequest(
 		@DecimalMin("0") @DecimalMax("100") BigDecimal rangoPieMax,
 		@DecimalMin("0") @DecimalMax("1") BigDecimal porcentajeSeleccionado,
 		@DecimalMin("0") @DecimalMax(MAX_MONTO) BigDecimal valorRedondeado,
+		@DecimalMin("0") @DecimalMax(MAX_MONTO) BigDecimal baseMaterialidadEspecifica,
+		@Valid List<MaterialidadEspecificaDto> materialidadesEspecificas,
 		@DecimalMin("0") @DecimalMax("100") BigDecimal rangoDesempenoMin,
 		@DecimalMin("0") @DecimalMax("100") BigDecimal rangoDesempenoMax,
 		@DecimalMin("0") @DecimalMax("1") BigDecimal porcentajeDesempeno,

@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.riesgo.dto;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 public record MaterialidadResponse(
 		boolean empresaPie,
@@ -14,6 +15,8 @@ public record MaterialidadResponse(
 		BigDecimal materialidadCriterioMax,
 		BigDecimal valorCalculado,
 		BigDecimal valorRedondeado,
+		BigDecimal baseMaterialidadEspecifica,
+		List<MaterialidadEspecificaDto> materialidadesEspecificas,
 		BigDecimal rangoDesempenoMin,
 		BigDecimal rangoDesempenoMax,
 		BigDecimal porcentajeDesempeno,
@@ -23,6 +26,11 @@ public record MaterialidadResponse(
 		OffsetDateTime version) {
 
 	public static MaterialidadResponse vacio() {
-		return new MaterialidadResponse(false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+		// 18 componentes: empresaPie, los 10 montos/porcentajes hasta la base de la específica, la lista, y los 6
+		// restantes hasta la versión. La lista va vacía y no en null: quien la recorra no tiene que preguntar.
+		return new MaterialidadResponse(
+				false, null, null, null, null, null, null, null, null, null, null,
+				List.of(),
+				null, null, null, null, null, null);
 	}
 }

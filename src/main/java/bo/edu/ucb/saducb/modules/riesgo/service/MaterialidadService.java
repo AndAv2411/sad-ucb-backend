@@ -2,14 +2,18 @@ package bo.edu.ucb.saducb.modules.riesgo.service;
 
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
+import bo.edu.ucb.saducb.modules.riesgo.dto.MaterialidadEspecificaDto;
 import bo.edu.ucb.saducb.modules.riesgo.dto.MaterialidadRequest;
 import bo.edu.ucb.saducb.modules.riesgo.dto.MaterialidadResponse;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.entity.MaterialidadEspecifica;
+import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadEspecificaRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Objects;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -19,19 +23,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class MaterialidadService {
 
 	private final MaterialidadRepository materialidadRepository;
+	private final MaterialidadEspecificaRepository especificaRepository;
 	private final FaseService faseService;
 
 	@PersistenceContext
 	private EntityManager entityManager;
 
-	public MaterialidadService(MaterialidadRepository materialidadRepository, FaseService faseService) {
+	public MaterialidadService(
+			MaterialidadRepository materialidadRepository,
+			MaterialidadEspecificaRepository especificaRepository,
+			FaseService faseService) {
 		this.materialidadRepository = materialidadRepository;
+		this.especificaRepository = especificaRepository;
 		this.faseService = faseService;
 	}
 
 	@Transactional(readOnly = true)
 	public MaterialidadResponse obtener(Long faseId) {
-		return materialidadRepository.findByFaseId(faseId).map(MaterialidadService::responder).orElseGet(MaterialidadResponse::vacio);
+		return materialidadRepository.findByFaseId(faseId).map(this::responder).orElseGet(MaterialidadResponse::vacio);
 	}
 
 	@Transactional
@@ -61,6 +70,7 @@ public class MaterialidadService {
 		m.setRangoPieMax(request.rangoPieMax());
 		m.setPorcentajeSeleccionado(request.porcentajeSeleccionado());
 		m.setValorRedondeado(request.valorRedondeado());
+		m.setBaseMaterialidadEspecifica(request.baseMaterialidadEspecifica());
 		m.setRangoDesempenoMin(request.rangoDesempenoMin());
 		m.setRangoDesempenoMax(request.rangoDesempenoMax());
 		m.setPorcentajeDesempeno(request.porcentajeDesempeno());
@@ -76,6 +86,7 @@ public class MaterialidadService {
 				multiplicar(baseDeDesempeno(request, m.getValorCalculado()), request.porcentajeDesempeno()));
 
 		m = materialidadRepository.saveAndFlush(m);
+		guardarEspecificas(m.getId(), request.materialidadesEspecificas());
 		// Postgres redondea actualizado_en a microsegundos: releer la fila para devolver la versión que un próximo
 		// PUT va a comparar, no la del reloj de la JVM (mismo motivo que en EntornoExternoService).
 		entityManager.refresh(m);
@@ -140,7 +151,53 @@ public class MaterialidadService {
 		return multiplicar(base, puntosPorcentuales.divide(BigDecimal.valueOf(100)));
 	}
 
-	private static MaterialidadResponse responder(Materialidad m) {
+	/**
+	 * Reemplazo completo de la lista de cuentas con materialidad específica, igual que los competidores de 1.1:
+	 * llega la lista entera y se rehace. {@code null} no es lo mismo que lista vacía — {@code null} es "no me
+	 * ocupo de esto" y deja lo que había, para que un cliente viejo que no manda el campo no borre las cuentas
+	 * de nadie.
+	 */
+	private void guardarEspecificas(Long materialidadId, List<MaterialidadEspecificaDto> especificas) {
+		if (especificas == null) {
+			return;
+		}
+		especificaRepository.deleteByMaterialidadId(materialidadId);
+		especificaRepository.saveAll(especificas.stream()
+				.map(e -> new MaterialidadEspecifica(materialidadId, e.cuenta(), e.saldo(), e.orden()))
+				.toList());
+	}
+
+	/**
+	 * La materialidad específica de una cuenta: {@code materialidad de desempeño x raiz(saldo / base)}.
+	 *
+	 * <p>Sale de los dos casos de la cátedra, que la calculan igual con bases distintas: BEBA con los ingresos
+	 * (1.474.444,37 × √(10.255.048,79 / 98.296.291,08) = 476.243,09) y MACOFI con el total del activo
+	 * (11.300 × √(1.096.481 / 2.238.364) = 7.908,86). Las cuatro filas del ejemplo de BEBA dan exacto.
+	 *
+	 * <p>La materialidad de desempeño es la <b>redondeada si la hay</b>, y si no la calculada: la misma regla
+	 * que {@code baseDeDesempeno}, porque BEBA no redondea y MACOFI sí.
+	 *
+	 * <p>Devuelve {@code null} si falta el desempeño o la base, o si la base no es positiva: sin denominador no
+	 * hay raíz que sacar, y un cero ahí no es un resultado sino un dato que falta.
+	 */
+	private static BigDecimal materialidadEspecifica(Materialidad m, BigDecimal saldo) {
+		BigDecimal desempeno = m.getValorDesempenoRedondeado() != null
+				? m.getValorDesempenoRedondeado()
+				: m.getValorDesempenoCalculado();
+		BigDecimal base = m.getBaseMaterialidadEspecifica();
+		if (desempeno == null || base == null || base.signum() <= 0 || saldo == null || saldo.signum() < 0) {
+			return null;
+		}
+		double proporcion = saldo.doubleValue() / base.doubleValue();
+		return desempeno.multiply(BigDecimal.valueOf(Math.sqrt(proporcion))).setScale(2, RoundingMode.HALF_UP);
+	}
+
+	private MaterialidadResponse responder(Materialidad m) {
+		List<MaterialidadEspecificaDto> especificas =
+				especificaRepository.findByMaterialidadIdOrderByOrden(m.getId()).stream()
+						.map(e -> new MaterialidadEspecificaDto(
+								e.getCuenta(), e.getSaldo(), e.getOrden(), materialidadEspecifica(m, e.getSaldo())))
+						.toList();
 		return new MaterialidadResponse(
 				m.isEmpresaPie(),
 				m.getPuntoReferencia(),
@@ -152,6 +209,8 @@ public class MaterialidadService {
 				m.getMaterialidadCriterioMax(),
 				m.getValorCalculado(),
 				m.getValorRedondeado(),
+				m.getBaseMaterialidadEspecifica(),
+				especificas,
 				m.getRangoDesempenoMin(),
 				m.getRangoDesempenoMax(),
 				m.getPorcentajeDesempeno(),

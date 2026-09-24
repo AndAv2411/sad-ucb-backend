@@ -899,4 +899,74 @@ class MuestreoControllerTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value("Fila 4 del Excel: el cliente tiene 201 caracteres y el máximo es 200"));
 	}
+
+	// --- La ficha de la prueba (V31, 2026-09-23) ----------------------------------------------------
+	// Las siete respuestas que describen QUÉ prueba es. Antes caían todas en `justificacion`.
+
+	/**
+	 * Las respuestas del papel de trabajo de la cátedra, tal cual: si alguna se perdiera por el camino, el
+	 * papel de trabajo que genera el sistema dejaría de decir qué se probó.
+	 */
+	@Test
+	void laFichaDeLaPruebaSeGuardaYSeDevuelve() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"materialidadEjecucion":11300.00,"riesgoIncorreccionMaterial":"BAJO",				"otrosProcedimientosSustantivos":false,				"finalidadPrueba":"Asegurar la existencia de cuentas a cobrar mediante el envio de cartas de confirmacion",				"cuentaExaminada":"ACTIVOS FIJOS E INTANGIBLES",				"objetivoPrueba":"Los bienes raices que aparecen en el balance son propiedad de la entidad",				"poblacionProbada":"LA EXISTENCIA DE LOS ACTIVOS FIJOS",				"unidadMuestreo":"SALDOS DE CUENTA SEGUN REGISTROS EN LIBROS",				"procedimiento":"Inspeccionar escrituras, contratos de compra, documentos legales y polizas de seguro",				"definicionError":"DIFERENCIA DE LO RECONTADO CON LO REGISTRADO",				"justificacion":"Riesgo bajo segun la matriz de 4.3"}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.cuentaExaminada").value("ACTIVOS FIJOS E INTANGIBLES"))
+				.andExpect(jsonPath("$.objetivoPrueba")
+						.value("Los bienes raices que aparecen en el balance son propiedad de la entidad"))
+				.andExpect(jsonPath("$.poblacionProbada").value("LA EXISTENCIA DE LOS ACTIVOS FIJOS"))
+				.andExpect(jsonPath("$.unidadMuestreo").value("SALDOS DE CUENTA SEGUN REGISTROS EN LIBROS"))
+				.andExpect(jsonPath("$.definicionError").value("DIFERENCIA DE LO RECONTADO CON LO REGISTRADO"))
+				.andExpect(jsonPath("$.finalidadPrueba").value(org.hamcrest.Matchers.startsWith("Asegurar la existencia")))
+				.andExpect(jsonPath("$.procedimiento").value(org.hamcrest.Matchers.startsWith("Inspeccionar escrituras")))
+				// La justificación sigue siendo suya: la ficha no se la reparte.
+				.andExpect(jsonPath("$.justificacion").value("Riesgo bajo segun la matriz de 4.3"));
+	}
+
+	/** La ficha es descriptiva: no toca el cálculo ni invalida una muestra ya ejecutada por sí sola. */
+	@Test
+	void laFichaNoEntraEnElCalculo() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":11300.00,"riesgoIncorreccionMaterial":"ALTO",								"otrosProcedimientosSustantivos":false,"cuentaExaminada":"Activo fijo"}"""))
+				.andExpect(status().isOk())
+				// Riesgo alto y sin otros procedimientos: 5 % y factor 3,00, la ficha no cambia nada.
+				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(3.00))
+				.andExpect(jsonPath("$.cuentaExaminada").value("Activo fijo"));
+	}
+
+	/** Sin ficha, los siete campos vienen en null y la sub-fase sigue siendo válida. */
+	@Test
+	void sinFichaLosCamposVienenEnNulo() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.cuentaExaminada").doesNotExist())
+				.andExpect(jsonPath("$.objetivoPrueba").doesNotExist())
+				.andExpect(jsonPath("$.definicionError").doesNotExist());
+	}
+
+	/** Pasarse del tope da 400 nombrando el campo, no un 500 opaco. */
+	@Test
+	void unaFichaDemasiadoLargaDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		String largo = "A".repeat(5001);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"cuentaExaminada\":\"" + largo + "\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("cuentaExaminada")));
+	}
 }

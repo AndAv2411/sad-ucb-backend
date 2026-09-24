@@ -66,6 +66,27 @@ public class Muestreo {
 	private boolean otrosProcedimientosSustantivos;
 
 	/** El juicio profesional detras del cuestionario, para el papel de trabajo (NIA 230). */
+	@Column(name = "finalidad_prueba")
+	private String finalidadPrueba;
+
+	@Column(name = "cuenta_examinada")
+	private String cuentaExaminada;
+
+	@Column(name = "objetivo_prueba")
+	private String objetivoPrueba;
+
+	@Column(name = "poblacion_probada")
+	private String poblacionProbada;
+
+	@Column(name = "unidad_muestreo")
+	private String unidadMuestreo;
+
+	@Column(name = "procedimiento")
+	private String procedimiento;
+
+	@Column(name = "definicion_error")
+	private String definicionError;
+
 	@Column(name = "justificacion")
 	private String justificacion;
 

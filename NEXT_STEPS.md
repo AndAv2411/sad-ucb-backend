@@ -36,7 +36,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 382 tests, 0 fallos.** La migración más alta aplicada es **V29**; la próxima libre es **V30**.
+**Suite completa: 392 tests, 0 fallos.** La migración más alta aplicada es **V31**; la próxima libre es **V32**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1951,3 +1951,51 @@ Un test nuevo en `MaterialidadControllerTest` con los números de BEBA, y el de 
 par. La regla está en un solo lugar y el frontend la refleja (`lib/materialidad.ts`, `baseDeDesempeno`).
 
 **Suite completa: 382 tests, 0 fallos.**
+
+### 2026-09-23 — Materialidad específica por cuenta (V30)
+
+Pedido del usuario a partir del cálculo de BEBA, que trae la fórmula escrita en la celda:
+
+    materialidad específica = materialidad de desempeño x RAIZ(saldo de la cuenta / base)
+    1.474.444,37 x RAIZ(10.255.048,79 / 98.296.291,08) = 476.243,09
+
+Las **cuatro filas** de su ejemplo dan exacto, y el caso MACOFI da su 7.908,86 con otra base. No es una
+interpretación nuestra: es su fórmula.
+
+- **Son varias cuentas, no una** — de ahí `materialidad_especifica` (tabla) y no unas columnas más.
+- **`base_materialidad_especifica` es el denominador y lo elige el auditor**: BEBA usa los ingresos y MACOFI
+  el total del activo, cuyo punto de referencia era otro. Su papel rotula esa columna "INGRESO /ACTIVO", o
+  sea que se decide, no se deriva del punto de referencia. Va en `materialidad`: es una sola para todas.
+- **El monto no se guarda.** Es función pura del desempeño, el saldo y la base; un derivado guardado es un
+  derivado que algún día queda desincronizado (mismo criterio que la V19 y que el cálculo del muestreo).
+  Viaja calculado en la respuesta y es `null` mientras falte el desempeño o la base.
+- La materialidad de desempeño que se usa es la **redondeada si la hay, y si no la calculada**: la misma
+  regla de `baseDeDesempeno`, porque BEBA no redondea y MACOFI sí.
+- **Reemplazo completo** como los competidores de 1.1, con una diferencia: `null` **no** es lista vacía.
+  Omitir el campo deja lo que había, para que un cliente viejo que no lo manda no borre las cuentas de nadie.
+
+6 tests nuevos en `MaterialidadControllerTest`, incluidos los dos casos de la cátedra con sus montos.
+
+**Suite completa: 388 tests, 0 fallos.** La migración más alta aplicada es **V30**; la próxima libre es **V31**.
+
+### 2026-09-23 — La ficha de la prueba del muestreo (V31)
+
+La hoja MUESTREO del caso MACOFI tiene **dos mitades**. La de abajo —intervalo, tamaño, selección— ya
+estaba. La de arriba describe **qué prueba es**, y no existía: sus siete respuestas caían todas en el único
+campo `justificacion`, que había quedado de cajón de sastre. Son lo que convierte la sub-fase en un papel de
+trabajo de verdad y lo que un revisor necesita para saber qué se probó.
+
+Siete columnas nuevas, todas `TEXT` y opcionales: `finalidad_prueba`, `cuenta_examinada`, `objetivo_prueba`
+(la afirmación), `poblacion_probada`, `unidad_muestreo`, `procedimiento` y `definicion_error`.
+`justificacion` **se queda como está** —el juicio profesional detrás del cuestionario, NIA 230— y no se
+reparte entre ellas.
+
+`TEXT` y no `VARCHAR(n)` a propósito: son respuestas en prosa y de largo imprevisible, y un `VARCHAR` corto
+repetiría el problema que costó la V16 (`estructura_propiedad` de 60 caracteres, que daba un 500 opaco al
+escribir una frase honesta). El tope lo pone `@Size(max = 5000)` en el DTO, así que pasarse da **400
+nombrando el campo**.
+
+**No entran en ningún cálculo**, y hay un test que lo fija: con la ficha llena, el factor sigue saliendo del
+riesgo y nada más. 4 tests nuevos en `MuestreoControllerTest`.
+
+**Suite completa: 392 tests, 0 fallos.** La migración más alta aplicada es **V31**; la próxima libre es **V32**.
