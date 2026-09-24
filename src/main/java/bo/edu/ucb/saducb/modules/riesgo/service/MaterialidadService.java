@@ -72,15 +72,28 @@ public class MaterialidadService {
 		m.setValorCalculado(multiplicar(request.valorBase(), request.porcentajeSeleccionado()));
 		m.setMaterialidadCriterioMin(multiplicarPorcentajePuntos(request.valorBase(), request.rangoPieMin()));
 		m.setMaterialidadCriterioMax(multiplicarPorcentajePuntos(request.valorBase(), request.rangoPieMax()));
-		// La base del paso 2 es la materialidad global YA REDONDEADA (criterio del auditor),
-		// no el valor calculado sin redondear.
-		m.setValorDesempenoCalculado(multiplicar(request.valorRedondeado(), request.porcentajeDesempeno()));
+		m.setValorDesempenoCalculado(
+				multiplicar(baseDeDesempeno(request, m.getValorCalculado()), request.porcentajeDesempeno()));
 
 		m = materialidadRepository.saveAndFlush(m);
 		// Postgres redondea actualizado_en a microsegundos: releer la fila para devolver la versión que un próximo
 		// PUT va a comparar, no la del reloj de la JVM (mismo motivo que en EntornoExternoService).
 		entityManager.refresh(m);
 		return responder(m);
+	}
+
+	/**
+	 * Sobre qué monto se calcula la materialidad de desempeño: la global **ya redondeada** si el auditor la redondeó,
+	 * y si no, la calculada.
+	 *
+	 * <p>Hasta el 2026-09-23 era siempre la redondeada, y eso dejaba afuera un caso real: la práctica de BEBA de la
+	 * cátedra **no redondea nada** y saca el desempeño del valor con todos sus decimales
+	 * (1.965.925,82162852 × 75 % = 1.474.444,37). Con la regla vieja, esa fila se guardaba con el desempeño en
+	 * {@code null} sin decir por qué. El caso MACOFI, que sí redondea (15.000 × 75 % = 11.250), sigue dando lo
+	 * mismo que antes: cuando hay redondeo, manda el redondeo.
+	 */
+	private static BigDecimal baseDeDesempeno(MaterialidadRequest request, BigDecimal valorCalculado) {
+		return request.valorRedondeado() != null ? request.valorRedondeado() : valorCalculado;
 	}
 
 	/**

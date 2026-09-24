@@ -36,7 +36,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 380 tests, 0 fallos.** La migración más alta aplicada es **V29**; la próxima libre es **V30**.
+**Suite completa: 382 tests, 0 fallos.** La migración más alta aplicada es **V29**; la próxima libre es **V30**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -1617,9 +1617,19 @@ factor de confiabilidad del MUM. Al revisarlo aparecieron dos problemas:
 
 El usuario dijo que la forma de manejar el muestreo era confusa y pidió alinearla con la normativa
 internacional, para tamaño de muestra y para selección. Lo era, y por una razón concreta: el
-cuestionario venía del mockup y mezclaba **dos muestreos distintos** con **cuatro campos de texto
-libre que no entraban en ningún cálculo**. El único número que el backend usaba de verdad era el
-factor, y lo tecleaba el auditor copiándolo de una tabla impresa.
+cuestionario mezclaba **dos muestreos distintos** con **cuatro campos de texto libre que no entraban
+en ningún cálculo**. El único número que el backend usaba de verdad era el factor, y lo tecleaba el
+auditor copiándolo de una tabla impresa.
+
+> **Corrección del 2026-09-23 sobre esta nota.** Acá decía que el cuestionario "venía del mockup", y
+> **era falso**: el usuario mostró su origen real, un papel de trabajo de la cátedra con diez filas
+> pregunta/respuesta (finalidad de la prueba, riesgo de incorrección material, población, valor
+> monetario, partidas específicas, reducción por pruebas de controles, reducción por otros
+> procedimientos, factor de confianza, materialidad de ejecución, desviaciones esperadas). Los campos
+> que se quitaron **no eran invención de nadie**. El argumento de fondo (el factor se deriva, el riesgo
+> de control ya está dentro del riesgo de incorrección material) sigue en pie, pero hay que escribirlo
+> como lo que es: una decisión de modelar en vez de transcribir, no la corrección de un error ajeno.
+> Verificado el mismo día contra el caso de ese papel — ver la nota del 2026-09-23 al final.
 
 **Qué se corrigió, campo por campo:**
 
@@ -1889,3 +1899,55 @@ PIE de la materialidad global.
   por abajo; bordes y sin rango; límites del propio rango).
 
 **Suite completa: 380 tests, 0 fallos.**
+
+### 2026-09-23 — El modelo, contrastado con el papel de trabajo de la cátedra
+
+El usuario mostró **de dónde salían los campos del cuestionario viejo**: un papel de trabajo de su
+cátedra, diez filas pregunta/respuesta, para una prueba de existencia de cuentas por cobrar. No venían
+del mockup, como decía la nota del 2026-09-22 (ya corregida ahí).
+
+**El caso de ese papel, corrido por el sistema tal como está** (proyecto temporal que se borró):
+
+| Su papel | El sistema |
+|---|---|
+| Riesgo de incorrección material: **Alto** | `riesgoIncorreccionMaterial: ALTO` |
+| Reducción por pruebas de controles: **Ninguna** | (ya dentro del riesgo de incorrección material) |
+| Reducción por otros procedimientos: **Limitado** | `otrosProcedimientosSustantivos: false` — ver la nota de abajo |
+| Factor: *"se usará el **95 %** o **3,0**"* | riesgo de aceptación **5 %**, factor **3,00**, derivados |
+| Valor monetario de la población: **4.009.500** | sale de los saldos importados: 4.009.500,00 |
+| Partidas específicas: **72.796,91** | 72.796,91 → población sujeta a muestreo 3.936.703,09 |
+| Materialidad de ejecución: **1.965.926** | ídem |
+| Desviaciones esperadas: **Ninguna** | `incorreccionEsperada: 0` |
+| — | intervalo **655.308,67**, tamaño **7** |
+
+**El sistema deriva el mismo 95 % y el mismo 3,0 que ese papel escribe a mano.** Es la mejor
+validación que tuvo `ModeloMuestreoMum` hasta ahora: no reproduce una tabla publicada en abstracto,
+reproduce el número que la cátedra usó en un caso concreto, y de paso el intervalo y el tamaño que de
+ahí salen. Queda como `ModeloMuestreoMumTest.reproduceElCasoDelPapelDeLaCatedra`.
+
+**Dos cosas que el papel tiene y el sistema no, anotadas sin resolver:**
+
+- **"Finalidad de la prueba"** (*"Asegurar la existencia de cuentas a cobrar mediante selección de una
+  muestra de saldos y envío de cartas de confirmación"*) y **la afirmación que se prueba**
+  (*"Existencia"*) no tienen dónde guardarse. `justificacion` es lo más cercano y no es lo mismo.
+- **"Reducción del riesgo por otros procedimientos"** admite en el papel al menos tres respuestas
+  (Ninguna / Limitado / …) y acá es un **sí o no** (100 % o 50 %). Ojo con esto en la demostración:
+  el papel contesta *"Limitado"* pero después usa el factor **sin** reducción, así que el caso se
+  reproduce con el checkbox **desmarcado**. Marcarlo da factor 2,31 y muestra de 5 en vez de 7.
+  Un tercer nivel intermedio exigiría inventar un porcentaje sin fuente, que es justo lo que el
+  usuario ya objetó una vez; si hace falta, que salga de su material o del Dr. Mendoza.
+
+### 2026-09-23 — La materialidad de desempeño cuando no hay redondeo
+
+El usuario mandó el cálculo de materialidad de **BEBA**, que es el par del caso MACOFI ya analizado. Los dos
+llegan al mismo sitio por caminos distintos, y ahí apareció el defecto: **MACOFI redondea y BEBA no**.
+
+`valorDesempenoCalculado` salía **siempre** de `valorRedondeado`. Como BEBA no redondea nada —saca el
+desempeño del valor con todos sus decimales, 1.965.925,82 × 75 % = 1.474.444,37—, esa práctica se guardaba
+con el desempeño en `null` **sin decir por qué**. Ahora `baseDeDesempeno` usa el redondeo si lo hay y, si no,
+el valor calculado. Cuando hay redondeo manda el redondeo, así que MACOFI sigue dando 11.250.
+
+Un test nuevo en `MaterialidadControllerTest` con los números de BEBA, y el de MACOFI quedó rotulado como su
+par. La regla está en un solo lugar y el frontend la refleja (`lib/materialidad.ts`, `baseDeDesempeno`).
+
+**Suite completa: 382 tests, 0 fallos.**

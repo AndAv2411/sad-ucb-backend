@@ -109,9 +109,11 @@ class MaterialidadControllerTest {
 				.andExpect(jsonPath("$.valorCalculado").doesNotExist());
 	}
 
-	// Contra el ejemplo numérico real del Excel de la cátedra: valorCalculado/materialidadCriterioMin-Max/
+	// Contra el caso MACOFI/SOBOCE de la cátedra: valorCalculado/materialidadCriterioMin-Max/
 	// valorDesempenoCalculado se calculan en el server; valorRedondeado/valorDesempenoRedondeado son
-	// entrada manual del auditor y se guardan tal cual se mandan.
+	// entrada manual del auditor y se guardan tal cual se mandan. Acá el auditor SÍ redondea (15.000),
+	// y el desempeño sale de ese redondeo: 15.000 x 75 % = 11.250. Su par es
+	// elDesempenoSaleDelCalculadoCuandoNoHayRedondeo, con el caso que no redondea.
 	@Test
 	void guardarCalculaMaterialidadGlobalYDesempeno() throws Exception {
 		Escenario e = armarEscenario();
@@ -133,6 +135,34 @@ class MaterialidadControllerTest {
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.valorDesempenoCalculado").value(11250.00));
+	}
+
+	/**
+	 * El caso BEBA de la cátedra, que **no redondea nada** (2026-09-23).
+	 *
+	 * <p>Su hoja saca el desempeño del valor con todos sus decimales: ingresos 98.296.291,08 x 2 % =
+	 * 1.965.925,82, y de ahí x 75 % = 1.474.444,37. Hasta hoy el desempeño salía siempre del redondeo manual, así
+	 * que sin redondeo se guardaba en {@code null} y esta práctica no se podía cargar. El caso que sí redondea
+	 * (arriba) tiene que seguir dando lo mismo: cuando hay redondeo, manda el redondeo.
+	 */
+	@Test
+	void elDesempenoSaleDelCalculadoCuandoNoHayRedondeo() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"empresaPie":false,"puntoReferencia":"Ingresos","valorBase":98296291.08,\
+				"rangoPieMin":0.50,"rangoPieMax":3.00,"porcentajeSeleccionado":0.02,\
+				"rangoDesempenoMin":70.00,"rangoDesempenoMax":80.00,"porcentajeDesempeno":0.75}""";
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.valorCalculado").value(1965925.82))
+				.andExpect(jsonPath("$.valorRedondeado").doesNotExist())
+				.andExpect(jsonPath("$.valorDesempenoCalculado").value(1474444.37));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.valorDesempenoCalculado").value(1474444.37));
 	}
 
 	// Bug reportado desde el frontend (2026-09-09): porcentaje_seleccionado/porcentaje_desempeno son

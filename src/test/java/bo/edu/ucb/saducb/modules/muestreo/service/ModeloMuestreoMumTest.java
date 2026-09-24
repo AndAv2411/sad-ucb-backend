@@ -142,4 +142,34 @@ class ModeloMuestreoMumTest {
 
 		assertThat(calculo.tamanoMuestra()).isZero();
 	}
+
+	/**
+	 * El caso del papel de trabajo de la cátedra (2026-09-23), una prueba de existencia de cuentas por cobrar.
+	 *
+	 * <p>Es el test que más vale de esta clase, más incluso que la tabla publicada: ahí el sistema reproduce
+	 * literatura en abstracto, y acá reproduce <b>el número que la cátedra usó en un caso concreto</b>. Su papel
+	 * contesta "riesgo de incorrección material: Alto", "reducción por pruebas de controles: Ninguna", y escribe a
+	 * mano <i>"no hay otras fuentes de reducción del riesgo así que se usará el 95 % o 3,0"</i>. El modelo tiene
+	 * que llegar a ese 3,00 <b>sin que nadie lo teclee</b>, y de ahí al intervalo y al tamaño de su hoja: valor
+	 * monetario 4.009.500 menos 72.796,91 de partidas específicas, materialidad de ejecución 1.965.926.
+	 *
+	 * <p>Ojo con la fila "reducción del riesgo por otros procedimientos", que su papel contesta <i>"Limitado"</i>:
+	 * el factor que después usa es el de <b>sin</b> reducción, así que el caso se reproduce con
+	 * {@code otrosProcedimientosSustantivos = false}. Con {@code true} daría factor 2,31 y muestra de 5.
+	 */
+	@Test
+	@DisplayName("Reproduce el caso del papel de la cátedra: el 95 % y el 3,0 que ahí se escriben a mano")
+	void reproduceElCasoDelPapelDeLaCatedra() {
+		ModeloMuestreoMum.Calculo calculo = ModeloMuestreoMum.calcular(
+				new BigDecimal("3936703.09"), // 4.009.500 − 72.796,91 de partidas específicas
+				new BigDecimal("1965926.00"),
+				BigDecimal.ZERO, // "Desviaciones esperadas en la muestra: Ninguna"
+				RiesgoIncorreccionMaterial.ALTO,
+				false);
+
+		assertThat(calculo.riesgoAceptacionIncorrecta()).isEqualByComparingTo(new BigDecimal("0.05")); // el "95 %"
+		assertThat(calculo.factorConfiabilidad()).isEqualByComparingTo(new BigDecimal("3.00")); // el "3,0"
+		assertThat(calculo.intervalo()).isEqualByComparingTo(new BigDecimal("655308.67"));
+		assertThat(calculo.tamanoMuestra()).isEqualTo(7);
+	}
 }
