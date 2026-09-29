@@ -117,7 +117,7 @@ CASOS = [
             "marcados como sugeridos por IA."
         ),
         rf=["RF-13"], hu=["HU-11"], figuras=["30"], rnf=["RNF-02", "RNF-06", "RNF-07"],
-        estado="Por implementar",
+        estado="Implementado",
         precondiciones=[
             _PRE_FORM,
             "El servicio de IA está disponible y las NIA están indexadas ({cu:indexar-nia}).",
@@ -152,10 +152,11 @@ CASOS = [
         ],
         extiende=["riesgos"],
         incluye=["enmascarar"],
-        nota="Objetivo de rendimiento: respuesta completa en menos de 8 segundos (RNF-02). La interfaz ya muestra el "
-             "botón «Sugerencias IA», deshabilitado hasta que se implemente este caso de uso.",
-        endpoints=[],
-        endpoints_planeados=["POST /api/v1/fases/{id}/riesgos/sugerencias-ia"],
+        nota="Implementado el 2026-09-28 con un modelo local (Ollama, llama3.1:8b) para la demostración; el proveedor "
+             "es intercambiable por Gemini sin cambios en el backend. La consulta devuelve las sugerencias sin "
+             "guardarlas; la aceptada entra por el alta normal del riesgo con la marca de procedencia. Una cita a una "
+             "norma que no estaba entre los fragmentos recuperados se descarta.",
+        endpoints=["POST /api/v1/fases/{id}/riesgos/sugerencias-ia", "POST /api/v1/fases/{id}/riesgos"],
     ),
     dict(
         id="cargar-poblacion",
@@ -342,7 +343,7 @@ CASOS = [
             "la respuesta, restituye los valores reales. La correspondencia solo existe en memoria durante la solicitud."
         ),
         rf=[], hu=["HU-14"], figuras=[], rnf=["RNF-07"],
-        estado="Por implementar",
+        estado="Implementado",
         precondiciones=["Un caso de uso de IA ({cu:ia-riesgos} o {cu:ia-candidatos}) preparó el contexto de la consulta."],
         normal=[
             ("S", "El sistema identifica los campos sensibles del contexto: la razón social del proyecto, los códigos y "

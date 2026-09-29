@@ -1,0 +1,27 @@
+package bo.edu.ucb.saducb.shared.ia;
+
+import java.util.List;
+
+/**
+ * Lo que devolvió {@code POST /ia/sugerir-procedimientos}, todavía enmascarado. Mismos campos de registro que
+ * {@link RespuestaSugerenciasRiesgo}.
+ */
+public record RespuestaSugerenciasProcedimiento(
+		List<Sugerencia> sugerencias,
+		List<String> normasConsultadas,
+		String modelo,
+		String promptUsado,
+		String respuestaModelo) {
+
+	/**
+	 * @param riesgoId uno de los riesgos enviados: el servicio descarta lo que no responde a ninguno
+	 * @param asercion el nombre de una de las {@code Asercion}, o null si el modelo no dio una válida
+	 */
+	public record Sugerencia(
+			long riesgoId,
+			String procedimiento,
+			String asercion,
+			String referenciaNia,
+			String justificacion) {
+	}
+}

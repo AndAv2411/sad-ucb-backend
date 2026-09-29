@@ -1,4 +1,4 @@
-package bo.edu.ucb.saducb.modules.diccionario;
+package bo.edu.ucb.saducb.shared.ia;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -8,21 +8,32 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 
 /**
  * Servicio de IA falso para los tests: un servidor HTTP del JDK en un puerto libre que registra cada petición y
- * contesta lo que el test le indique.
+ * contesta lo que el test le indique. Por defecto, lo mismo a cualquier ruta ({@link #responder(int, String)}); con
+ * {@link #responder(String, int, String)}, una respuesta propia para una ruta, que es lo que necesitan las
+ * sugerencias de riesgos, que llaman a dos endpoints distintos en la misma petición.
  */
-final class ServicioIaFalso {
+public final class ServicioIaFalso {
 
-	record Peticion(String metodo, String ruta, String tipoContenido, byte[] cuerpo) {}
+	public record Peticion(String metodo, String ruta, String tipoContenido, byte[] cuerpo) {
+
+		public String cuerpoComoTexto() {
+			return new String(cuerpo, StandardCharsets.UTF_8);
+		}
+	}
+
+	private record Respuesta(int estado, String cuerpo) {}
 
 	private final HttpServer servidor;
 	private final List<Peticion> peticiones = new CopyOnWriteArrayList<>();
-	private volatile int estado;
-	private volatile String cuerpoRespuesta;
+	private final Map<String, Respuesta> respuestaPorRuta = new ConcurrentHashMap<>();
+	private volatile Respuesta respuestaPorDefecto;
 	private volatile Duration demora;
 
 	private ServicioIaFalso(HttpServer servidor) {
@@ -30,7 +41,7 @@ final class ServicioIaFalso {
 		reiniciar();
 	}
 
-	static ServicioIaFalso iniciar() {
+	public static ServicioIaFalso iniciar() {
 		try {
 			HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 			ServicioIaFalso falso = new ServicioIaFalso(servidor);
@@ -44,47 +55,56 @@ final class ServicioIaFalso {
 		}
 	}
 
-	String url() {
+	public String url() {
 		return "http://127.0.0.1:" + servidor.getAddress().getPort();
 	}
 
-	void responder(int estado, String cuerpo) {
-		this.estado = estado;
-		this.cuerpoRespuesta = cuerpo;
+	/** La respuesta a cualquier ruta que no tenga una propia. */
+	public void responder(int estado, String cuerpo) {
+		this.respuestaPorDefecto = new Respuesta(estado, cuerpo);
 	}
 
-	void demorar(Duration demora) {
+	public void responder(String ruta, int estado, String cuerpo) {
+		respuestaPorRuta.put(ruta, new Respuesta(estado, cuerpo));
+	}
+
+	public void demorar(Duration demora) {
 		this.demora = demora;
 	}
 
-	List<Peticion> peticiones() {
+	public List<Peticion> peticiones() {
 		return List.copyOf(peticiones);
 	}
 
-	void reiniciar() {
+	public List<Peticion> peticiones(String ruta) {
+		return peticiones.stream().filter(p -> p.ruta().equals(ruta)).toList();
+	}
+
+	public void reiniciar() {
 		peticiones.clear();
-		estado = 200;
-		cuerpoRespuesta = "{\"fragmentos\": 1}";
+		respuestaPorRuta.clear();
+		respuestaPorDefecto = new Respuesta(200, "{\"fragmentos\": 1}");
 		demora = Duration.ZERO;
 	}
 
-	void detener() {
+	public void detener() {
 		servidor.stop(0);
 	}
 
 	private void atender(HttpExchange intercambio) throws IOException {
-		int estadoRespuesta = estado;
-		byte[] respuesta = cuerpoRespuesta.getBytes(StandardCharsets.UTF_8);
+		String ruta = intercambio.getRequestURI().getPath();
+		Respuesta r = respuestaPorRuta.getOrDefault(ruta, respuestaPorDefecto);
+		byte[] respuesta = r.cuerpo().getBytes(StandardCharsets.UTF_8);
 		Duration espera = demora;
 		try {
 			peticiones.add(new Peticion(
 					intercambio.getRequestMethod(),
-					intercambio.getRequestURI().getPath(),
+					ruta,
 					intercambio.getRequestHeaders().getFirst("Content-Type"),
 					intercambio.getRequestBody().readAllBytes()));
 			Thread.sleep(espera.toMillis());
 			intercambio.getResponseHeaders().set("Content-Type", "application/json");
-			intercambio.sendResponseHeaders(estadoRespuesta, respuesta.length == 0 ? -1 : respuesta.length);
+			intercambio.sendResponseHeaders(r.estado(), respuesta.length == 0 ? -1 : respuesta.length);
 			if (respuesta.length > 0) {
 				intercambio.getResponseBody().write(respuesta);
 			}

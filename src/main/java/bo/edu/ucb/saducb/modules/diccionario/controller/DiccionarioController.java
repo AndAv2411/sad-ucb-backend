@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.diccionario.controller;
 
 import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoResponse;
+import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoUpdateRequest;
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DescargaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DiccionarioDocumentoService;
@@ -9,6 +10,7 @@ import bo.edu.ucb.saducb.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -54,15 +58,31 @@ public class DiccionarioController {
 	@PreAuthorize("hasRole('ADMINISTRADOR')")
 	@Operation(
 			summary = "Agregar un documento o video",
-			description = "categoria=DOCUMENTO sube un archivo; categoria=VIDEO requiere una url externa (no se sube archivo).")
+			description = "categoria=DOCUMENTO sube un archivo; categoria=VIDEO requiere una url externa (no se sube archivo). "
+					+ "descripcion es la sección que agrupa el listado (máx. 80); detalle, la descripción de texto libre "
+					+ "(máx. 5000).")
 	public DiccionarioDocumentoResponse subir(
 			@RequestParam CategoriaDiccionario categoria,
 			@RequestParam String nombre,
 			@RequestParam(required = false) String descripcion,
+			@RequestParam(required = false) String detalle,
 			@RequestParam(required = false) MultipartFile archivo,
 			@RequestParam(required = false) String url,
 			@AuthenticationPrincipal CustomUserDetails principal) {
-		return diccionarioDocumentoService.subir(categoria, nombre, descripcion, archivo, url, principal.getUsuario().getId());
+		return diccionarioDocumentoService.subir(
+				categoria, nombre, descripcion, detalle, archivo, url, principal.getUsuario().getId());
+	}
+
+	@PutMapping("/{id}")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
+	@Operation(
+			summary = "Editar una entrada del diccionario",
+			description = "Reemplaza nombre, sección (descripcion) y descripción (detalle), y en los videos también la url. "
+					+ "No cambia la categoría ni el archivo: para subir otra versión se elimina la entrada y se agrega de "
+					+ "nuevo. No afecta el estado en la base de conocimientos de la IA.")
+	public DiccionarioDocumentoResponse actualizar(
+			@PathVariable Long id, @Valid @RequestBody DiccionarioDocumentoUpdateRequest request) {
+		return diccionarioDocumentoService.actualizar(id, request);
 	}
 
 	@GetMapping("/{id}/download")

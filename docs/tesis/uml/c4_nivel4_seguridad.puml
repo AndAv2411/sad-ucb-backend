@@ -1,0 +1,144 @@
+@startuml
+!pragma layout smetana
+!include estilo.iuml
+hide empty members
+
+' C4 nivel 4 (código) del componente «Seguridad» del diagrama de componentes (nivel 3).
+'
+' Es el segundo diagrama de nivel 4 y se eligió como par del «Motor de revisión»: aquel deja una caja sin
+' abrir —dice que quién puede pedir cada transición lo decide ProyectoSecurity y ahí se corta— y este la
+' abre. Además muestra una forma estructural distinta: no una máquina de estados, sino una tubería de
+' petición con autorización a nivel de método.
+'
+' Trazabilidad con el nivel 3:
+'   ctrl -> seguridad "Verifica permisos"   → el controlador evalúa @PreAuthorize contra ProyectoSecurity
+'   seguridad -> repositorios "Lee ..."     → los filtros y ProyectoSecurity leen usuarios, tokens
+'                                             revocados y membresías
+'
+' Orden de declaración: con el motor smetana define la distribución. Se declara en el sentido de la
+' petición (cadena de filtros → controlador → autorización → repositorios).
+
+package "Controladores REST" <<nivel 3>> {
+  class "Controlador REST" as Controlador <<Spring MVC>> {
+    + método del endpoint(...)
+  }
+}
+
+package "Seguridad" <<nivel 3>> {
+
+  class SecurityConfig <<@Configuration>> {
+    + securityFilterChain(http) : SecurityFilterChain
+    + passwordEncoder() : PasswordEncoder
+    --
+    //@EnableMethodSecurity habilita @PreAuthorize//
+  }
+
+  class JwtAuthenticationFilter <<OncePerRequestFilter>> {
+    - doFilterInternal(req, res, cadena) : void
+  }
+
+  class PasswordTemporalFilter <<OncePerRequestFilter>> {
+    - {static} RUTAS_PERMITIDAS = /auth/me,\n/auth/cambiar-password, /auth/logout
+    - doFilterInternal(req, res, cadena) : void
+  }
+
+  class JwtService {
+    + generarRefreshToken(usuario) : TokenGenerado
+    + generarAccessToken(usuario, refresh) : TokenGenerado
+    + validarYObtenerClaims(token, tipoEsperado) : Claims
+    + obtenerUsuarioId(claims) : Long
+    + obtenerGeneracion(claims) : int
+    + obtenerRefreshEnlazado(claims) : RefreshEnlazado
+  }
+
+  class TokenGenerado <<record>> {
+    + valor : String
+    + jti : String
+    + expiraEn : OffsetDateTime
+  }
+
+  enum TipoToken {
+    ACCESS
+    REFRESH
+  }
+
+  class CustomUserDetails <<UserDetails>> {
+    + getUsername() : String
+    + getAuthorities() : GrantedAuthority [*]
+  }
+
+  class ProyectoSecurity <<@PreAuthorize>> {
+    + esMiembro(proyectoId, auth) : boolean
+    + esRevisor(proyectoId, auth) : boolean
+    + esOperativo(proyectoId, auth) : boolean
+    --
+    + esMiembroDeFase(faseId, auth) : boolean
+    + esRevisorDeFase(faseId, auth) : boolean
+    + esOperativoDeFase(faseId, auth) : boolean
+    + esMiembroDeEvidencia(evidenciaId, auth) : boolean
+    + esAutorDeEvidencia(evidenciaId, auth) : boolean
+    + esMiembroDeRiesgo / DeHallazgo / DeCiclo(...) : boolean
+    + esMiembroDeInvitacion / esInvitado(...) : boolean
+  }
+
+  class ProyectoMembresiaCache {
+    + rolDe(proyectoId, usuarioId) : RolProyecto [0..1] <<@Cacheable>>
+    + invalidar(proyectoId, usuarioId) : void
+  }
+}
+
+package "Repositorios" <<nivel 3>> {
+  interface UsuarioRepository <<JpaRepository>>
+  interface TokenRevocadoRepository <<JpaRepository>>
+  interface ProyectoMiembroRepository <<JpaRepository>> {
+    + findByProyectoIdAndUsuarioId(proyectoId, usuarioId) : ProyectoMiembro [0..1]
+  }
+  interface "Repositorio del recurso" as RepoRecurso <<JpaRepository>> {
+    //fase, evidencia, riesgo, hallazgo,//
+    //ciclo e invitación//
+  }
+  ' En columna y no en fila: alineados a lo ancho, la figura no entra en la página.
+  UsuarioRepository -[hidden]- TokenRevocadoRepository
+  TokenRevocadoRepository -[hidden]- ProyectoMiembroRepository
+  ProyectoMiembroRepository -[hidden]- RepoRecurso
+}
+
+' --- La cadena de filtros: se arma una vez, en la configuración ---
+SecurityConfig ..> JwtAuthenticationFilter : 1.º de la cadena
+SecurityConfig ..> PasswordTemporalFilter : 2.º, justo después
+
+' --- Qué hace cada filtro en cada petición ---
+JwtAuthenticationFilter --> JwtService : valida el access token
+JwtAuthenticationFilter --> UsuarioRepository : carga al usuario
+JwtAuthenticationFilter --> TokenRevocadoRepository : ¿el jti está revocado?
+JwtAuthenticationFilter ..> CustomUserDetails : deja autenticado
+
+JwtService ..> TokenGenerado
+JwtService ..> TipoToken
+
+' --- Autorización, ya con el usuario autenticado ---
+Controlador ..> ProyectoSecurity : <<@PreAuthorize>>\nSpEL, antes del método
+ProyectoSecurity --> ProyectoMembresiaCache : rol del usuario\nen ese proyecto
+ProyectoSecurity --> RepoRecurso : ¿a qué proyecto\npertenece el recurso?
+ProyectoMembresiaCache --> ProyectoMiembroRepository
+
+note right of ProyectoSecurity
+  **El rol no es global: es de la membresía.**
+  Sale de proyecto_miembro.rol, así que la misma persona puede ser
+  Senior en un proyecto y Gerente en otro (RBAC dinámico). Los métodos
+  que terminan en «DeFase» o «DeEvidencia» resuelven primero a qué
+  proyecto pertenece el recurso.
+  Y el **Administrador entra a todos los proyectos pero solo a mirar**:
+  administrar el sistema no es firmar trabajo de auditoría, y el sistema
+  le exige a sus usuarios que quien prepara no apruebe. La única
+  excepción, eliminar un proyecto, está a la vista en el controlador.
+end note
+
+note bottom of ProyectoMembresiaCache
+  Se invalida **dos veces**: al cambiar la membresía y otra vez
+  al confirmar la transacción. Solo lo primero no alcanza —una
+  petición anterior al commit vuelve a cachear la fila vieja— y
+  solo lo segundo tampoco, porque dentro de la misma transacción
+  se seguiría viendo el rol anterior.
+end note
+@enduml

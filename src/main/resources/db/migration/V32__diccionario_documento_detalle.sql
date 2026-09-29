@@ -1,0 +1,11 @@
+-- Descripción de texto libre para cada entrada del diccionario (2026-09-28): para qué sirve el documento, en
+-- qué sub-fase se usa, qué versión es. Pedido del autor, "para referencia".
+--
+-- Se llama "detalle" y no "descripcion" porque esa columna ya existe y NO es una descripción: el frontend la
+-- usa como la "Sección" que agrupa el listado (máximo 80 caracteres; si varias entradas repiten el mismo
+-- texto, salen juntas). Renombrarla habría cambiado el contrato de la API para todos los clientes; así, la
+-- columna nueva se agrega sin tocar nada de lo que ya funciona.
+--
+-- TEXT con un tope de 5.000 caracteres en la aplicación, el mismo que el resto de los campos de texto libre.
+-- No se indexa en la base de conocimientos de la IA: el servicio de IA fragmenta el archivo, no sus datos.
+ALTER TABLE diccionario_documento ADD COLUMN detalle TEXT;

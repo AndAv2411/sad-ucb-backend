@@ -52,6 +52,33 @@ public final class ModeloRiesgoAuditoria {
 	/**
 	 * Riesgo de incorrección material = inherente x control. La tabla va escrita entera, con sus nueve casos, en vez
 	 * de una fórmula: es el criterio profesional que alguien puede revisar y afinar, no una cuenta.
+	 *
+	 * <h2>Por qué no es la matriz del papel de la cátedra (decisión del 2026-09-24)</h2>
+	 *
+	 * <p>El caso MACOFI/SOBOCE trae su propia matriz, y <b>coincide con esta en solo 3 de los 9 casos</b>. La suya
+	 * es <b>el menor de los dos</b>: con el control bajo, el riesgo de incorrección material es bajo, sin importar
+	 * el inherente. Esta nunca baja de la mitad y en las seis casillas que difieren queda <b>más alta</b>:
+	 *
+	 * <pre>
+	 * inherente x control   esta    la del papel
+	 * Alto     x Moderado   ALTO    Moderado
+	 * Alto     x Bajo       MODER.  Bajo
+	 * Moderado x Alto       ALTO    Moderado
+	 * Moderado x Bajo       MODER.  Bajo
+	 * Bajo     x Alto       MODER.  Bajo
+	 * Bajo     x Moderado   MODER.  Bajo
+	 * </pre>
+	 *
+	 * <p><b>Se decidió quedarse con esta</b>, la lectura conservadora de la NIA 200, y cambiarla solo si la cátedra
+	 * lo pide de forma explícita. El motivo: que el riesgo inherente sea alto y el de control bajo dé un riesgo de
+	 * incorrección material <i>bajo</i> es discutible — la NIA 200 lo define como inherente x control, y con
+	 * inherente alto rara vez se baja a bajo. Del lado conservador el error es pedir más evidencia de la necesaria;
+	 * del otro, firmar una opinión con menos respaldo del que correspondía.
+	 *
+	 * <p><b>La consecuencia está medida</b> y hay que saberla: esto alimenta el factor de 4.2 y por lo tanto el
+	 * tamaño de la muestra (alto 3,00; moderado 2,49; bajo 1,80). Con los datos del caso MACOFI su papel llega a
+	 * riesgo bajo y saca 136 elementos; este modelo da moderado y 242. Si alguien compara los dos resultados, la
+	 * diferencia sale de acá y no de un error de cálculo.
 	 */
 	public static NivelRiesgo incorreccionMaterial(NivelRiesgo inherente, NivelRiesgo control) {
 		if (inherente == null || control == null) {

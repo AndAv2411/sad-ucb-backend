@@ -7,6 +7,8 @@ import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.service.EvidenciaService;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import bo.edu.ucb.saducb.modules.muestreo.dto.CalculoMuestreoDto;
+import bo.edu.ucb.saducb.modules.muestreo.dto.CandidatoRevisionDto;
+import bo.edu.ucb.saducb.modules.muestreo.dto.RevisionPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.EjecucionMuestreoDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionRequest;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -50,6 +53,21 @@ import org.springframework.web.multipart.MultipartFile;
 public class MuestreoService {
 
 	private static final String MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+	/**
+	 * Los primeros bytes de un archivo OOXML —un .xlsx o un .xlsm son un ZIP por dentro—. Desde el 2026-09-24 el
+	 * formato se decide por <b>esto y no por el tipo MIME que manda el navegador</b>.
+	 *
+	 * <p>El motivo: en Windows el navegador saca el MIME del registro, así que el mismo .xlsx llega como
+	 * {@code application/vnd.openxmlformats-...} en una máquina con Excel instalado y como
+	 * {@code application/octet-stream} en una sin él. Comprobado con la planilla real de la cátedra: los mismos
+	 * bytes, 200 con un MIME y 400 con el otro. Se rechazaba un archivo correcto diciéndole al usuario "solo se
+	 * aceptan archivos .xlsx" sobre el .xlsx que acababa de subir. La firma no depende de la máquina de nadie.
+	 */
+	private static final byte[] FIRMA_ZIP = {0x50, 0x4B, 0x03, 0x04};
+
+	/** La de un documento OLE2: un Excel 97-2003 (.xls), que esta vía no lee. Sirve para decirlo con precisión. */
+	private static final byte[] FIRMA_OLE2 = {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0};
 
 	private final MuestreoRepository muestreoRepository;
 	private final PoblacionElementoRepository poblacionElementoRepository;
@@ -79,9 +97,8 @@ public class MuestreoService {
 		this.maxTamanoBytes = maxTamanoBytes;
 	}
 
-	public PoblacionVistaPreviaResponse subirPoblacionVistaPrevia(MultipartFile archivo, Integer hoja) {
-		validarArchivoXlsx(archivo);
-		return poblacionExcelParser.previsualizar(leerBytes(archivo), hoja);
+	public PoblacionVistaPreviaResponse subirPoblacionVistaPrevia(MultipartFile archivo, Integer hoja, Integer desdeFila) {
+		return poblacionExcelParser.previsualizar(validarYLeerXlsx(archivo), hoja, desdeFila);
 	}
 
 	@Transactional
@@ -97,9 +114,7 @@ public class MuestreoService {
 			int colSaldo,
 			Long usuarioId) {
 		faseService.validarNoAprobada(faseId);
-		validarArchivoXlsx(archivo);
-
-		byte[] contenido = leerBytes(archivo);
+		byte[] contenido = validarYLeerXlsx(archivo);
 		PoblacionExcelParser.ResultadoParseo resultado =
 				poblacionExcelParser.parsearConMapeo(contenido, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
 		List<FilaPoblacionDto> filas = resultado.filas();
@@ -107,8 +122,11 @@ public class MuestreoService {
 			throw new ArchivoInvalidoException("El archivo no contiene filas de datos válidas");
 		}
 
+		// El MIME que se guarda es el canónico, no el que dijo el navegador: el contenido ya está verificado, y
+		// EvidenciaService no acepta octet-stream —con el del navegador, la importación fallaba después de haber
+		// parseado el archivo entero bien—.
 		evidenciaService.subir(
-				contenido, archivo.getOriginalFilename(), archivo.getContentType(), faseId,
+				contenido, archivo.getOriginalFilename(), MIME_XLSX, faseId,
 				ContextoEvidencia.POBLACION_MUESTREO, null, usuarioId);
 
 		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseGet(() -> {
@@ -180,6 +198,48 @@ public class MuestreoService {
 		olvidarEjecucion(muestreo);
 		muestreoRepository.save(muestreo);
 		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
+	}
+
+	/**
+	 * La revisión aritmética de la población (2026-09-24): qué conviene mirar antes de sortear.
+	 *
+	 * <p>Ocupa el lugar que el diseño original le daba a la IA en esta sub-fase. Son seis reglas y ninguna
+	 * inventa un umbral — ver {@link RevisionAritmeticaPoblacion}. <b>Se calcula al vuelo</b>: si cambia la
+	 * materialidad, los candidatos cambian solos. Guardarlos repetiría el problema de los derivados
+	 * desincronizados que ya costó la V27.
+	 *
+	 * <p>El intervalo sale del cálculo del cuestionario, que puede no existir todavía; en ese caso las dos
+	 * reglas con umbral no se aplican y el resto sí. Sin población importada devuelve una revisión vacía, no
+	 * un error: la sub-fase se puede abrir antes de cargar nada.
+	 */
+	@Transactional(readOnly = true)
+	public RevisionPoblacionDto revisarPoblacion(Long faseId) {
+		var muestreo = muestreoRepository.findByFaseId(faseId);
+		if (muestreo.isEmpty()) {
+			return new RevisionPoblacionDto(null, null, 0, 0, List.of());
+		}
+		Muestreo m = muestreo.get();
+		List<PoblacionElemento> elementos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(m.getId());
+
+		BigDecimal intervalo = null;
+		if (m.getMaterialidadEjecucion() != null && m.getRiesgoIncorreccionMaterial() != null) {
+			intervalo = ModeloMuestreoMum.calcular(
+							poblacionElementoRepository.sumarSaldosPositivos(m.getId(), false),
+							m.getMaterialidadEjecucion(),
+							m.getIncorreccionEsperada(),
+							m.getRiesgoIncorreccionMaterial(),
+							m.isOtrosProcedimientosSustantivos())
+					.intervalo();
+		}
+
+		List<CandidatoRevisionDto> candidatos =
+				RevisionAritmeticaPoblacion.revisar(elementos, intervalo, m.getMaterialidadEjecucion());
+		return new RevisionPoblacionDto(
+				intervalo,
+				m.getMaterialidadEjecucion(),
+				elementos.size(),
+				RevisionAritmeticaPoblacion.contarImportesSinCentavos(elementos),
+				candidatos);
 	}
 
 	@Transactional(readOnly = true)
@@ -405,16 +465,39 @@ public class MuestreoService {
 				m.getActualizadoEn());
 	}
 
-	private void validarArchivoXlsx(MultipartFile archivo) {
+	/**
+	 * Valida y devuelve el contenido. El tamaño se mira <b>antes</b> de leer los bytes, que es lo que tiene sentido
+	 * comprobar sin cargar el archivo entero en memoria; el formato, después, sobre el contenido real.
+	 */
+	private byte[] validarYLeerXlsx(MultipartFile archivo) {
 		if (archivo == null || archivo.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo está vacío");
 		}
 		if (archivo.getSize() > maxTamanoBytes) {
 			throw new ArchivoInvalidoException("El archivo supera el tamaño máximo permitido (%d bytes)".formatted(maxTamanoBytes));
 		}
-		if (!MIME_XLSX.equals(archivo.getContentType())) {
-			throw new ArchivoInvalidoException("Solo se aceptan archivos .xlsx: " + archivo.getContentType());
+		byte[] contenido = leerBytes(archivo);
+		if (!empiezaCon(contenido, FIRMA_ZIP)) {
+			throw new ArchivoInvalidoException(motivoFormato(contenido));
 		}
+		return contenido;
+	}
+
+	/** Qué decirle al usuario cuando el archivo no es OOXML, nombrando el formato que sí parece ser. */
+	private static String motivoFormato(byte[] contenido) {
+		if (empiezaCon(contenido, FIRMA_OLE2)) {
+			return "El archivo es un Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como .xlsx (Libro de Excel) "
+					+ "antes de subirlo.";
+		}
+		return "El archivo no es un Excel .xlsx ni .xlsm. Si es un .csv o un .txt, ábrelo en Excel y guárdalo como "
+				+ ".xlsx antes de subirlo.";
+	}
+
+	private static boolean empiezaCon(byte[] contenido, byte[] firma) {
+		if (contenido.length < firma.length) {
+			return false;
+		}
+		return Arrays.equals(contenido, 0, firma.length, firma, 0, firma.length);
 	}
 
 	private byte[] leerBytes(MultipartFile archivo) {

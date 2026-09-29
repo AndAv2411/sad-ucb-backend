@@ -6,6 +6,7 @@ import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoElementoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PartidasEspecificasRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionPaginadaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.RevisionPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.service.MuestreoService;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
@@ -46,12 +47,18 @@ public class MuestreoController {
 	@PostMapping(value = "/poblacion/vista-previa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@Operation(
 			summary = "Vista previa cruda del Excel de población",
-			description = "Primeras ~15 filas, todas las columnas, sin persistir nada. Para que el usuario elija fila de encabezado y columnas. "
-					+ "Trae además las hojas visibles del libro (hojas: [{indice, nombre}]) y la previsualizada (hoja). hoja es opcional: "
-					+ "sin ella se usa la primera visible; una que no existe o está oculta da 400.")
+			description = "Una tanda de 30 filas, todas las columnas, sin persistir nada. Para que el usuario elija fila de encabezado y "
+					+ "columnas. desdeFila (opcional, 1-based) es la primera de la tanda: sirve para seguir buscando el encabezado en una "
+					+ "planilla con carátula. La respuesta acota la tanda con desdeFila/hastaFila/totalFilas. Trae además las hojas visibles "
+					+ "del libro (hojas: [{indice, nombre}]) y la previsualizada (hoja). hoja es opcional: sin ella se usa la primera "
+					+ "visible; una que no existe o está oculta da 400. Se aceptan .xlsx y .xlsm, comprobados por su contenido y no por el "
+					+ "tipo MIME que declare el cliente.")
 	public PoblacionVistaPreviaResponse vistaPrevia(
-			@PathVariable Long id, @RequestParam MultipartFile archivo, @RequestParam(required = false) Integer hoja) {
-		return muestreoService.subirPoblacionVistaPrevia(archivo, hoja);
+			@PathVariable Long id,
+			@RequestParam MultipartFile archivo,
+			@RequestParam(required = false) Integer hoja,
+			@RequestParam(required = false) Integer desdeFila) {
+		return muestreoService.subirPoblacionVistaPrevia(archivo, hoja, desdeFila);
 	}
 
 	@PostMapping(value = "/poblacion", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -62,7 +69,8 @@ public class MuestreoController {
 					+ "devolvió la vista previa: sin ella se usa la primera hoja visible, igual que en la vista previa. colSaldo es "
 					+ "obligatoria; colNumeroFila, colCodigo y colCliente son opcionales (sin colNumeroFila se usa el número de fila "
 					+ "del Excel). Se omiten, y se informan en la respuesta, los clientes sin saldo y las filas que no identifican a "
-					+ "nadie (totales). Los saldos escritos como texto aceptan 2.181,61 y 2,181.61; un guion o paréntesis es negativo.")
+					+ "nadie (totales). Los saldos escritos como texto aceptan 2.181,61 y 2,181.61; un guion o paréntesis es negativo. "
+					+ "Se aceptan .xlsx y .xlsm, comprobados por su contenido y no por el tipo MIME que declare el cliente.")
 	public PoblacionResumenResponse subirPoblacion(
 			@PathVariable Long id,
 			@RequestParam MultipartFile archivo,
@@ -120,6 +128,20 @@ public class MuestreoController {
 					+ "materialidad, falta el riesgo o no hay población importada.")
 	public List<MuestreoElementoResponse> ejecutar(@PathVariable Long id) {
 		return muestreoService.ejecutar(id);
+	}
+
+	@GetMapping("/revision")
+	@Operation(
+			summary = "Qué conviene revisar de la población antes de sortear",
+			description = "Seis reglas ARITMÉTICAS, no IA: saldo sobre el intervalo de muestreo, saldo sobre la "
+					+ "materialidad de ejecución, negativos, ceros, códigos repetidos e importes sin centavos en una "
+					+ "población que sí los tiene. Se calcula al vuelo y no se guarda. Las dos reglas con umbral lo "
+					+ "toman del modelo (intervalo, materialidad) y, si el cuestionario está incompleto, no se "
+					+ "aplican — `intervalo` y `materialidadEjecucion` vienen en null para que la pantalla lo diga. "
+					+ "SEÑALA, no marca: marcar una partida como específica sigue siendo POST /partidas-especificas. "
+					+ "No tiene relación con `candidato_ia`, que es de la IA.")
+	public RevisionPoblacionDto revisarPoblacion(@PathVariable Long id) {
+		return muestreoService.revisarPoblacion(id);
 	}
 
 	@GetMapping("/resultado")

@@ -12,6 +12,8 @@ import bo.edu.ucb.saducb.modules.invitacion.entity.InvitacionProyecto;
 import bo.edu.ucb.saducb.modules.invitacion.repository.InvitacionProyectoRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
+import bo.edu.ucb.saducb.modules.programa.entity.ProcedimientoAuditoria;
+import bo.edu.ucb.saducb.modules.programa.repository.ProcedimientoAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import java.util.Optional;
@@ -37,6 +39,7 @@ public class ProyectoSecurity {
 	private final FaseRepository faseRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final RiesgoRepository riesgoRepository;
+	private final ProcedimientoAuditoriaRepository procedimientoAuditoriaRepository;
 	private final HallazgoRepository hallazgoRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final InvitacionProyectoRepository invitacionProyectoRepository;
@@ -46,6 +49,7 @@ public class ProyectoSecurity {
 			FaseRepository faseRepository,
 			EvidenciaRepository evidenciaRepository,
 			RiesgoRepository riesgoRepository,
+			ProcedimientoAuditoriaRepository procedimientoAuditoriaRepository,
 			HallazgoRepository hallazgoRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			InvitacionProyectoRepository invitacionProyectoRepository) {
@@ -53,6 +57,7 @@ public class ProyectoSecurity {
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
 		this.riesgoRepository = riesgoRepository;
+		this.procedimientoAuditoriaRepository = procedimientoAuditoriaRepository;
 		this.hallazgoRepository = hallazgoRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.invitacionProyectoRepository = invitacionProyectoRepository;
@@ -106,6 +111,16 @@ public class ProyectoSecurity {
 				.findById(evidenciaId)
 				.map(Evidencia::getSubidoPor)
 				.map(subidoPor -> subidoPor.equals(userDetails.getUsuario().getId()))
+				.orElse(false);
+	}
+
+	/** Como esMiembroDeRiesgo: un procedimiento inexistente da false (403), igual que uno ajeno. */
+	public boolean esMiembroDeProcedimiento(Long procedimientoId, Authentication authentication) {
+		return procedimientoAuditoriaRepository
+				.findById(procedimientoId)
+				.map(ProcedimientoAuditoria::getFaseId)
+				.flatMap(this::proyectoIdDeFase)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
 				.orElse(false);
 	}
 

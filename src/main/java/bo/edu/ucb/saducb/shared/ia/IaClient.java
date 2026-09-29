@@ -19,4 +19,21 @@ public interface IaClient {
 
 	/** Borra todos los fragmentos del documento. Sobre uno que no tiene fragmentos no hace nada. */
 	void retirarDocumento(long documentoId);
+
+	/**
+	 * El texto de un archivo (PDF, Word .docx o Excel .xlsx), sin guardar nada. Lo usan las sugerencias de riesgos
+	 * para leer los cuestionarios de 3.1 <b>antes</b> de enmascararlos: el backend no tiene lector de PDF propio, y
+	 * duplicar la extracción en dos lenguajes sería mantener dos veces lo mismo. Un archivo que no se puede leer
+	 * llega como DocumentoNoProcesableException, con el motivo.
+	 */
+	String extraerTexto(String nombreArchivo, byte[] contenido, String tipoMime);
+
+	/**
+	 * Punto 1 del candado pedagógico. La solicitud va enmascarada y la respuesta vuelve enmascarada. Si la base de
+	 * conocimientos está vacía, BaseConocimientoVaciaException.
+	 */
+	RespuestaSugerenciasRiesgo sugerirRiesgos(SolicitudSugerenciasRiesgo solicitud);
+
+	/** Punto 2 del candado (5.1). Mismo contrato de enmascarado y de errores que {@link #sugerirRiesgos}. */
+	RespuestaSugerenciasProcedimiento sugerirProcedimientos(SolicitudSugerenciasProcedimiento solicitud);
 }

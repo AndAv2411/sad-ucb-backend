@@ -27,8 +27,12 @@ import com.jayway.jsonpath.JsonPath;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -691,6 +695,249 @@ class MuestreoControllerTest {
 		}
 	}
 
+	// ---- Formato del archivo: se decide por el contenido, no por el MIME del navegador (2026-09-24) ----
+
+	private static final String MIME_XLSM = "application/vnd.ms-excel.sheet.macroEnabled.12";
+
+	/**
+	 * El defecto, escrito como test. En Windows el navegador saca el MIME del registro: en una máquina sin Excel
+	 * instalado, un .xlsx legítimo llega como octet-stream. Antes se rechazaba con "solo se aceptan archivos .xlsx",
+	 * sobre el .xlsx que el usuario acababa de subir. Comprobado con la planilla real de la cátedra.
+	 */
+	@Test
+	void vistaPreviaAceptaUnXlsxQueElNavegadorDeclaraComoOctetStream() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(
+				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", "application/octet-stream", excel))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.filas[2].celdas[1]").value("Nro"));
+	}
+
+	/**
+	 * Y se importa igual: el MIME que se guarda en la evidencia es el canónico, no el que dijo el navegador. Sin
+	 * eso la importación parseaba el archivo entero bien y fallaba recién al archivarlo, porque EvidenciaService
+	 * no acepta octet-stream.
+	 */
+	@Test
+	void importarAceptaOctetStreamYArchivaLaEvidenciaConElMimeCanonico() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(
+				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", "application/octet-stream", excel))
+						.param("filaHeader", "3")
+						.param("colNumeroFila", "1")
+						.param("colCodigo", "2")
+						.param("colCliente", "4")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(1));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?contexto=POBLACION_MUESTREO")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].tipoMime").value(MIME_XLSX));
+	}
+
+	/** Un .xlsm es el mismo formato OOXML por dentro; lo único que lo bloqueaba era su MIME. */
+	@Test
+	void vistaPreviaAceptaUnXlsmConMacros() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(
+				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsm", MIME_XLSM, excel))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk());
+	}
+
+	/**
+	 * Lo que se gana al mirar el contenido no es solo aceptar más: es rechazar con precisión. Un Excel 97-2003 es
+	 * un documento OLE2 y esta vía no lo lee, así que el mensaje dice qué hacer, no solo que no.
+	 */
+	@Test
+	void unExcel97Rechaza400DiciendoComoConvertirlo() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] ole2 = {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1, 0x00};
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(new MockMultipartFile("archivo", "poblacion.xls", MIME_XLSX, ole2))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("97-2003")))
+				.andExpect(jsonPath("$.detail").value(containsString(".xlsx")));
+	}
+
+	/** Un MIME correcto ya no alcanza para colar cualquier cosa: lo que manda es el contenido. */
+	@Test
+	void unCsvDisfrazadoDeXlsxRechaza400() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] csv = "Nro,Cliente,Saldo\n1,Uno,1000.00\n".getBytes(StandardCharsets.UTF_8);
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, csv))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString(".csv")));
+	}
+
+	/**
+	 * Un ZIP que no es un libro de Excel pasa la firma —también empieza con PK— y muere dentro de POI. Al importar
+	 * eso era un 500: la vista previa lo convertía en 400 desde el principio y la importación no.
+	 */
+	@Test
+	void importarUnZipQueNoEsExcelDevuelve400YNo500() throws Exception {
+		Escenario e = armarEscenario();
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (ZipOutputStream zip = new ZipOutputStream(out)) {
+			zip.putNextEntry(new ZipEntry("hola.txt"));
+			zip.write("no soy un excel".getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+		}
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, out.toByteArray()))
+						.param("filaHeader", "3")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest());
+	}
+
+	// ---- La cabecera puede estar más abajo de la primera tanda (2026-09-24) ----
+
+	/** Una planilla con carátula larga: 21 filas de membrete y el encabezado recién en la 22. */
+	private byte[] construirExcelConCaratulaLarga() throws IOException {
+		try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+			Sheet sheet = workbook.createSheet("Poblacion");
+			for (int i = 0; i < 21; i++) {
+				sheet.createRow(i).createCell(0).setCellValue("Membrete " + (i + 1));
+			}
+			Row header = sheet.createRow(21);
+			header.createCell(0).setCellValue("Nro");
+			header.createCell(1).setCellValue("Cliente");
+			header.createCell(2).setCellValue("Saldo");
+			Row fila = sheet.createRow(22);
+			fila.createCell(0).setCellValue(1);
+			fila.createCell(1).setCellValue("Cliente Uno");
+			fila.createCell(2).setCellValue(1000.00);
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			workbook.write(out);
+			return out.toByteArray();
+		}
+	}
+
+	/**
+	 * El defecto que motivó el cambio, escrito como test: con 15 filas fijas la fila 22 no aparecía en ninguna
+	 * parte, y sin poder elegirla no había forma de importar el archivo.
+	 */
+	@Test
+	void vistaPreviaAlcanzaUnEncabezadoMasAllaDeLaFila15() throws Exception {
+		Escenario e = armarEscenario();
+		MockMultipartFile archivo =
+				new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, construirExcelConCaratulaLarga());
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(archivo)
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.desdeFila").value(1))
+				.andExpect(jsonPath("$.hastaFila").value(23))
+				.andExpect(jsonPath("$.totalFilas").value(23))
+				// La fila 22 (índice 21 del arreglo) es la del encabezado, y ahora viene en la tanda.
+				.andExpect(jsonPath("$.filas[21].numeroFilaExcel").value(22))
+				.andExpect(jsonPath("$.filas[21].celdas[0]").value("Nro"));
+
+		// Y con esa fila elegida, la importación funciona.
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(archivo)
+						.param("filaHeader", "22")
+						.param("colNumeroFila", "0")
+						.param("colCliente", "1")
+						.param("colSaldo", "2")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(1));
+	}
+
+	/** Una planilla más larga que una tanda se recorre por tandas, y el total dice cuántas quedan. */
+	@Test
+	void laVistaPreviaSeRecorrePorTandasDe30Filas() throws Exception {
+		Escenario e = armarEscenario();
+		List<Object[]> filas = new ArrayList<>();
+		for (int i = 1; i <= 40; i++) {
+			filas.add(new Object[] {i, "C" + i, "Cliente " + i, new BigDecimal("100.00")});
+		}
+		MockMultipartFile archivo =
+				new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, construirExcelPoblacion(filas));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(archivo)
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.filas.length()").value(30))
+				.andExpect(jsonPath("$.hastaFila").value(30))
+				.andExpect(jsonPath("$.totalFilas").value(43));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(archivo)
+						.param("desdeFila", "31")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.filas.length()").value(13))
+				.andExpect(jsonPath("$.desdeFila").value(31))
+				.andExpect(jsonPath("$.hastaFila").value(43));
+	}
+
+	/**
+	 * Lo que el total cuenta es el <b>contenido</b>, no los renglones que Excel dejó creados. Medido con la
+	 * planilla real de la cátedra: sus datos terminan en la fila 472 y la hoja declara 1000 filas, porque arrastra
+	 * cientos formateadas y vacías. Con {@code getLastRowNum()} el usuario leía "de 1000" sobre un archivo de 472.
+	 */
+	@Test
+	void elTotalDeFilasIgnoraLasVaciasDelFinal() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel;
+		try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+			Sheet sheet = workbook.createSheet("Poblacion");
+			sheet.createRow(0).createCell(0).setCellValue("Nro");
+			sheet.createRow(1).createCell(0).setCellValue("1");
+			for (int i = 2; i < 300; i++) {
+				sheet.createRow(i); // existe como fila, sin una sola celda escrita
+			}
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			workbook.write(out);
+			excel = out.toByteArray();
+		}
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalFilas").value(2))
+				.andExpect(jsonPath("$.hastaFila").value(2));
+	}
+
+	/** Pedir una tanda que empieza después del final no es un error: no hay filas y el total lo explica. */
+	@Test
+	void unaTandaMasAllaDelFinalVieneVacia() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(
+				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
+						.param("desdeFila", "500")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.filas.length()").value(0))
+				.andExpect(jsonPath("$.totalFilas").value(4));
+	}
+
 	private MockMultipartFile libroConVariasHojas(boolean ocultaPrimero) throws IOException {
 		return new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, construirExcelConVariasHojas(ocultaPrimero));
 	}
@@ -968,5 +1215,143 @@ class MuestreoControllerTest {
 						.content("{\"cuentaExaminada\":\"" + largo + "\"}"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("cuentaExaminada")));
+	}
+
+	/** Importa una población con el mapeo estándar de {@code construirExcelPoblacion}. */
+	private void importarPoblacion(Escenario e, byte[] excel) throws Exception {
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
+						.param("filaHeader", "3")
+						.param("colNumeroFila", "1")
+						.param("colCodigo", "2")
+						.param("colCliente", "4")
+						.param("colSaldo", "6")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+	}
+
+	// --- La revisión aritmética de la población (2026-09-24) ----------------------------------------
+	// Seis reglas, ninguna con umbral inventado. Ocupa el lugar que el diseño le daba a la IA en 4.2.
+
+	/** Con la población cargada y sin cuestionario, las reglas sin umbral ya señalan lo que corresponde. */
+	@Test
+	void laRevisionSenalaNegativosYDuplicadosSinCuestionario() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(List.of(
+				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("120.97")},
+				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2181.61")},
+				new Object[] {3, "C002", "Cliente Dos otra vez", new BigDecimal("45.13")},
+				new Object[] {4, "C004", "Cliente Cuatro", new BigDecimal("-12.27")}));
+		importarPoblacion(e, excel);
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.revisados").value(4))
+				// Sin cuestionario no hay umbrales, y la respuesta lo dice en vez de inventarlos.
+				.andExpect(jsonPath("$.intervalo").doesNotExist())
+				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist())
+				// El negativo y los dos que comparten código.
+				.andExpect(jsonPath("$.candidatos.length()").value(3));
+	}
+
+	/** Con el cuestionario completo aparecen las dos reglas que usan un umbral del modelo. */
+	@Test
+	void conCuestionarioLaRevisionUsaElIntervaloYLaMaterialidad() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(List.of(
+				new Object[] {1, "C001", "Chico", new BigDecimal("120.97")},
+				new Object[] {2, "C002", "Grande", new BigDecimal("900000.00")}));
+		importarPoblacion(e, excel);
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"materialidadEjecucion":50000.00,"riesgoIncorreccionMaterial":"ALTO",								"otrosProcedimientosSustantivos":false}"""))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.intervalo").exists())
+				.andExpect(jsonPath("$.materialidadEjecucion").value(50000.00))
+				.andExpect(jsonPath("$.candidatos[0].saldo").value(900000.00))
+				.andExpect(jsonPath("$.candidatos[0].motivos", org.hamcrest.Matchers.hasItem(
+						org.hamcrest.Matchers.containsString("materialidad de ejecución"))));
+	}
+
+	/** Sin población todavía, la revisión viene vacía y no da error: la sub-fase se abre antes de cargar nada. */
+	@Test
+	void sinPoblacionLaRevisionVieneVacia() throws Exception {
+		Escenario e = armarEscenario();
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.revisados").value(0))
+				.andExpect(jsonPath("$.importesSinCentavos").value(0))
+				.andExpect(jsonPath("$.candidatos").isArray())
+				.andExpect(jsonPath("$.candidatos.length()").value(0));
+	}
+
+	/**
+	 * El importe redondo es un <b>recuento agregado</b>, no un motivo por elemento (2026-09-24).
+	 *
+	 * <p>Como motivo marcaba 93 de las 462 filas de la planilla real de la cátedra y ahogaba a los 11
+	 * candidatos de verdad. Acá se fija que el recuento llegue y que esas filas <b>no</b> sean candidatas
+	 * por ser redondas.
+	 */
+	@Test
+	void losImportesRedondosSeCuentanPeroNoEnsucianLaLista() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(List.of(
+				new Object[] {1, "C001", "Redondo", new BigDecimal("1000.00")},
+				new Object[] {2, "C002", "Redondo otra vez", new BigDecimal("2000.00")},
+				new Object[] {3, "C003", "Con centavos", new BigDecimal("120.97")}));
+		importarPoblacion(e, excel);
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importesSinCentavos").value(2))
+				// Ninguno es candidato: sin cuestionario no hay umbrales y no hay negativos ni duplicados.
+				.andExpect(jsonPath("$.candidatos.length()").value(0));
+	}
+
+	/**
+	 * La revisión SEÑALA: no marca nada como partida específica por su cuenta.
+	 *
+	 * <p>La población lleva un código repetido para que haya al menos un candidato sin cuestionario cargado.
+	 * Con dos filas y una sola con centavos, la regla del importe redondo no dispara —una de dos no es
+	 * <i>mayoría</i>—, y sin candidatos el test no probaría nada.
+	 */
+	@Test
+	void laRevisionNoMarcaPartidasEspecificas() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel = construirExcelPoblacion(List.of(
+				new Object[] {1, "C001", "Grande", new BigDecimal("900000.00")},
+				new Object[] {2, "C001", "Repetido", new BigDecimal("120.97")}));
+		importarPoblacion(e, excel);
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.candidatos[0].yaSeleccionado").value(false));
+
+		// Y la población sigue sin ninguna partida específica marcada.
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.valorPartidasEspecificas").value(0));
+	}
+
+	/** Solo los miembros de la fase pueden verla, como el resto del muestreo. */
+	@Test
+	void unExtranoNoPuedeVerLaRevision() throws Exception {
+		Escenario e = armarEscenario();
+		Usuario otro = crearUsuario();
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
+						.header("Authorization", "Bearer " + token(otro.getEmail())))
+				.andExpect(status().isForbidden());
 	}
 }

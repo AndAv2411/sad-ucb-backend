@@ -38,6 +38,58 @@ DIAGRAMAS_UML = [
         ],
     ),
     dict(
+        seccion="C4 nivel 4 (código): dos componentes en detalle",
+        intro=(
+            "El modelo C4 se presenta en cuatro niveles. Los tres primeros —contexto, contenedores y componentes— "
+            "corresponden a las Figuras 12 a 14 del documento de tesis. El cuarto nivel, el de código, hace zoom sobre "
+            "**un** componente del tercero y muestra las clases con las que está construido; el modelo de dominio "
+            "completo, que abarca todo el sistema, son los diagramas de clases de la sección anterior.\n\n"
+            "Se eligió el componente «Motor de revisión» porque concentra la regla central del sistema: la máquina de "
+            "estados de las once sub-fases y la separación entre quien prepara el papel de trabajo y quien lo aprueba. "
+            "Es precisamente lo que el diagrama de componentes no alcanza a mostrar, porque ahí el motor es una sola "
+            "caja.\n\n"
+            "Cada paquete del diagrama es un componente del tercer nivel, y cada flecha que cruza el borde del motor "
+            "corresponde a una relación ya declarada allí: el controlador evalúa los permisos en el componente de "
+            "seguridad y delega en el servicio; el servicio usa los repositorios; y la anotación de auditoría marca las "
+            "cuatro transiciones que la bitácora registra. La máquina de estados vive en el servicio y no en la "
+            "entidad, de modo que ninguna transición puede ocurrir sin pasar por la validación y sin dejar su fila en "
+            "el historial, que solo admite inserciones.\n\n"
+            "El segundo diagrama abre el componente «Seguridad», y se eligió como par del anterior por dos "
+            "razones. La primera es que lo completa: el diagrama del motor de revisión deja dicho que quién puede "
+            "pedir cada transición no lo decide el servicio sino ProyectoSecurity, y ahí se detiene; este lo abre. "
+            "La segunda es que muestra una forma estructural distinta —una tubería de petición con autorización a "
+            "nivel de método, en lugar de una máquina de estados—, de modo que el par dice algo sobre la "
+            "arquitectura que ninguno de los dos diría por separado.\n\n"
+            "La petición atraviesa primero dos filtros: el de JWT, que valida el token, comprueba que su "
+            "identificador no esté revocado y deja al usuario autenticado; y el de contraseña temporal, que "
+            "mientras la marca esté puesta responde 403 a todo salvo consultar la propia cuenta, cambiar la "
+            "contraseña y cerrar sesión. Recién entonces el controlador evalúa @PreAuthorize, que delega en "
+            "ProyectoSecurity. Allí está la regla que distingue a este sistema: el rol no es global sino de la "
+            "membresía, de manera que una misma persona puede ser Senior en un proyecto y Gerente en otro, y el "
+            "Administrador entra a todos los proyectos pero solo a mirar, porque administrar el sistema no es "
+            "firmar trabajo de auditoría."
+        ),
+        figuras=[
+            ("c4_nivel4_motor_revision",
+             "C4 nivel 4 (código): clases del componente «Motor de revisión»"),
+            ("c4_nivel4_seguridad",
+             "C4 nivel 4 (código): clases del componente «Seguridad»"),
+        ],
+        cambios=[
+            "Es un diagrama nuevo: la versión de diseño llegaba hasta el nivel 3 (componentes).",
+            "Quién puede pedir cada transición no lo decide el servicio sino ProyectoSecurity, evaluado por "
+            "@PreAuthorize antes de entrar al controlador: preparar y retirar son del operativo; aprobar y observar, "
+            "del revisor.",
+            "El estado «Por iniciar» no es un valor del enumerado: es el valor nulo del atributo estado, de modo que "
+            "EstadoFase solo declara Preparado, Aprobado y Observado.",
+            "Retirar de revisión (2026-09-22) devuelve la sub-fase a Observado si venía de una observación, o a «Por "
+            "iniciar» si no; la fila del historial queda marcada con retirada = verdadero.",
+            "Al dibujar el nivel 4 del componente «Seguridad» se detectó que el diagrama de componentes no "
+            "declaraba su acceso a los repositorios, pese a que tanto el filtro de JWT como ProyectoSecurity "
+            "consultan la base en cada petición. La relación se agregó al modelo C4 (Figura 14).",
+        ],
+    ),
+    dict(
         seccion="Diagrama de secuencia: asistencia de IA con RAG",
         intro=(
             "El diagrama detalla la interacción prevista para {cu:ia-riesgos}: autorización, armado del contexto, "

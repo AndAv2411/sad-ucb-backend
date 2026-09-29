@@ -276,9 +276,20 @@ El usuario presiona "Sugerencias de riesgos IA". El backend arma el contexto con
 
 La IA devuelve riesgos sugeridos, que se insertan en la tabla `riesgo` con `sugerido_por_ia = TRUE` y, cuando corresponda, `referencia_nia` poblada.
 
-### Punto 2 — Candidatos a partidas específicas (fase 4.2)
+> **[ACTUALIZACIÓN 2026-09-28] Implementado.** `POST /api/v1/fases/{id}/riesgos/sugerencias-ia` (solo 4.3) **no inserta nada**: devuelve las sugerencias, y la que el usuario acepta entra por `POST /fases/{id}/riesgos` con `sugeridoPorIa: true` (solo cuenta al crear; al editar se ignora y el riesgo conserva la marca). Así lo pide el caso de uso: «solo los riesgos que el miembro acepta se guardan». Detalles:
+>
+> - **Contexto:** perfil de 1.1 y 1.2, y el texto de los cuestionarios de 3.1 (evidencias `CUESTIONARIO_CI`, las 10 más recientes). El texto lo extrae el servicio de IA (`POST /ia/extraer-texto`: PDF, `.docx` y `.xlsx`), para no tener un segundo lector de PDF en Java; una imagen o un archivo ilegible no corta la consulta, se informa en `cuestionariosOmitidos` con su motivo.
+> - **Enmascarado** (`shared/ia/Enmascarador`): razón social de la entidad —entera y sin sufijo societario—, competidores de 1.1, equipo del encargo de 2.1 y miembros del proyecto pasan a `ENTIDAD_01`, `COMPETIDOR_01`, `PERSONA_01`… antes de salir, y se restituyen en la respuesta. Los cuestionarios viajan con el nombre de su ciclo, no el del archivo. Límite conocido: un nombre que solo aparece en texto libre (sin estar en ningún campo) no se reconoce.
+> - **Registro:** cada consulta va a `rag_consulta_log` (`SUGERENCIA_RIESGO`) **enmascarada**, con el prompt que vio el modelo y su respuesta cruda.
+> - **Errores:** 409 «Base de conocimientos vacía» si ningún documento del diccionario está `INDEXADO` (se comprueba antes de leer archivos); 503 si la IA no está; 400 fuera de 4.3.
+> - **En el servicio de IA:** recuperación por trozos del contexto (8 consultas máx., 5 fragmentos, máx. 2 por norma), prompt acotado a 4.096 tokens, y la respuesta se **depura**: impacto y probabilidad al rango 1–5, largos al de las columnas, riesgos repetidos (también con otras palabras) fuera, y **una NIA que no estaba entre los fragmentos recuperados se borra de la cita**.
 
-Tras subir el Excel de población, la IA analiza los registros y sugiere cuáles son candidatos a valoración individual (típicamente saldos anómalos o muy grandes). Se marcan con `poblacion_elemento.candidato_ia = TRUE`.
+### Punto 2 — Sugerencia de procedimientos (fase 5.1)
+
+> **[ACTUALIZACIÓN 2026-09-24] El punto 2 se mudó de 4.2 a 5.1.** Antes decía: *"Tras subir el Excel de población, la IA analiza los registros y sugiere candidatos a partidas específicas (`poblacion_elemento.candidato_ia`)"*. Se cambió por decisión del autor, porque en el muestreo la IA no aportaba nada que una regla aritmética no hiciera mejor —saldo sobre el intervalo o la materialidad, negativos, ceros, códigos repetidos—, y el RAG, que es el énfasis de la tesis, rinde más en el programa de auditoría. **Siguen siendo exactamente dos puntos**: cambió cuál es el segundo, no cuántos son.
+>
+> - En **4.2**, la asistencia es aritmética y determinista: `GET /fases/{id}/muestreo/revision` (`RevisionAritmeticaPoblacion`). No usa IA ni la columna `candidato_ia`, que queda en el esquema **sin uso**.
+> - En **5.1**, la IA recupera de la base de conocimientos los procedimientos que las NIA asocian a cada tipo de riesgo y los propone contra los riesgos ya evaluados en 4.3, con su referencia normativa. Mismo candado que el punto 1. Necesita primero el formulario del programa de auditoría, que todavía no existe.
 
 ### La regla del candado
 
@@ -292,14 +303,18 @@ Implicaciones técnicas:
 ### Contrato HTTP con el servicio Python (propuesto)
 
 ```
-POST /ia/sugerir-riesgos
-  { proyecto_id, perfil_empresa: {...}, cuestionarios_texto: "...", top_k: 5 }
-  → { sugerencias: [ { descripcion, categoria, impacto, probabilidad,
-                       referencia_nia, justificacion } ], prompt_usado }
+POST /ia/sugerir-riesgos               (implementado 2026-09-28)
+  { proyecto_id, perfil_entidad: {sector_economico, actividad_principal, ...}, cuestionarios: [{nombre, texto}],
+    riesgos_existentes: ["..."], maximo: 5, top_k: 5 }            todo ya enmascarado
+  → { sugerencias: [ { descripcion, categoria, impacto, probabilidad, referencia_nia, justificacion } ],
+      fragmentos: [{documento_id, referencia, distancia}], contexto_recortado, modelo, prompt_usado, respuesta_modelo }
+  409 sin fragmentos en la base de conocimientos; 503 sin modelo de lenguaje
 
-POST /ia/candidatos-muestreo
-  { elementos: [ {numero_fila, codigo, cliente, saldo} ], materialidad }
-  → { candidatos: [ { numero_fila, motivo } ], prompt_usado }
+POST /ia/extraer-texto                  multipart, parte "archivo" (PDF, .docx o .xlsx) → { texto }
+
+POST /ia/sugerir-procedimientos        (reemplaza a /ia/candidatos-muestreo, que no se construye)
+  { proyecto_id, riesgos: [ {id, descripcion, categoria, nivel} ], top_k: 5 }
+  → { sugerencias: [ { riesgo_id, procedimiento, asercion, referencia_nia, justificacion } ], prompt_usado }
 
 POST   /ia/documentos/{documento_id}   multipart, parte "archivo" (PDF o Word .docx)
   → { fragmentos }        reemplaza de forma atómica los fragmentos previos de ese documento
@@ -307,6 +322,8 @@ DELETE /ia/documentos/{documento_id}
   → { eliminados }        idempotente: 200 con 0 si no había fragmentos
 GET    /health
 ```
+
+> **[ACTUALIZACIÓN 2026-09-28] El servicio existe:** repositorio `sad-ucb-ia` (FastAPI). Hoy implementa la base de conocimientos —`POST`/`DELETE /ia/documentos/{id}` y `/health`—, probada de punta a punta con el botón del diccionario. El **proveedor del modelo de lenguaje es intercambiable** por configuración (`SAD_UCB_IA_LLM_PROVEEDOR`): para la demostración se usa un modelo local con **Ollama** (`llama3.1:8b`), sin cuenta de pago, y pasar a Gemini es agregar un adaptador. Los **embeddings no dependen del proveedor** —se calculan en el servicio con `paraphrase-multilingual-MiniLM-L12-v2`—, así que ese cambio no obliga a reindexar. Para usarlo en local: `SAD_UCB_IA_URL=http://localhost:8000` al levantar el backend. Rendimiento medido y RNF-02: README de `sad-ucb-ia`.
 
 Recomendaciones para el cliente HTTP en Spring: usa `RestClient` (Spring 6+) con timeout explícito (la IA puede tardar), reintentos limitados, y **degradación elegante** — si el servicio de IA está caído, el usuario debe poder seguir trabajando manualmente. La IA es un asistente opcional, nunca un bloqueante del flujo.
 

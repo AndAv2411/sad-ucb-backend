@@ -44,8 +44,16 @@ public class DiccionarioDocumento {
 	@Column(name = "nombre", length = 200, nullable = false)
 	private String nombre;
 
+	/**
+	 * La <b>sección</b> que agrupa el listado, no una descripción: el nombre de la columna es histórico. La
+	 * descripción de texto libre es {@link #detalle} (V32).
+	 */
 	@Column(name = "descripcion")
 	private String descripcion;
+
+	/** Para qué sirve la entrada, en texto libre, para referencia (V32). */
+	@Column(name = "detalle")
+	private String detalle;
 
 	@Column(name = "url_storage", length = 500, nullable = false)
 	private String urlStorage;

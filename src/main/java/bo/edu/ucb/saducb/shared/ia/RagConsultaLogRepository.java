@@ -1,0 +1,9 @@
+package bo.edu.ucb.saducb.shared.ia;
+
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface RagConsultaLogRepository extends JpaRepository<RagConsultaLog, Long> {
+
+	List<RagConsultaLog> findByProyectoIdOrderByIdDesc(Long proyectoId);
+}

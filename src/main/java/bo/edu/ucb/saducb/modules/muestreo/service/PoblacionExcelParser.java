@@ -45,7 +45,15 @@ import org.springframework.stereotype.Component;
 @Component
 public class PoblacionExcelParser {
 
-	private static final int MAX_FILAS_PREVIEW = 15;
+	/**
+	 * Cuántas filas trae cada tanda de la vista previa (2026-09-24: eran 15, fijas y sin forma de ver más).
+	 *
+	 * <p>Con 15 filas fijas, una planilla con carátula o con varias líneas de título antes de la tabla era
+	 * <b>imposible de mapear</b>: la fila del encabezado ni siquiera aparecía en la lista para elegirla, y sin
+	 * elegirla no hay importación. La de BEBA lo tiene en la fila 7, o sea que el caso conocido pasaba raspando.
+	 * Ahora son 30 por tanda y el cliente puede pedir las siguientes con {@code desdeFila}.
+	 */
+	private static final int FILAS_POR_TANDA = 30;
 
 	/** Largos de {@code poblacion_elemento.codigo} y {@code .cliente} (V1). Pasarse era un 500 al insertar. */
 	static final int MAX_CODIGO = 50;
@@ -55,14 +63,22 @@ public class PoblacionExcelParser {
 	public record ResultadoParseo(List<FilaPoblacionDto> filas, List<FilaOmitidaDto> omitidasSinSaldo, List<Integer> filasNoDatos) {
 	}
 
-	public PoblacionVistaPreviaResponse previsualizar(byte[] contenido, Integer hoja) {
+	/**
+	 * {@code desdeFila} es 1-based, como lo ve el usuario en Excel; {@code null} o menos de 1 se toma como la
+	 * primera. Se devuelven hasta {@link #FILAS_POR_TANDA} filas desde ahí, más el total de la hoja para que el
+	 * cliente sepa si quedan más.
+	 */
+	public PoblacionVistaPreviaResponse previsualizar(byte[] contenido, Integer hoja, Integer desdeFila) {
 		try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contenido))) {
 			int indiceHoja = resolverHoja(workbook, hoja);
 			Sheet sheet = workbook.getSheetAt(indiceHoja);
 			DataFormatter formatter = new DataFormatter();
 			List<FilaPreviewDto> filas = new ArrayList<>();
-			int ultimaFila = Math.min(sheet.getLastRowNum(), MAX_FILAS_PREVIEW - 1);
-			for (int i = 0; i <= ultimaFila; i++) {
+			int ultimoIndice = ultimaFilaConContenido(sheet, formatter);
+			int totalFilas = ultimoIndice + 1;
+			int primera = (desdeFila == null || desdeFila < 1) ? 0 : desdeFila - 1;
+			int ultimaFila = Math.min(ultimoIndice, primera + FILAS_POR_TANDA - 1);
+			for (int i = primera; i <= ultimaFila; i++) {
 				Row row = sheet.getRow(i);
 				if (row == null) {
 					continue;
@@ -73,7 +89,8 @@ public class PoblacionExcelParser {
 				}
 				filas.add(new FilaPreviewDto(i + 1, celdas));
 			}
-			return new PoblacionVistaPreviaResponse(hojasVisibles(workbook), indiceHoja, filas);
+			return new PoblacionVistaPreviaResponse(
+					hojasVisibles(workbook), indiceHoja, filas, primera + 1, ultimaFila + 1, totalFilas);
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: " + ex.getMessage());
 		} catch (ArchivoInvalidoException ex) {
@@ -144,7 +161,39 @@ public class PoblacionExcelParser {
 			return new ResultadoParseo(filas, sinSaldo, noDatos);
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: " + ex.getMessage());
+		} catch (ArchivoInvalidoException ex) {
+			throw ex;
+		} catch (RuntimeException ex) {
+			// Simetría con previsualizar: un ZIP que no es un libro de Excel reventaba acá con una excepción de
+			// POI, o sea un 500. La vista previa lo convertía en 400 desde el principio; esto no.
+			throw new ArchivoInvalidoException("El archivo no es un Excel (.xlsx) válido: " + ex.getMessage());
 		}
+	}
+
+	/**
+	 * Índice de la última fila con <b>algo escrito</b>, o -1 si la hoja está vacía.
+	 *
+	 * <p>No sirve {@code getLastRowNum()}: cuenta las filas que existen como objeto, y una planilla real trae
+	 * cientos de filas formateadas y vacías después del último dato. Medido con la de BEBA: los datos terminan en
+	 * la 472 y la hoja declara <b>1000</b>. Con ese número el usuario leía "mostrando las filas 1–30 de 1000"
+	 * sobre un archivo de 472, y el botón de ver más seguía ofreciendo tandas en blanco mucho después del final.
+	 *
+	 * <p>Se recorre desde el final hacia atrás: en el caso normal el último dato está cerca del último renglón,
+	 * así que se corta enseguida.
+	 */
+	private int ultimaFilaConContenido(Sheet sheet, DataFormatter formatter) {
+		for (int i = sheet.getLastRowNum(); i >= 0; i--) {
+			Row row = sheet.getRow(i);
+			if (row == null) {
+				continue;
+			}
+			for (int c = 0; c < row.getLastCellNum(); c++) {
+				if (!texto(row.getCell(c), formatter).isBlank()) {
+					return i;
+				}
+			}
+		}
+		return -1;
 	}
 
 	/**

@@ -192,6 +192,21 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de IA no disponible", ex.getMessage());
 	}
 
+	@ExceptionHandler(ProcedimientoNoEncontradoException.class)
+	public ProblemDetail manejarProcedimientoNoEncontrado(ProcedimientoNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Procedimiento no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(SinRiesgosEvaluadosException.class)
+	public ProblemDetail manejarSinRiesgosEvaluados(SinRiesgosEvaluadosException ex) {
+		return problema(HttpStatus.CONFLICT, "Sin riesgos evaluados", ex.getMessage());
+	}
+
+	@ExceptionHandler(BaseConocimientoVaciaException.class)
+	public ProblemDetail manejarBaseConocimientoVacia(BaseConocimientoVaciaException ex) {
+		return problema(HttpStatus.CONFLICT, "Base de conocimientos vacía", ex.getMessage());
+	}
+
 	@ExceptionHandler(DocumentoNoProcesableException.class)
 	public ProblemDetail manejarDocumentoNoProcesable(DocumentoNoProcesableException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Documento no procesable", ex.getMessage());

@@ -1,0 +1,290 @@
+package bo.edu.ucb.saducb.modules.riesgo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
+import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
+import bo.edu.ucb.saducb.shared.ia.ServicioIaFalso;
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * Sugerencias de riesgos con IA (4.3) contra un servicio de IA falso: se ejercita el cliente HTTP real, el
+ * enmascarado de verdad y el registro en rag_consulta_log. Lo que se fija, sobre todo, son las dos promesas del
+ * caso de uso: <b>ningún nombre real sale hacia la IA</b>, y <b>la IA no guarda nada</b> sin que el estudiante lo
+ * acepte.
+ */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class SugerenciaRiesgoIaTest {
+
+	private static final String PASSWORD = "clave12345";
+	private static final String RAZON_SOCIAL = "Embotelladora Andina S.A.";
+	private static final String NOMBRE_MIEMBRO = "Rosario Quispe Mamani";
+
+	private static final ServicioIaFalso IA = ServicioIaFalso.iniciar();
+
+	/** Lo que devolvería el servicio real: la sugerencia trae el marcador, no el nombre. */
+	private static final String RESPUESTA_IA = """
+			{"sugerencias": [{"descripcion": "Ventas de ENTIDAD_01 registradas sin respaldo",
+			  "categoria": "Ingresos", "impacto": 4, "probabilidad": 3, "referencia_nia": "NIA 240",
+			  "justificacion": "PERSONA_01 declaró que no se concilian las ventas."}],
+			 "fragmentos": [{"documento_id": 1, "referencia": "NIA 240", "distancia": 0.2},
+			                {"documento_id": 1, "referencia": "NIA 240", "distancia": 0.3},
+			                {"documento_id": 2, "referencia": "NIA 315", "distancia": 0.4}],
+			 "contexto_recortado": false, "modelo": "ollama/llama3.1:8b",
+			 "prompt_usado": "PERFIL: ENTIDAD_01 embotella bebidas", "respuesta_modelo": {"sugerencias": []}}""";
+
+	@DynamicPropertySource
+	static void apuntarAlServicioFalso(DynamicPropertyRegistry registro) {
+		registro.add("sad-ucb.ia.url", IA::url);
+		registro.add("sad-ucb.ia.timeout-respuesta", () -> "5s");
+	}
+
+	@AfterAll
+	static void detenerServicioFalso() {
+		IA.detener();
+	}
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private FaseRepository faseRepository;
+
+	@Autowired
+	private RagConsultaLogRepository ragConsultaLogRepository;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	private record Escenario(String token, Long proyectoId, Map<String, Long> faseIdPorCodigo) {
+
+		Long fase(String codigo) {
+			return faseIdPorCodigo.get(codigo);
+		}
+	}
+
+	@BeforeEach
+	void preparar() {
+		IA.reiniciar();
+		IA.responder("/ia/extraer-texto", 200, "{\"texto\": \"¿Se concilian las ventas de Embotelladora Andina? No.\"}");
+		IA.responder("/ia/sugerir-riesgos", 200, RESPUESTA_IA);
+	}
+
+	// El corazón del caso de uso: la razón social (entera y sin "S.A."), y el nombre de un miembro, no llegan al
+	// servicio de IA; la respuesta vuelve con los nombres reales y nada se guarda en la matriz.
+	@Test
+	void enmascaraElContextoRestituyeLosNombresYNoGuardaNada() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("1.2") + "/naturaleza-entidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"actividadPrincipal":"Embotelladora Andina produce gaseosas; contadora: Rosario Quispe Mamani"}"""))
+				.andExpect(status().isOk());
+		subirCuestionario(e, "cuestionario-ventas.pdf", "application/pdf");
+
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos/sugerencias-ia")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugerencias[0].descripcion")
+						.value("Ventas de " + RAZON_SOCIAL + " registradas sin respaldo"))
+				.andExpect(jsonPath("$.sugerencias[0].justificacion")
+						.value(NOMBRE_MIEMBRO + " declaró que no se concilian las ventas."))
+				.andExpect(jsonPath("$.sugerencias[0].impacto").value(4))
+				.andExpect(jsonPath("$.sugerencias[0].referenciaNia").value("NIA 240"))
+				.andExpect(jsonPath("$.cuestionariosLeidos[0]").value("cuestionario-ventas.pdf"))
+				.andExpect(jsonPath("$.normasConsultadas.length()").value(2))
+				.andExpect(jsonPath("$.modelo").value("ollama/llama3.1:8b"));
+
+		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
+		assertThat(enviado).doesNotContainIgnoringCase("Andina").doesNotContain("Quispe");
+		assertThat(enviado).contains("ENTIDAD_01 produce gaseosas", "contadora: PERSONA_01",
+				"¿Se concilian las ventas de ENTIDAD_01? No.");
+		// El nombre del archivo tampoco sale: el cuestionario se identifica por su ciclo.
+		assertThat(enviado).contains("\"nombre\":\"Ventas\"").doesNotContain("cuestionario-ventas");
+
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("4.3") + "/riesgos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	// Cada consulta queda registrada para la auditoría académica, enmascarada como salió.
+	@Test
+	void laConsultaQuedaEnElRegistroEnmascarada() throws Exception {
+		Escenario e = armarEscenario();
+		sugerir(e).andExpect(status().isOk());
+
+		List<RagConsultaLog> registro = ragConsultaLogRepository.findByProyectoIdOrderByIdDesc(e.proyectoId());
+		assertThat(registro).hasSize(1);
+		assertThat(registro.getFirst().getTipoConsulta()).isEqualTo("SUGERENCIA_RIESGO");
+		assertThat(registro.getFirst().getPrompt()).isEqualTo("PERFIL: ENTIDAD_01 embotella bebidas");
+		assertThat(registro.getFirst().getUsuarioId()).isNotNull();
+	}
+
+	// Un archivo que la IA no puede leer no corta la consulta: queda en omitidos con el motivo que dio el servicio.
+	// Una imagen ni se manda: se sabe de antemano que no tiene texto.
+	@Test
+	void unCuestionarioIlegibleQuedaOmitidoConSuMotivo() throws Exception {
+		Escenario e = armarEscenario();
+		subirCuestionario(e, "escaneo.pdf", "application/pdf");
+		subirCuestionario(e, "foto.png", "image/png");
+		IA.responder("/ia/extraer-texto", 422, "{\"detail\": \"El documento no tiene texto extraíble.\"}");
+
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.cuestionariosLeidos.length()").value(0))
+				.andExpect(jsonPath("$.cuestionariosOmitidos.length()").value(2))
+				.andExpect(jsonPath("$.cuestionariosOmitidos[?(@.nombreArchivo=='escaneo.pdf')].motivo")
+						.value("El documento no tiene texto extraíble."))
+				.andExpect(jsonPath("$.cuestionariosOmitidos[?(@.nombreArchivo=='foto.png')].motivo")
+						.value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.startsWith("Es una imagen"))));
+		assertThat(IA.peticiones("/ia/extraer-texto")).hasSize(1);
+	}
+
+	@Test
+	void sinNormasEnElServicioDevuelve409() throws Exception {
+		Escenario e = armarEscenario();
+		IA.responder("/ia/sugerir-riesgos", 409, "{\"detail\": \"vacía\"}");
+		sugerir(e).andExpect(status().isConflict()).andExpect(jsonPath("$.title").value("Base de conocimientos vacía"));
+	}
+
+	// Degradación elegante: la IA caída es un 503 legible, y el resto de la matriz sigue funcionando.
+	@Test
+	void servicioCaidoDevuelve503() throws Exception {
+		Escenario e = armarEscenario();
+		IA.responder("/ia/sugerir-riesgos", 500, "{\"detail\": \"boom\"}");
+		sugerir(e).andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.title").value("Servicio de IA no disponible"));
+		assertThat(ragConsultaLogRepository.findByProyectoIdOrderByIdDesc(e.proyectoId())).isEmpty();
+	}
+
+	@Test
+	void soloExisteEnLaSubFase43() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.1") + "/riesgos/sugerencias-ia")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isBadRequest());
+		assertThat(IA.peticiones()).isEmpty();
+	}
+
+	@Test
+	void noMiembroRecibe403() throws Exception {
+		Escenario e = armarEscenario();
+		String ajeno = token(crearUsuario("Otra Persona").getEmail());
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos/sugerencias-ia")
+						.header("Authorization", "Bearer " + ajeno))
+				.andExpect(status().isForbidden());
+		assertThat(IA.peticiones()).isEmpty();
+	}
+
+	// ------------------------------------------------------------------------------------------------------------
+
+	private org.springframework.test.web.servlet.ResultActions sugerir(Escenario e) throws Exception {
+		return mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos/sugerencias-ia")
+				.header("Authorization", "Bearer " + e.token()));
+	}
+
+	/** Cada cuestionario en su propio ciclo: el primero se llama "Ventas", los demás llevan el nombre del archivo. */
+	private void subirCuestionario(Escenario e, String nombre, String mime) throws Exception {
+		String nombreCiclo = nombre.startsWith("cuestionario-ventas") ? "Ventas" : "Ciclo " + nombre;
+		String ciclo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"" + nombreCiclo + "\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(ciclo, "$.id")).longValue();
+		mockMvc.perform(multipart("/api/v1/evidencias")
+						.file(new MockMultipartFile("archivo", nombre, mime, "contenido".getBytes(StandardCharsets.UTF_8)))
+						.param("faseId", e.fase("3.1").toString())
+						.param("contexto", "CUESTIONARIO_CI")
+						.param("cicloId", cicloId.toString())
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+	}
+
+	private Escenario armarEscenario() throws Exception {
+		asegurarBaseDeConocimientos();
+		Usuario usuario = crearUsuario(NOMBRE_MIEMBRO);
+		String token = token(usuario.getEmail());
+		String crearJson = """
+				{"nombre":"Auditoria %s","razonSocial":"%s","fechaInicio":"2026-01-01",\
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"SENIOR","miembros":[]}"""
+				.formatted(UUID.randomUUID(), RAZON_SOCIAL);
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearJson))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
+				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
+		return new Escenario(token, proyectoId, fases);
+	}
+
+	/** La consulta exige al menos un documento incorporado a la IA: se marca uno como tal, sin llamar a nadie. */
+	private void asegurarBaseDeConocimientos() {
+		Long admin = crearUsuario("Admin Diccionario").getId();
+		jdbcTemplate.update("""
+				INSERT INTO diccionario_documento (categoria, nombre, url_storage, subido_por, estado_ia, fragmentos_ia)
+				VALUES ('DOCUMENTO', 'NIA 240', 'prueba/nia240.pdf', ?, 'INDEXADO', 10)""", admin);
+	}
+
+	private Usuario crearUsuario(String nombre) {
+		Usuario usuario = new Usuario();
+		usuario.setNombre(nombre);
+		usuario.setEmail("test-" + UUID.randomUUID() + "@ucb.edu.bo");
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return usuarioRepository.save(usuario);
+	}
+
+	private String token(String email) throws Exception {
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+}

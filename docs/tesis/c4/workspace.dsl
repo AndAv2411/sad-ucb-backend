@@ -49,6 +49,11 @@ workspace "SAD-UCB" "Plataforma web de gestión de la planificación de auditor�
         # Nivel 3: componentes de la API
         spa -> ctrl "Peticiones" "HTTPS · JSON"
         ctrl -> seguridad "Verifica permisos"
+        # Faltaba (2026-09-28, al dibujar el nivel 4 de este componente): el filtro de JWT carga al usuario y
+        # consulta si el token está revocado, y ProyectoSecurity resuelve el rol de la membresía y a qué
+        # proyecto pertenece cada recurso. Sin esta relación, el nivel 3 mostraba un componente que consulta
+        # la base sin ninguna arista hacia ella.
+        seguridad -> repositorios "Lee usuarios, tokens revocados y membresías"
         ctrl -> papeles "Usa"
         ctrl -> proyectos "Usa"
         ctrl -> revision "Usa"

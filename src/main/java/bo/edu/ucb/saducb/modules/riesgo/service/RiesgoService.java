@@ -8,6 +8,7 @@ import bo.edu.ucb.saducb.modules.riesgo.dto.RiesgoRequest;
 import bo.edu.ucb.saducb.modules.riesgo.dto.RiesgoResponse;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import bo.edu.ucb.saducb.shared.ia.JustificacionAceptacion;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.HashMap;
@@ -44,6 +45,10 @@ public class RiesgoService {
 		faseService.validarNoAprobada(faseId);
 		Riesgo r = new Riesgo();
 		r.setFaseId(faseId);
+		// Solo al crear: al editar, copiarCampos no la toca y el riesgo conserva su procedencia.
+		r.setSugeridoPorIa(Boolean.TRUE.equals(request.sugeridoPorIa()));
+		r.setJustificacionAceptacion(
+				JustificacionAceptacion.alCrear(r.isSugeridoPorIa(), request.justificacionAceptacion()));
 		copiarCampos(r, request);
 		riesgoRepository.saveAndFlush(r);
 		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta tiene que ser la que el
@@ -60,6 +65,8 @@ public class RiesgoService {
 			throw new OptimisticLockingFailureException(
 					"La versión enviada para el riesgo " + riesgoId + " no coincide con la actual.");
 		}
+		r.setJustificacionAceptacion(JustificacionAceptacion.alEditar(
+				r.isSugeridoPorIa(), r.getJustificacionAceptacion(), request.justificacionAceptacion()));
 		copiarCampos(r, request);
 		riesgoRepository.saveAndFlush(r);
 		entityManager.refresh(r);

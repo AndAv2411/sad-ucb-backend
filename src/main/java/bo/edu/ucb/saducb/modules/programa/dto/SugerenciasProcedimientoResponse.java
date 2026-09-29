@@ -1,0 +1,33 @@
+package bo.edu.ucb.saducb.modules.programa.dto;
+
+import bo.edu.ucb.saducb.modules.programa.entity.Asercion;
+import java.util.List;
+
+/**
+ * Sugerencias de procedimientos de la IA para el programa de 5.1. <b>No se guardó nada</b>: cada una se acepta —con su
+ * justificación—, se edita o se descarta, y la aceptada entra por el alta normal con {@code sugeridoPorIa = true}.
+ *
+ * @param riesgosConsultados los riesgos de 4.3 para los que se pidieron procedimientos, en orden de prioridad
+ * @param riesgosSinConsultar los que quedaron fuera por el tope de la consulta; se pueden pedir después, cuando los
+ *     consultados ya tengan procedimientos
+ */
+public record SugerenciasProcedimientoResponse(
+		List<Sugerencia> sugerencias,
+		List<RiesgoConsultado> riesgosConsultados,
+		int riesgosSinConsultar,
+		List<String> normasConsultadas,
+		String modelo) {
+
+	/** Los campos del alta de un procedimiento, más el porqué, que se muestra y no se guarda. */
+	public record Sugerencia(
+			Long riesgoId,
+			String riesgoDescripcion,
+			String procedimiento,
+			Asercion asercion,
+			String referenciaNia,
+			String justificacion) {
+	}
+
+	public record RiesgoConsultado(Long id, String descripcion) {
+	}
+}

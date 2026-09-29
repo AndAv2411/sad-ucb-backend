@@ -25,6 +25,8 @@ public record RiesgoResponse(
 		String estrategiaControl,
 		String comentarios,
 		boolean sugeridoPorIa,
+		/** Por qué se aceptó la sugerencia de la IA; null en un riesgo cargado a mano. */
+		String justificacionAceptacion,
 		String referenciaNia,
 		OffsetDateTime creadoEn,
 		/** Para el bloqueo optimista al editar: se devuelve tal cual en el PUT. */
@@ -48,6 +50,7 @@ public record RiesgoResponse(
 				r.getEstrategiaControl(),
 				r.getComentarios(),
 				r.isSugeridoPorIa(),
+				r.getJustificacionAceptacion(),
 				r.getReferenciaNia(),
 				r.getCreadoEn(),
 				r.getActualizadoEn());

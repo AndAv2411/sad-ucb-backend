@@ -71,6 +71,10 @@ public class Riesgo {
 	@Column(name = "sugerido_por_ia", nullable = false)
 	private boolean sugeridoPorIa = false;
 
+	/** Por qué se aceptó la sugerencia de la IA (V33). Solo en riesgos con sugeridoPorIa. */
+	@Column(name = "justificacion_aceptacion")
+	private String justificacionAceptacion;
+
 	@Column(name = "referencia_nia", length = 50)
 	private String referenciaNia;
 

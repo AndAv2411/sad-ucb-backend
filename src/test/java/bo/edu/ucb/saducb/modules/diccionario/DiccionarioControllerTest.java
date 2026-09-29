@@ -1,10 +1,12 @@
 package bo.edu.ucb.saducb.modules.diccionario;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -372,6 +374,187 @@ class DiccionarioControllerTest {
 		Integer restantes = jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM nia_fragmento WHERE documento_id = ?", Integer.class, id);
 		assertThat(restantes).isZero();
+	}
+
+	// ---- Edición y descripción (2026-09-28) ----
+
+	private org.springframework.test.web.servlet.ResultActions editar(String token, Long id, String json)
+			throws Exception {
+		return mockMvc.perform(put("/api/v1/diccionario/" + id)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(json)
+				.header("Authorization", "Bearer " + token));
+	}
+
+	@Test
+	void elAltaAceptaUnaDescripcionDeTextoLibre() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+
+		mockMvc.perform(multipart("/api/v1/diccionario")
+						.file(new MockMultipartFile("archivo", "nia.pdf", "application/pdf", "x".getBytes()))
+						.param("categoria", "DOCUMENTO")
+						.param("nombre", "NIA 315")
+						.param("descripcion", "Normativa")
+						.param("detalle", "Identificación de riesgos. Se usa en la sub-fase 4.3.")
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.descripcion").value("Normativa"))
+				.andExpect(jsonPath("$.detalle").value("Identificación de riesgos. Se usa en la sub-fase 4.3."));
+	}
+
+	@Test
+	void editarCambiaNombreSeccionYDescripcion() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirDocumento(token, "nia.pdf", "application/pdf");
+
+		editar(token, id, """
+				{"nombre": "NIA 315 Revisada", "descripcion": "Normativa", "detalle": "Versión 2019."}
+				""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.nombre").value("NIA 315 Revisada"))
+				.andExpect(jsonPath("$.descripcion").value("Normativa"))
+				.andExpect(jsonPath("$.detalle").value("Versión 2019."));
+
+		assertThat(campoEnListado(token, id, "detalle")).isEqualTo("Versión 2019.");
+	}
+
+	/** Reemplazo completo: lo que llega vacío queda vacío, igual que en el resto de los formularios. */
+	@Test
+	void editarConLaDescripcionVaciaLaBorra() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirDocumento(token, "nia.pdf", "application/pdf");
+		editar(token, id, "{\"nombre\": \"X\", \"detalle\": \"algo\"}").andExpect(status().isOk());
+
+		editar(token, id, "{\"nombre\": \"X\", \"detalle\": \"   \"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.detalle").doesNotExist());
+	}
+
+	/**
+	 * Lo que justifica que la edición no toque el archivo: un documento indexado tiene que seguir indexado. El
+	 * servicio de IA fragmenta el archivo, no el nombre ni la descripción, así que editarlos no invalida nada.
+	 */
+	@Test
+	void editarNoTocaElEstadoEnLaBaseDeLaIa() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirDocumento(token, "nia.pdf", "application/pdf");
+		jdbcTemplate.update(
+				"UPDATE diccionario_documento SET estado_ia = 'INDEXADO', fragmentos_ia = 12 WHERE id = ?", id);
+
+		editar(token, id, "{\"nombre\": \"Renombrado\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.estadoIa").value("INDEXADO"))
+				.andExpect(jsonPath("$.fragmentosIa").value(12));
+	}
+
+	@Test
+	void editarUnVideoCambiaSuEnlace() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirVideo(token);
+
+		editar(token, id, "{\"nombre\": \"Video\", \"url\": \"https://youtube.com/watch?v=nuevo\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.url").value("https://youtube.com/watch?v=nuevo"));
+	}
+
+	@Test
+	void editarUnVideoSinEnlaceRechaza400() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirVideo(token);
+
+		editar(token, id, "{\"nombre\": \"Video\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("url")));
+	}
+
+	/** El archivo no se reemplaza editando: se dice cómo hacerlo, en vez de ignorar el enlace en silencio. */
+	@Test
+	void unDocumentoNoAceptaEnlaceYDiceComoCambiarElArchivo() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirDocumento(token, "nia.pdf", "application/pdf");
+
+		editar(token, id, "{\"nombre\": \"X\", \"url\": \"https://otro.com/archivo.pdf\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("elimínalo y agrégalo de nuevo")));
+	}
+
+	/**
+	 * Un {@code javascript:} usado como enlace ejecuta código en el navegador de quien lo abre. El frontend ya
+	 * lo impedía, pero el backend lo aceptaba: ahora tampoco, ni al agregar ni al editar.
+	 */
+	@Test
+	void unEnlaceQueNoEsHttpSeRechazaAlAgregarYAlEditar() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+
+		mockMvc.perform(multipart("/api/v1/diccionario")
+						.param("categoria", "VIDEO")
+						.param("nombre", "Malicioso")
+						.param("url", "javascript:alert(1)")
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("http")));
+
+		Long id = subirVideo(token);
+		editar(token, id, "{\"nombre\": \"Video\", \"url\": \"javascript:alert(1)\"}")
+				.andExpect(status().isBadRequest());
+	}
+
+	/**
+	 * Pasarse del largo es un 400 que nombra el campo, no un 500. Antes del 2026-09-28 el alta no validaba el
+	 * nombre y uno de más de 200 caracteres llegaba a la base y reventaba.
+	 */
+	@Test
+	void pasarseDelLargoEs400EnLasDosPuertas() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+
+		mockMvc.perform(multipart("/api/v1/diccionario")
+						.file(new MockMultipartFile("archivo", "a.pdf", "application/pdf", "x".getBytes()))
+						.param("categoria", "DOCUMENTO")
+						.param("nombre", "n".repeat(201))
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("nombre")));
+
+		mockMvc.perform(multipart("/api/v1/diccionario")
+						.file(new MockMultipartFile("archivo", "a.pdf", "application/pdf", "x".getBytes()))
+						.param("categoria", "DOCUMENTO")
+						.param("nombre", "Largo")
+						.param("detalle", "d".repeat(5001))
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("detalle")));
+
+		Long id = subirDocumento(token, "a.pdf", "application/pdf");
+		editar(token, id, "{\"nombre\": \"" + "n".repeat(201) + "\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("nombre")));
+		editar(token, id, "{\"nombre\": \"X\", \"descripcion\": \"" + "s".repeat(81) + "\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("descripcion")));
+	}
+
+	@Test
+	void editarSinNombreRechaza400() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		Long id = subirDocumento(token, "a.pdf", "application/pdf");
+
+		editar(token, id, "{\"nombre\": \"  \"}").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void unUsuarioNormalNoPuedeEditar() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		String tokenUsuario = crearUsuarioYObtenerToken(RolSistema.USUARIO);
+		Long id = subirDocumento(tokenAdmin, "a.pdf", "application/pdf");
+
+		editar(tokenUsuario, id, "{\"nombre\": \"Intento\"}").andExpect(status().isForbidden());
+	}
+
+	@Test
+	void editarUnaEntradaQueNoExisteDevuelve404() throws Exception {
+		String token = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+
+		editar(token, 999_999L, "{\"nombre\": \"X\"}").andExpect(status().isNotFound());
 	}
 
 	private Long subirDocumento(String token, String nombreArchivo, String tipoMime) throws Exception {

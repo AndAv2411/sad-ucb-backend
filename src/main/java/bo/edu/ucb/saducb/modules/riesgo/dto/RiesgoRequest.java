@@ -15,6 +15,13 @@ import java.time.OffsetDateTime;
  *
  * <p>{@code version}: solo cuenta al editar (PUT). La que devolvió el listado o el último guardado; si no coincide con
  * la actual → 409 "Conflicto de edición" sin escribir nada. {@code null} no compara. Al crear se ignora.
+ *
+ * <p>{@code sugeridoPorIa}: solo cuenta al crear. {@code true} cuando el estudiante acepta una sugerencia de la IA
+ * (con o sin editarla). Es una marca de <b>procedencia</b>, no de aceptación: al editar se ignora y el riesgo la
+ * conserva para siempre, para que el docente vea qué vino de la IA (HANDOFF.md §7). {@code null} = {@code false}.
+ *
+ * <p>{@code justificacionAceptacion}: por qué se acepta la sugerencia. Obligatoria al crear con {@code sugeridoPorIa};
+ * reglas en {@code JustificacionAceptacion}.
  */
 public record RiesgoRequest(
 		@NotBlank String descripcion,
@@ -27,5 +34,7 @@ public record RiesgoRequest(
 		@Size(max = 50) String referenciaNia,
 		NivelRiesgo riesgoControl,
 		NivelRiesgo riesgoDeteccion,
-		OffsetDateTime version) {
+		OffsetDateTime version,
+		Boolean sugeridoPorIa,
+		String justificacionAceptacion) {
 }

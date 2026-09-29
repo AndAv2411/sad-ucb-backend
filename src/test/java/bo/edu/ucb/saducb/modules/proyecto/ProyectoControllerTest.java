@@ -27,6 +27,7 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -105,6 +106,33 @@ class ProyectoControllerTest {
 				.getResponse()
 				.getContentAsString();
 		return ((Number) JsonPath.read(response, "$.id")).longValue();
+	}
+
+	/**
+	 * El detalle trae {@code creadoEn} (2026-09-24), que hasta ahora existía en la tabla pero no salía por la API.
+	 *
+	 * <p>Lo que fija el test no es el valor —es la hora de correrlo— sino que <b>viaje y sea un instante con
+	 * zona</b>, no un {@code LocalDate} como {@code fechaInicio}. El cliente los formatea distinto: uno se
+	 * convierte a la zona local y el otro no, y confundirlos corre la fecha un día.
+	 */
+	@Test
+	void elDetalleDelProyectoTraeCuandoSeCreo() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		OffsetDateTime antes = OffsetDateTime.now().minusMinutes(1);
+
+		Long proyectoId = crearProyecto(token, "SENIOR", "[]");
+
+		String json = mockMvc.perform(get("/api/v1/proyectos/" + proyectoId).header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.creadoEn").exists())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+
+		// Con offset, y de ahora: si saliera como fecha de calendario esto no parsearía.
+		OffsetDateTime creadoEn = OffsetDateTime.parse(JsonPath.read(json, "$.creadoEn"));
+		assertThat(creadoEn).isAfter(antes).isBeforeOrEqualTo(OffsetDateTime.now().plusMinutes(1));
 	}
 
 	// Crear un proyecto siembra automáticamente las 11 sub-fases (5 grupos padre) y agrega al creador como miembro con el rol elegido.

@@ -36,7 +36,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 392 tests, 0 fallos.** La migración más alta aplicada es **V31**; la próxima libre es **V32**.
+**Suite completa: 430 tests, 0 fallos.** La migración más alta aplicada es **V32**; la próxima libre es **V33**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -436,6 +436,7 @@ Registra aquí cualquier decisión técnica que se aparte de lo definido en `HAN
 | 2026-08-26 | El mapa de calor (`GET /fases/{id}/riesgos/mapa-calor`) no calcula bandas "bajo/moderado/alto" — el backend solo entrega `{impacto, probabilidad, puntuacion, cantidadRiesgos}` para las 25 celdas | Ni el Excel de materialidad ni el `.xlsm` de riesgos analizados con el usuario definen un umbral numérico para las bandas; es una decisión de presentación visual, no una regla de auditoría. Se deja como decisión del frontend, ver `NEXT_STEPS.md` sesión del 2026-08-26 |
 | 2026-08-28 | Fórmula del intervalo/tamaño de muestreo confirmada analizando tres Excel reales de la cátedra (SOBOCE, BEBA, y un ejemplo genérico de ranking) | `intervalo = materialidad_ejecucion / factor_confianza`, `tamaño = CEILING((valor_monetario_poblacion − Σ partidas específicas) / intervalo)` — confirmado por dos casos prácticos independientes, coincide con lo que `HANDOFF.md` §14.1 ya sospechaba. Cierra el punto sin necesidad de esperar al Dr. Mendoza |
 | 2026-08-28 | Selección de elementos aleatorios: muestreo sistemático por intervalo monetario, no ranking con `RAND()` | Decisión del usuario. El ranking con `RAND()` que mostraba el tercer Excel es una técnica de muestreo aleatorio simple (no pesada por saldo), de otra parte del curso — no específica a Muestreo de Unidades Monetarias (MUM), que es la técnica que ya implica toda la fórmula de intervalo/tamaño |
+| 2026-09-24 | La matriz riesgo inherente x riesgo de control se queda como está, **no se alinea con la del papel de la cátedra** | Decisión del usuario: *"dejémoslo en lo establecido por las NIA, solo lo cambiamos si lo solicita explícitamente"*. Coinciden en 3 de 9 casos; la del papel es `el menor de los dos` y la nuestra queda más alta en las otras seis. Que inherente Alto x control Bajo dé riesgo **Bajo** es discutible frente a la NIA 200. Del lado conservador el error es pedir más evidencia de la necesaria; del otro, firmar con menos respaldo. **Tiene consecuencia medida**: alimenta el factor de 4.2, y con los datos de MACOFI su papel saca 136 elementos y este modelo 242. El razonamiento está en el javadoc de `ModeloRiesgoAuditoria.incorreccionMaterial`, que es donde se va a buscar |
 | 2026-08-28 | `POST .../muestreo/poblacion/vista-previa` nuevo (no estaba en `HANDOFF.md` §10) — parsea las primeras ~15 filas crudas sin persistir nada, para que el usuario elija fila de encabezado y mapeo de columnas antes de importar de verdad | Los Excel de población reales no tienen layout fijo — visto literalmente en el Excel de BEBA (número de fila en columna B, código en C, cliente partido entre E y F, saldo en K, con columnas irrelevantes en el medio). Un parser rígido con columnas fijas se rompería con archivos reales |
 | 2026-08-28 | `POST .../muestreo/poblacion` guarda el Excel original como evidencia (`contexto=POBLACION_MUESTREO`) además de parsear las filas, reutilizando `EvidenciaService` del Sprint 4 sin cambios | El valor `'poblacion_muestreo'` ya existía en el `CHECK` de `evidencia.contexto` desde el baseline original (Sprint 0) — no hizo falta ninguna migración nueva para esto, a diferencia de `'materialidad'` en el Sprint 5 |
 | 2026-08-28 | `confirmar` (`POST .../muestreo/confirmar`) es solo validación — no cambia `fase.estado` | Decisión explícita del usuario: mantiene la puerta abierta para reconfigurar y volver a ejecutar el muestreo más adelante (por ejemplo, cuando la IA sugiera partidas específicas distintas) sin quedar atado a la máquina de estados de la fase. El usuario manda la fase a revisión por separado con `/fases/{id}/preparar` (Sprint 3) |
@@ -1999,3 +2000,150 @@ nombrando el campo**.
 riesgo y nada más. 4 tests nuevos en `MuestreoControllerTest`.
 
 **Suite completa: 392 tests, 0 fallos.** La migración más alta aplicada es **V31**; la próxima libre es **V32**.
+
+### 2026-09-24 — La matriz de riesgos se queda con la NIA, no con el papel
+
+Se midió y se decidió. La matriz del caso MACOFI coincide con la nuestra en **3 de 9 casos**: la suya es
+**el menor de los dos** (control bajo → riesgo bajo, sin importar el inherente) y la nuestra nunca baja de
+la mitad.
+
+**Cuántos datos afectaba**, medido contra la base de desarrollo antes de decidir: de 97 proyectos, solo **5
+riesgos están valorados**, en dos proyectos —uno de ensayo y el del usuario, `completo`—, y **4 cambiarían**.
+O sea: el cambio era barato. No se descartó por costo sino por criterio.
+
+**La decisión del usuario fue quedarse con la lectura de la NIA 200** y cambiarla solo si la cátedra lo pide
+de forma explícita. El razonamiento quedó escrito en el javadoc de `ModeloRiesgoAuditoria.incorreccionMaterial`,
+junto a la tabla, que es donde alguien lo va a buscar — y no solo acá, que es donde nadie mira cuando está
+leyendo código.
+
+**Lo que hay que saber si alguien compara resultados:** esto alimenta el factor de 4.2 y por lo tanto el
+tamaño de la muestra. Con los datos del caso MACOFI, su papel llega a riesgo bajo y saca 136 elementos; este
+modelo da moderado y 242. La diferencia sale de la matriz, no de un error de cálculo.
+
+**Sin cambios de código.** Solo documentación.
+
+### 2026-09-24 — La revisión de la población, con aritmética en vez de IA
+
+Decisión del usuario tras varias vueltas: **el punto 2 de la IA se muda de 4.2 a 5.1** (programas de
+auditoría, con RAG sobre las NIA 330). Lo que queda en 4.2 es lo que siempre fue en realidad — cuentas.
+
+`GET /fases/{id}/muestreo/revision`, calculado al vuelo y sin guardar nada. **Ninguna regla inventa un
+umbral**: las dos que tienen uno lo toman del modelo —el intervalo de muestreo y la materialidad de
+ejecución— y, si el cuestionario está incompleto, **no se aplican** en vez de recurrir a un número de
+reemplazo. Las otras son hechos: negativos, ceros y códigos repetidos.
+
+**Señala, no marca.** Confirmar una partida específica sigue siendo `POST /partidas-especificas`, y hay un
+test que lo fija. No toca `candidato_ia`, que es de la IA: el diseño pide explícitamente no fusionarlas.
+
+**Una regla se cayó al probarla contra datos reales, y vale anotar por qué.** El "importe sin centavos en
+una población que sí los tiene" marcaba **93 de las 462 filas** de la planilla de BEBA —el 20 % de esa
+cartera no tiene centavos— y ahogaba a los 11 candidatos de verdad. La intuición contable era correcta
+(un importe redondo entre importes precisos huele a estimación) pero **solo dice algo cuando los redondos
+son raros**, y ahí no lo son. Pasó a ser `importesSinCentavos`, un recuento agregado: la información queda,
+el ruido no. De 103 candidatos a 11.
+
+**Validación que no esperaba:** el primer candidato que el detector devuelve sobre la planilla de BEBA es
+*Daniel Farafa, 72.796,91* — exactamente la partida que la práctica de la cátedra marcó a mano como
+específica.
+
+14 tests unitarios de las reglas y 6 de integración del endpoint.
+
+### 2026-09-24 — El Excel de población: el formato se decide por el contenido, y la cabecera puede estar más abajo
+
+Dos defectos del mismo tipo, encontrados al revisar si el paso 1 de 4.2 aceptaría cualquier planilla real. Los
+dos **rechazaban archivos válidos**, que es peor que aceptar uno malo: el usuario ve un "no" sobre algo que
+está bien.
+
+**1 · `validarArchivoXlsx` comparaba `archivo.getContentType()` contra una cadena.** Ese MIME lo declara el
+cliente, y en Windows el navegador lo saca del registro: el mismo `.xlsx` pasa desde una máquina con Excel
+instalado y no desde una sin él. Comprobado contra el backend corriendo, con la planilla real de la cátedra y
+los mismos bytes: 200 con el MIME de Excel, 400 con `application/octet-stream`.
+
+Ahora se mira la **firma del archivo** —`PK\x03\x04`, el ZIP que hay debajo de todo OOXML— en
+`validarYLeerXlsx`. Entra también el `.xlsm`, que POI ya leía y solo bloqueaba su MIME. Y se gana precisión al
+rechazar: un `.xls` se reconoce por su firma OLE2 (`D0 CF 11 E0`) y el mensaje dice **qué hacer**, no solo que
+no. El tamaño se sigue comprobando antes de leer los bytes, que es lo único que tiene sentido mirar sin cargar
+el archivo en memoria.
+
+Consecuencia que hubo que perseguir: la evidencia se archivaba con el MIME del navegador y
+`EvidenciaService` no acepta `octet-stream`. Sin tocar eso, la importación parseaba bien y fallaba al
+archivar. Se guarda `MIME_XLSX`, que es lo que el contenido ya demostró ser.
+
+**2 · `MAX_FILAS_PREVIEW = 15`, sin forma de ver más.** El cliente arma el desplegable de "fila de la
+cabecera" con lo que trae la vista previa, así que una planilla con carátula era imposible de mapear. Ahora
+son 30 por tanda y `previsualizar` acepta `desdeFila` (1-based); la respuesta suma `desdeFila`, `hastaFila` y
+`totalFilas` para que el cliente sepa si quedan más. Una tanda más allá del final devuelve cero filas, no un
+error.
+
+**De paso, un 500 que nadie había visto.** `parsearConMapeo` solo atrapaba `IOException`, así que un ZIP que
+no es un libro de Excel —pasa la firma, muere dentro de POI— daba 500 al importar. La vista previa lo
+convertía en 400 desde el principio; la importación no. Ahora son simétricas.
+
+**Y un tercero, encontrado al verificar los dos primeros.** `totalFilas` salía de `getLastRowNum()`, que
+cuenta las filas que existen como objeto: la planilla de BEBA termina en la 472 y declara **1000**, porque
+arrastra cientos formateadas y vacías. El usuario leía "mostrando las filas 1–30 de 1000" sobre un archivo de
+472, y el botón de ver más seguía ofreciendo tandas en blanco mucho después del final. Ahora se busca la
+última fila con algo escrito, recorriendo desde el final hacia atrás para cortar enseguida en el caso normal.
+
+**10 tests nuevos** en `MuestreoControllerTest` (46 en la clase, **417 en total**), entre ellos los tres
+defectos escritos como test: el `.xlsx` declarado `octet-stream` que ahora se previsualiza y se importa, el
+encabezado en la fila 22 que antes no aparecía en ninguna tanda, y el total que ignora los renglones vacíos
+del final.
+
+### 2026-09-24 — `ProyectoResponse` expone `creadoEn`
+
+El campo existe en `proyecto` desde el baseline y lo escribe `@PrePersist`, pero nunca había salido por la
+API. El frontend lo pidió para mostrarlo en el detalle del proyecto. Cambio aditivo: un componente más en el
+record, sin migración ni tocar la entidad.
+
+Vale anotar **qué tipo es**, porque es lo único que se puede hacer mal desde el cliente: `OffsetDateTime`, o
+sea un instante con zona, no un `LocalDate` como `fechaInicio`/`fechaFin`. El test nuevo no fija el valor
+—sería la hora de correrlo— sino que **viaje y parsee como instante**, que es lo que distingue los dos casos.
+
+**418 tests** (39 en `ProyectoControllerTest`).
+
+### 2026-09-28 — Diccionario: `detalle` (V32) y `PUT /diccionario/{id}`
+
+- **V32** agrega `diccionario_documento.detalle TEXT`: la descripción de texto libre. Se llama así porque
+  `descripcion` ya existe y es la **sección** que agrupa el listado (el nombre de la columna es histórico; el
+  javadoc de la entidad y del DTO lo dicen).
+- **`PUT /diccionario/{id}`** (ADMINISTRADOR), JSON validado con `@Valid`: nombre, sección, detalle y, en un
+  video, la url. No cambia categoría ni archivo, y por eso no toca `estado_ia` ni los fragmentos: el servicio de
+  IA fragmenta el archivo, no sus datos. Un documento con url responde 400 diciendo cómo cambiar el archivo.
+
+**Dos arreglos del alta, de paso, porque ahora comparte las reglas con la edición** (`asignarTextos`):
+
+- **Un nombre de más de 200 caracteres respondía 500.** Los `@RequestParam` del multipart no se validaban, y la
+  violación del `VARCHAR(200)` caía en el manejador genérico. Un `@Size` en el parámetro tampoco sirve: produce
+  `HandlerMethodValidationException`, que este proyecto no maneja y también termina en 500. Se valida en el
+  servicio con `CampoInvalidoException`. Comprobado por mutación: sin la validación, el test ve el 500.
+- **La url de un video aceptaba cualquier esquema**, incluido `javascript:`, que usado como enlace ejecuta código
+  en el navegador de quien lo abre. El frontend ya lo impedía; el backend ahora también, al agregar y al editar.
+
+**430 tests** (12 nuevos en `DiccionarioControllerTest`). La migración más alta aplicada es **V32**; la próxima libre
+es **V33**.
+
+### 2026-09-28 — IA, punto 1: sugerencias de riesgos en 4.3
+
+Implementado de punta a punta con Ollama. Contrato y reglas en `HANDOFF.md` §7 (actualización del 2026-09-28).
+
+- **Endpoint:** `POST /api/v1/fases/{id}/riesgos/sugerencias-ia` (`SugerenciaRiesgoService`). No guarda riesgos: la
+  sugerencia aceptada entra por el alta normal con `sugeridoPorIa: true` (`RiesgoRequest`, nuevo componente al final;
+  solo al crear).
+- **Sin `@Transactional`** en el servicio a propósito: la consulta tarda ~1 minuto y no tiene sentido tener una
+  conexión del pool tomada todo ese tiempo por unas lecturas.
+- **Enmascarado** en `shared/ia/Enmascarador` (reversible, en memoria, por petición). Registra lo que el sistema
+  *sabe* que es un nombre (campos tipados); no intenta reconocer nombres en texto libre.
+- **`rag_consulta_log`** tiene por fin su entidad (`shared/ia/RagConsultaLog`), escrita enmascarada.
+- **`IaClient`** suma `extraerTexto` y `sugerirRiesgos`; `DocumentoNoProcesableException` expone el motivo sin el
+  encabezado, para listarlo en `cuestionariosOmitidos`.
+- **Nueva excepción:** `BaseConocimientoVaciaException` → 409 «Base de conocimientos vacía».
+- **Tests:** `EnmascaradorTest` (9), `SugerenciaRiesgoIaTest` (7, contra el servicio de IA falso, ahora compartido en
+  `src/test/.../shared/ia/ServicioIaFalso` con respuestas por ruta) y 3 más en `RiesgoControllerTest`. Suite
+  completa: **454 tests, 0 fallas**. Mutación: mandar el perfil sin enmascarar hace fallar el test central.
+- **De punta a punta contra lo real** (backend + servicio de IA + Ollama + pgvector): 15 comprobaciones, entre ellas
+  que el registro no contiene la razón social, el competidor ni el nombre del usuario. 47–80 s por consulta.
+- Borrar un proyecto con consultas registradas funciona: `rag_consulta_log.proyecto_id` pasa a NULL (V11).
+
+**Pendiente:** el punto 2 (procedimientos en 5.1) y su formulario. El enmascarado y el registro ya están listos para
+reusarse; el CHECK de `tipo_consulta` todavía no admite un tipo para procedimientos (hará falta una migración).

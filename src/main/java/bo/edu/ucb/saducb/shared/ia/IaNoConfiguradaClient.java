@@ -17,4 +17,19 @@ class IaNoConfiguradaClient implements IaClient {
 	public void retirarDocumento(long documentoId) {
 		throw new IaNoDisponibleException();
 	}
+
+	@Override
+	public String extraerTexto(String nombreArchivo, byte[] contenido, String tipoMime) {
+		throw new IaNoDisponibleException();
+	}
+
+	@Override
+	public RespuestaSugerenciasRiesgo sugerirRiesgos(SolicitudSugerenciasRiesgo solicitud) {
+		throw new IaNoDisponibleException();
+	}
+
+	@Override
+	public RespuestaSugerenciasProcedimiento sugerirProcedimientos(SolicitudSugerenciasProcedimiento solicitud) {
+		throw new IaNoDisponibleException();
+	}
 }

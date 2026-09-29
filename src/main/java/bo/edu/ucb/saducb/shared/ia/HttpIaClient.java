@@ -1,8 +1,12 @@
 package bo.edu.ucb.saducb.shared.ia;
 
+import bo.edu.ucb.saducb.common.exception.BaseConocimientoVaciaException;
 import bo.edu.ucb.saducb.common.exception.DocumentoNoProcesableException;
 import bo.edu.ucb.saducb.common.exception.IaNoDisponibleException;
 import java.net.http.HttpClient;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -18,6 +22,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Cliente HTTP del servicio de IA. Contrato (HANDOFF.md §7):
@@ -25,6 +30,9 @@ import org.springframework.web.client.RestClientResponseException;
  * <pre>
  * POST   /ia/documentos/{documentoId}   multipart, parte "archivo"   → 200 {"fragmentos": n}
  * DELETE /ia/documentos/{documentoId}                                → 200 {"eliminados": n}
+ * POST   /ia/extraer-texto              multipart, parte "archivo"   → 200 {"texto": "..."}
+ * POST   /ia/sugerir-riesgos            JSON (snake_case)            → 200 {"sugerencias": [...], ...}; 409 sin normas
+ * POST   /ia/sugerir-procedimientos     JSON (snake_case)            → 200 {"sugerencias": [...], ...}; 409 sin normas
  * </pre>
  *
  * Un 400/413/415/422 describe un problema del documento, y su "detail" se le muestra al usuario. Cualquier
@@ -35,6 +43,9 @@ class HttpIaClient implements IaClient {
 	private static final Logger log = LoggerFactory.getLogger(HttpIaClient.class);
 
 	private static final Set<Integer> RECHAZOS_DEL_DOCUMENTO = Set.of(400, 413, 415, 422);
+
+	/** Solo para guardar la respuesta cruda del modelo en rag_consulta_log. */
+	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final RestClient restClient;
 
@@ -56,25 +67,12 @@ class HttpIaClient implements IaClient {
 
 	@Override
 	public int indexarDocumento(long documentoId, String nombreArchivo, byte[] contenido, String tipoMime) {
-		// Multipart armado a mano y no con MultipartBodyBuilder: esa clase carga tipos de reactive-streams, que
-		// este backend (servlet, no reactivo) no tiene en el classpath.
-		ByteArrayResource archivo = new ByteArrayResource(contenido) {
-			@Override
-			public String getFilename() {
-				return nombreArchivo;
-			}
-		};
-		HttpHeaders cabecerasArchivo = new HttpHeaders();
-		cabecerasArchivo.setContentType(MediaType.parseMediaType(tipoMime));
-		MultiValueMap<String, Object> partes = new LinkedMultiValueMap<>();
-		partes.add("archivo", new HttpEntity<>(archivo, cabecerasArchivo));
-
 		Map<?, ?> respuesta;
 		try {
 			respuesta = restClient.post()
 					.uri("/ia/documentos/{id}", documentoId)
 					.contentType(MediaType.MULTIPART_FORM_DATA)
-					.body(partes)
+					.body(multipart(nombreArchivo, contenido, tipoMime))
 					.retrieve()
 					.body(Map.class);
 		} catch (RestClientException ex) {
@@ -85,6 +83,168 @@ class HttpIaClient implements IaClient {
 			throw new IaNoDisponibleException();
 		}
 		return fragmentos.intValue();
+	}
+
+	@Override
+	public String extraerTexto(String nombreArchivo, byte[] contenido, String tipoMime) {
+		Map<?, ?> respuesta;
+		try {
+			respuesta = restClient.post()
+					.uri("/ia/extraer-texto")
+					.contentType(MediaType.MULTIPART_FORM_DATA)
+					.body(multipart(nombreArchivo, contenido, tipoMime))
+					.retrieve()
+					.body(Map.class);
+		} catch (RestClientException ex) {
+			throw traducir(ex, "extraer el texto de un archivo");
+		}
+		if (respuesta == null || !(respuesta.get("texto") instanceof String texto)) {
+			log.error("Respuesta inesperada del servicio de IA al extraer texto: {}", respuesta);
+			throw new IaNoDisponibleException();
+		}
+		return texto;
+	}
+
+	@Override
+	public RespuestaSugerenciasRiesgo sugerirRiesgos(SolicitudSugerenciasRiesgo solicitud) {
+		Map<String, Object> cuerpo = new LinkedHashMap<>();
+		cuerpo.put("proyecto_id", solicitud.proyectoId());
+		cuerpo.put("perfil_entidad", solicitud.perfilEntidad());
+		cuerpo.put("cuestionarios", solicitud.cuestionarios().stream()
+				.map(c -> Map.of("nombre", c.nombre(), "texto", c.texto()))
+				.toList());
+		cuerpo.put("riesgos_existentes", solicitud.riesgosExistentes());
+		cuerpo.put("maximo", solicitud.maximo());
+		cuerpo.put("top_k", solicitud.topK());
+
+		Map<?, ?> respuesta = consultar("/ia/sugerir-riesgos", cuerpo);
+		try {
+			return leerSugerencias(respuesta);
+		} catch (RuntimeException ex) {
+			log.error("Respuesta inesperada del servicio de IA al sugerir riesgos: {}", respuesta, ex);
+			throw new IaNoDisponibleException();
+		}
+	}
+
+	@Override
+	public RespuestaSugerenciasProcedimiento sugerirProcedimientos(SolicitudSugerenciasProcedimiento solicitud) {
+		Map<String, Object> cuerpo = new LinkedHashMap<>();
+		cuerpo.put("proyecto_id", solicitud.proyectoId());
+		cuerpo.put("riesgos", solicitud.riesgos().stream()
+				.map(r -> {
+					Map<String, Object> m = new LinkedHashMap<>();
+					m.put("id", r.id());
+					m.put("descripcion", r.descripcion());
+					m.put("categoria", r.categoria());
+					m.put("nivel", r.nivel());
+					return m;
+				})
+				.toList());
+		cuerpo.put("procedimientos_existentes", solicitud.procedimientosExistentes());
+		cuerpo.put("maximo", solicitud.maximo());
+		cuerpo.put("por_riesgo", solicitud.porRiesgo());
+		cuerpo.put("top_k", solicitud.topK());
+
+		Map<?, ?> respuesta = consultar("/ia/sugerir-procedimientos", cuerpo);
+		try {
+			List<RespuestaSugerenciasProcedimiento.Sugerencia> sugerencias = new ArrayList<>();
+			for (Object o : (List<?>) respuesta.get("sugerencias")) {
+				Map<?, ?> s = (Map<?, ?>) o;
+				sugerencias.add(new RespuestaSugerenciasProcedimiento.Sugerencia(
+						((Number) s.get("riesgo_id")).longValue(),
+						(String) s.get("procedimiento"),
+						(String) s.get("asercion"),
+						(String) s.get("referencia_nia"),
+						(String) s.get("justificacion")));
+			}
+			return new RespuestaSugerenciasProcedimiento(
+					sugerencias,
+					normasDe(respuesta),
+					(String) respuesta.get("modelo"),
+					(String) respuesta.get("prompt_usado"),
+					JSON.writeValueAsString(respuesta.get("respuesta_modelo")));
+		} catch (RuntimeException ex) {
+			log.error("Respuesta inesperada del servicio de IA al sugerir procedimientos: {}", respuesta, ex);
+			throw new IaNoDisponibleException();
+		}
+	}
+
+	/**
+	 * Un POST JSON a uno de los dos puntos del candado. 409 es la base de conocimientos vacía; un 400/422 acá no es un
+	 * documento del usuario sino una solicitud mal armada por este backend, así que no se le muestra el detalle y se
+	 * trata como una falla del servicio.
+	 */
+	private Map<?, ?> consultar(String ruta, Map<String, Object> cuerpo) {
+		try {
+			Map<?, ?> respuesta = restClient.post()
+					.uri(ruta)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(cuerpo)
+					.retrieve()
+					.body(Map.class);
+			if (respuesta == null) {
+				throw new IaNoDisponibleException();
+			}
+			return respuesta;
+		} catch (HttpClientErrorException ex) {
+			if (ex.getStatusCode().value() == 409) {
+				throw new BaseConocimientoVaciaException();
+			}
+			log.warn("El servicio de IA rechazó la solicitud a {}: {}", ruta, ex.getMessage());
+			throw new IaNoDisponibleException();
+		} catch (RestClientException ex) {
+			throw traducir(ex, "consultar " + ruta);
+		}
+	}
+
+	private static List<String> normasDe(Map<?, ?> r) {
+		return r.get("fragmentos") instanceof List<?> fragmentos
+				? fragmentos.stream().map(f -> String.valueOf(((Map<?, ?>) f).get("referencia"))).toList()
+				: List.of();
+	}
+
+	private static RespuestaSugerenciasRiesgo leerSugerencias(Map<?, ?> r) {
+		List<RespuestaSugerenciasRiesgo.Sugerencia> sugerencias = new ArrayList<>();
+		for (Object o : (List<?>) r.get("sugerencias")) {
+			Map<?, ?> s = (Map<?, ?>) o;
+			sugerencias.add(new RespuestaSugerenciasRiesgo.Sugerencia(
+					(String) s.get("descripcion"),
+					(String) s.get("categoria"),
+					corto(s.get("impacto")),
+					corto(s.get("probabilidad")),
+					(String) s.get("referencia_nia"),
+					(String) s.get("justificacion")));
+		}
+		return new RespuestaSugerenciasRiesgo(
+				sugerencias,
+				normasDe(r),
+				Boolean.TRUE.equals(r.get("contexto_recortado")),
+				(String) r.get("modelo"),
+				(String) r.get("prompt_usado"),
+				JSON.writeValueAsString(r.get("respuesta_modelo")));
+	}
+
+	private static Short corto(Object valor) {
+		return valor instanceof Number n ? n.shortValue() : null;
+	}
+
+	/**
+	 * Multipart armado a mano y no con MultipartBodyBuilder: esa clase carga tipos de reactive-streams, que este
+	 * backend (servlet, no reactivo) no tiene en el classpath.
+	 */
+	private static MultiValueMap<String, Object> multipart(String nombreArchivo, byte[] contenido, String tipoMime) {
+		ByteArrayResource archivo = new ByteArrayResource(contenido) {
+			@Override
+			public String getFilename() {
+				return nombreArchivo;
+			}
+		};
+		HttpHeaders cabecerasArchivo = new HttpHeaders();
+		cabecerasArchivo.setContentType(MediaType.parseMediaType(
+				tipoMime == null || tipoMime.isBlank() ? MediaType.APPLICATION_OCTET_STREAM_VALUE : tipoMime));
+		MultiValueMap<String, Object> partes = new LinkedMultiValueMap<>();
+		partes.add("archivo", new HttpEntity<>(archivo, cabecerasArchivo));
+		return partes;
 	}
 
 	@Override

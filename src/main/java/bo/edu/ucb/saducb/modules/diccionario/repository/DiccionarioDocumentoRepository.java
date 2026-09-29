@@ -16,6 +16,9 @@ public interface DiccionarioDocumentoRepository extends JpaRepository<Diccionari
 
 	List<DiccionarioDocumento> findAllByOrderBySubidoEnDesc();
 
+	/** Si la IA tiene al menos un documento en su base de conocimientos. */
+	boolean existsByEstadoIa(EstadoIndexacionIa estadoIa);
+
 	/**
 	 * Cambia solo el estado de IA, sin cargar ni reescribir el resto del documento. Lo usa DiccionarioIaService,
 	 * que no sostiene una transacción mientras espera al servicio de IA: cada cambio se confirma apenas ocurre.

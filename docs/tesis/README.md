@@ -28,9 +28,10 @@ Se regeneran igual (ver abajo), cambiando `generar.py` por `generar_resumen.py`.
 | `datos/__init__.py` | Agrega los módulos, asigna los códigos CU-01..CU-NN en orden y valida referencias |
 | `datos/trazabilidad.py` | RF-01..RF-13 y HU-01..HU-23 del documento de tesis → CU, y lo que queda fuera del catálogo |
 | `datos/textos.py`, `datos/diagramas.py` | Prosa del documento y metadatos de los diagramas UML actualizados |
-| `uml/*.puml` | Diagramas escritos a mano: clases (3), secuencia IA/RAG, secuencia MPA, despliegue |
+| `uml/*.puml` | Diagramas escritos a mano: clases (3), secuencia IA/RAG, secuencia MPA, despliegue, C4 nivel 4 |
+| `uml/c4_nivel4_*.puml` | C4 nivel 4 (código): «Motor de revisión» y «Seguridad». Cada paquete es un componente del nivel 3 y cada flecha que cruza el borde corresponde a una relación declarada en `c4/workspace.dsl`: si se cambia una, hay que cambiar la otra. Dibujar el de Seguridad fue lo que destapó que al nivel 3 le faltaba la relación `seguridad -> repositorios` |
 | `figura_propuesta.py` | Figura 2 de la tesis («Propuesta de solución»), con Pillow y la fuente Calibri de Windows; sale en `build/figuras/` |
-| `c4/workspace.dsl` | Modelo C4 en Structurizr DSL, niveles 1 a 3 (Figuras 12 a 14 de la tesis); el nivel 4 son los diagramas de clases. Es la versión que va al documento: se abre con Structurizr Lite (`docker run --rm -p 8080:8080 -v "RUTA/docs/tesis/c4:/usr/local/structurizr" structurizr/structurizr-lite`) y se exporta el PNG desde el navegador |
+| `c4/workspace.dsl` | Modelo C4 en Structurizr DSL, niveles 1 a 3 (Figuras 12 a 14 de la tesis). El nivel 4 (código) son los `uml/c4_nivel4_*.puml`, que hacen zoom sobre un componente del nivel 3 cada uno; Structurizr no tiene vista para ese nivel, y el propio C4 lo marca como opcional y desaconseja mantenerlo a mano. Es la versión que va al documento: se abre con Structurizr Lite (`docker run --rm -p 8080:8080 -v "RUTA/docs/tesis/c4:/usr/local/structurizr" structurizr/structurizr-lite`) y se exporta el PNG desde el navegador |
 | `generar.py` | Genera los diagramas de casos de uso, renderiza todo con PlantUML y arma el `.docx` |
 
 Los códigos CU **no se escriben a mano**: se asignan por orden de aparición. En los textos, un caso de uso se cita como

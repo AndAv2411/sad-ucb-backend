@@ -1,8 +1,10 @@
 package bo.edu.ucb.saducb.modules.diccionario.service;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
+import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.DiccionarioDocumentoNoEncontradoException;
 import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoResponse;
+import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoUpdateRequest;
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.entity.DiccionarioDocumento;
 import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
@@ -43,11 +45,16 @@ public class DiccionarioDocumentoService {
 
 	@Transactional
 	public DiccionarioDocumentoResponse subir(
-			CategoriaDiccionario categoria, String nombre, String descripcion, MultipartFile archivo, String url, Long usuarioId) {
+			CategoriaDiccionario categoria,
+			String nombre,
+			String descripcion,
+			String detalle,
+			MultipartFile archivo,
+			String url,
+			Long usuarioId) {
 		DiccionarioDocumento documento = new DiccionarioDocumento();
 		documento.setCategoria(categoria);
-		documento.setNombre(nombre);
-		documento.setDescripcion(descripcion);
+		asignarTextos(documento, nombre, descripcion, detalle);
 		documento.setSubidoPor(usuarioId);
 
 		if (categoria == CategoriaDiccionario.VIDEO) {
@@ -57,7 +64,7 @@ public class DiccionarioDocumentoService {
 			if (archivo != null && !archivo.isEmpty()) {
 				throw new ArchivoInvalidoException("No se debe adjuntar un archivo para categoría VIDEO, solo la url");
 			}
-			documento.setUrlStorage(url.trim());
+			documento.setUrlStorage(urlDeVideo(url));
 		} else {
 			validarArchivo(archivo);
 			String rutaObjeto = "diccionario/%s-%s".formatted(UUID.randomUUID(), archivo.getOriginalFilename());
@@ -68,6 +75,76 @@ public class DiccionarioDocumentoService {
 
 		diccionarioDocumentoRepository.save(documento);
 		return DiccionarioDocumentoResponse.desde(documento);
+	}
+
+	/**
+	 * Edición de los datos de una entrada (2026-09-28). No toca el archivo ni la categoría —ver
+	 * {@link DiccionarioDocumentoUpdateRequest}—, y por eso tampoco el estado en la base de conocimientos de la
+	 * IA: el servicio de IA fragmenta el archivo, no el nombre ni la descripción, así que un documento indexado
+	 * sigue indexado y con los mismos fragmentos.
+	 */
+	@Transactional
+	public DiccionarioDocumentoResponse actualizar(Long id, DiccionarioDocumentoUpdateRequest request) {
+		DiccionarioDocumento documento = obtenerDocumento(id);
+		asignarTextos(documento, request.nombre(), request.descripcion(), request.detalle());
+		if (documento.getCategoria() == CategoriaDiccionario.VIDEO) {
+			if (request.url() == null || request.url().isBlank()) {
+				throw new CampoInvalidoException("url", "Pega el enlace del video");
+			}
+			documento.setUrlStorage(urlDeVideo(request.url()));
+		} else if (request.url() != null && !request.url().isBlank()) {
+			throw new CampoInvalidoException(
+					"url", "Un documento no tiene enlace. Para cambiar el archivo, elimínalo y agrégalo de nuevo");
+		}
+		return DiccionarioDocumentoResponse.desde(diccionarioDocumentoRepository.save(documento));
+	}
+
+	/**
+	 * Las mismas reglas para el alta y la edición. El alta llega por multipart, donde un {@code @Size} en el
+	 * parámetro no se traduce a 400 sino a 500, así que se valida acá.
+	 *
+	 * <p>Antes del 2026-09-28 el alta no validaba nada de esto: un nombre de más de 200 caracteres llegaba a la
+	 * base y respondía 500. Se corrigió al agregar la edición, para que las dos puertas digan lo mismo.
+	 */
+	private static void asignarTextos(DiccionarioDocumento documento, String nombre, String seccion, String detalle) {
+		if (nombre == null || nombre.isBlank()) {
+			throw new CampoInvalidoException("nombre", "El nombre es obligatorio");
+		}
+		String nombreLimpio = nombre.trim();
+		if (nombreLimpio.length() > 200) {
+			throw new CampoInvalidoException("nombre", "Máximo 200 caracteres");
+		}
+		String seccionLimpia = vacioANull(seccion);
+		if (seccionLimpia != null && seccionLimpia.length() > 80) {
+			throw new CampoInvalidoException("descripcion", "Máximo 80 caracteres");
+		}
+		String detalleLimpio = vacioANull(detalle);
+		if (detalleLimpio != null && detalleLimpio.length() > 5000) {
+			throw new CampoInvalidoException("detalle", "Máximo 5000 caracteres");
+		}
+		documento.setNombre(nombreLimpio);
+		documento.setDescripcion(seccionLimpia);
+		documento.setDetalle(detalleLimpio);
+	}
+
+	/**
+	 * Solo http y https. El frontend ya lo exigía, pero el backend aceptaba cualquier cosa, incluido un
+	 * {@code javascript:}, que al usarse como enlace ejecutaría código en el navegador de quien lo abre.
+	 */
+	private static String urlDeVideo(String url) {
+		String limpia = url.trim();
+		if (limpia.length() > 500) {
+			throw new CampoInvalidoException("url", "Máximo 500 caracteres");
+		}
+		String minusculas = limpia.toLowerCase(java.util.Locale.ROOT);
+		if (!minusculas.startsWith("https://") && !minusculas.startsWith("http://")) {
+			throw new CampoInvalidoException("url", "El enlace tiene que empezar con http:// o https://");
+		}
+		return limpia;
+	}
+
+	private static String vacioANull(String texto) {
+		return texto == null || texto.isBlank() ? null : texto.trim();
 	}
 
 	public DescargaDiccionario descargar(Long id) {

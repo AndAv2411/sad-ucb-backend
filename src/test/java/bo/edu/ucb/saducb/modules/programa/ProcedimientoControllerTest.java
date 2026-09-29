@@ -1,0 +1,290 @@
+package bo.edu.ucb.saducb.modules.programa;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/**
+ * El programa de auditoría de 5.1 (Figura 35): un CRUD de procedimientos, con los vínculos a 4.3, a los ciclos y a
+ * los miembros <b>restringidos al mismo proyecto</b>, y la justificación obligatoria al aceptar una sugerencia de IA.
+ */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class ProcedimientoControllerTest {
+
+	private static final String PASSWORD = "clave12345";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private UsuarioRepository usuarioRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private FaseRepository faseRepository;
+
+	private record Escenario(String token, Long usuarioId, Long proyectoId, Map<String, Long> fases) {
+
+		Long fase(String codigo) {
+			return fases.get(codigo);
+		}
+	}
+
+	// El mockup: el procedimiento con su riesgo, ciclo, aserción, responsable y referencia al papel de trabajo, y la
+	// respuesta con los nombres ya resueltos para dibujar la fila.
+	@Test
+	void crearDevuelveLosVinculosConSusNombres() throws Exception {
+		Escenario e = armar();
+		Long riesgoId = crearRiesgo(e, "Ventas registradas sin documento de respaldo");
+		Long cicloId = crearCiclo(e, "Ventas y cuentas por cobrar");
+
+		crear(e, """
+				{"procedimiento":"  Confirmación externa de saldos a la fecha de corte  ","riesgoId":%d,"cicloId":%d,\
+				"asercion":"EXISTENCIA","responsableId":%d,"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505"}"""
+				.formatted(riesgoId, cicloId, e.usuarioId()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.procedimiento").value("Confirmación externa de saldos a la fecha de corte"))
+				.andExpect(jsonPath("$.riesgoDescripcion").value("Ventas registradas sin documento de respaldo"))
+				.andExpect(jsonPath("$.cicloNombre").value("Ventas y cuentas por cobrar"))
+				.andExpect(jsonPath("$.responsableNombre").value("Usuario Programa"))
+				.andExpect(jsonPath("$.asercion").value("EXISTENCIA"))
+				.andExpect(jsonPath("$.referenciaPapelTrabajo").value("C-1"))
+				.andExpect(jsonPath("$.sugeridoPorIa").value(false));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	// Un procedimiento general, sin riesgo ni ciclo, también es válido: lo único obligatorio es el texto.
+	@Test
+	void soloElProcedimientoEsObligatorio() throws Exception {
+		Escenario e = armar();
+		crear(e, "{\"procedimiento\":\"Revisión analítica general\"}").andExpect(status().isCreated());
+		crear(e, "{\"procedimiento\":\"   \"}").andExpect(status().isBadRequest());
+	}
+
+	// Sin esto, adivinar un id permitiría colgar un procedimiento de un riesgo ajeno y leer su descripción.
+	@Test
+	void losVinculosTienenQueSerDelMismoProyecto() throws Exception {
+		Escenario e = armar();
+		Escenario otro = armar();
+		Long riesgoAjeno = crearRiesgo(otro, "Riesgo de otro proyecto");
+		Long cicloAjeno = crearCiclo(otro, "Ciclo ajeno");
+
+		crear(e, "{\"procedimiento\":\"x x x\",\"riesgoId\":%d}".formatted(riesgoAjeno))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("riesgoId:")));
+		crear(e, "{\"procedimiento\":\"x x x\",\"cicloId\":%d}".formatted(cicloAjeno))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("cicloId:")));
+		crear(e, "{\"procedimiento\":\"x x x\",\"responsableId\":%d}".formatted(otro.usuarioId()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("responsableId:")));
+	}
+
+	@Test
+	void soloExisteEnLaSubFase51() throws Exception {
+		Escenario e = armar();
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/procedimientos")
+						.header("Authorization", bearer(e))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"procedimiento\":\"Algo\"}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("4.3") + "/procedimientos").header("Authorization", bearer(e)))
+				.andExpect(status().isBadRequest());
+	}
+
+	// Aceptar una sugerencia de la IA exige justificarla; la marca y la justificación quedan al editar.
+	@Test
+	void aceptarUnaSugerenciaExigeJustificacionYLaMarcaQueda() throws Exception {
+		Escenario e = armar();
+		crear(e, "{\"procedimiento\":\"Prueba de corte\",\"sugeridoPorIa\":true}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("justificacionAceptacion:")));
+
+		String cuerpo = crear(e, """
+				{"procedimiento":"Prueba de corte","sugeridoPorIa":true,\
+				"justificacionAceptacion":"El corte no tiene procedimiento formal según 3.1."}""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
+				.andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+
+		mockMvc.perform(put("/api/v1/procedimientos/" + id)
+						.header("Authorization", bearer(e))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"procedimiento\":\"Prueba de corte de los últimos cinco días\",\"sugeridoPorIa\":false}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
+				.andExpect(jsonPath("$.justificacionAceptacion").value("El corte no tiene procedimiento formal según 3.1."));
+	}
+
+	// Bloqueo optimista, como en la matriz de riesgos.
+	@Test
+	void editarConVersionViejaDa409YNoEscribe() throws Exception {
+		Escenario e = armar();
+		String cuerpo = crear(e, "{\"procedimiento\":\"Original\"}").andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+		String version = JsonPath.read(cuerpo, "$.version");
+
+		editar(e, id, "{\"procedimiento\":\"Primera edición\",\"version\":\"%s\"}".formatted(version))
+				.andExpect(status().isOk());
+		editar(e, id, "{\"procedimiento\":\"Pisaría la primera\",\"version\":\"%s\"}".formatted(version))
+				.andExpect(status().isConflict());
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+				.andExpect(jsonPath("$[0].procedimiento").value("Primera edición"));
+	}
+
+	// Borrar el riesgo no borra el procedimiento: queda sin vínculo (ON DELETE SET NULL) para reasignarlo.
+	@Test
+	void borrarElRiesgoDejaElProcedimientoSinVinculo() throws Exception {
+		Escenario e = armar();
+		Long riesgoId = crearRiesgo(e, "Riesgo que se va a borrar");
+		crear(e, "{\"procedimiento\":\"Sigue en el programa\",\"riesgoId\":%d}".formatted(riesgoId))
+				.andExpect(status().isCreated());
+		mockMvc.perform(delete("/api/v1/riesgos/" + riesgoId).header("Authorization", bearer(e)))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+				.andExpect(jsonPath("$[0].procedimiento").value("Sigue en el programa"))
+				.andExpect(jsonPath("$[0].riesgoId").value(Matchers.nullValue()));
+	}
+
+	@Test
+	void borrar() throws Exception {
+		Escenario e = armar();
+		String cuerpo = crear(e, "{\"procedimiento\":\"Se va\"}").andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+		mockMvc.perform(delete("/api/v1/procedimientos/" + id).header("Authorization", bearer(e)))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	@Test
+	void noMiembroRecibe403EnTodo() throws Exception {
+		Escenario e = armar();
+		String cuerpo = crear(e, "{\"procedimiento\":\"Propio\"}").andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+		String ajeno = "Bearer " + token(crearUsuario().getEmail());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", ajeno))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(put("/api/v1/procedimientos/" + id)
+						.header("Authorization", ajeno)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"procedimiento\":\"Ajeno\"}"))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/procedimientos/" + id).header("Authorization", ajeno))
+				.andExpect(status().isForbidden());
+		// Uno que no existe responde igual que uno ajeno: no se revela qué ids existen.
+		mockMvc.perform(delete("/api/v1/procedimientos/999999999").header("Authorization", bearer(e)))
+				.andExpect(status().isForbidden());
+	}
+
+	// ------------------------------------------------------------------------------------------------------------
+
+	private ResultActions crear(Escenario e, String json) throws Exception {
+		return mockMvc.perform(post("/api/v1/fases/" + e.fase("5.1") + "/procedimientos")
+				.header("Authorization", bearer(e))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(json));
+	}
+
+	private ResultActions editar(Escenario e, Long id, String json) throws Exception {
+		return mockMvc.perform(put("/api/v1/procedimientos/" + id)
+				.header("Authorization", bearer(e))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(json));
+	}
+
+	private Long crearRiesgo(Escenario e, String descripcion) throws Exception {
+		String cuerpo = mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos")
+						.header("Authorization", bearer(e))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"descripcion\":\"" + descripcion + "\",\"impacto\":4,\"probabilidad\":3}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+	}
+
+	private Long crearCiclo(Escenario e, String nombre) throws Exception {
+		String cuerpo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", bearer(e))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"" + nombre + "\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+	}
+
+	private static String bearer(Escenario e) {
+		return "Bearer " + e.token();
+	}
+
+	private Escenario armar() throws Exception {
+		Usuario usuario = crearUsuario();
+		String token = token(usuario.getEmail());
+		String crearJson = """
+				{"nombre":"Auditoria %s","razonSocial":"Empresa","fechaInicio":"2026-01-01",\
+				"fechaFin":"2026-06-30","horasPresupuestadas":500,"moneda":"BOB","periodo":"2026-1","rolCreador":"SENIOR","miembros":[]}"""
+				.formatted(UUID.randomUUID());
+		String response = mockMvc.perform(post("/api/v1/proyectos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearJson))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
+				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
+		return new Escenario(token, usuario.getId(), proyectoId, fases);
+	}
+
+	private Usuario crearUsuario() {
+		Usuario usuario = new Usuario();
+		usuario.setNombre("Usuario Programa");
+		usuario.setEmail("test-" + UUID.randomUUID() + "@ucb.edu.bo");
+		usuario.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return usuarioRepository.save(usuario);
+	}
+
+	private String token(String email) throws Exception {
+		String body = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.accessToken");
+	}
+}

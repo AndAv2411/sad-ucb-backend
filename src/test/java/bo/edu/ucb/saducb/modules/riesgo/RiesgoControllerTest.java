@@ -241,6 +241,98 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.puntuacion").value(25));
 	}
 
+	// Aceptar una sugerencia de la IA es el alta normal con sugeridoPorIa=true. La marca es de procedencia, no de
+	// aceptación: editar el riesgo después —aun mandando false— no la borra (trazabilidad pedagógica, HANDOFF §7).
+	@Test
+	void unaSugerenciaAceptadaConservaLaMarcaDeIaAunqueSeEdite() throws Exception {
+		Escenario e = armarEscenario();
+		String conMarca = crearRiesgoJson(3, 3)
+				.replace("}", ",\"sugeridoPorIa\":true,\"justificacionAceptacion\":\"El cuestionario lo confirma.\"}");
+		String response = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(conMarca))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
+				.andExpect(jsonPath("$.justificacionAceptacion").value("El cuestionario lo confirma."))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+
+		// Sin justificación en el PUT: queda la que tenía.
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(4, 4).replace("}", ",\"sugeridoPorIa\":false}")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
+				.andExpect(jsonPath("$.justificacionAceptacion").value("El cuestionario lo confirma."));
+
+		// Con una nueva, se corrige.
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(4, 4).replace("}", ",\"justificacionAceptacion\":\"  Coincide con 3.1.  \"}")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.justificacionAceptacion").value("Coincide con 3.1."));
+	}
+
+	// Pedido del usuario (2026-09-28): aceptar una sugerencia de la IA exige decir por qué. Sin justificación, o con
+	// una que no dice nada ("ok"), es un 400 que nombra el campo, y no se guarda nada.
+	@Test
+	void aceptarUnaSugerenciaSinJustificarlaDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		for (String extra : List.of(",\"sugeridoPorIa\":true", ",\"sugeridoPorIa\":true,\"justificacionAceptacion\":\"ok\"")) {
+			mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+							.header("Authorization", "Bearer " + e.token())
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(crearRiesgoJson(3, 3).replace("}", extra + "}")))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith("justificacionAceptacion:")));
+		}
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/riesgos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	// Un riesgo cargado a mano no tiene nada que justificar: si viene el campo, se ignora.
+	@Test
+	void unRiesgoAManoIgnoraLaJustificacion() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(3, 3).replace("}", ",\"justificacionAceptacion\":\"No corresponde acá.\"}")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.justificacionAceptacion").value(org.hamcrest.Matchers.nullValue()));
+	}
+
+	// Sin la marca, un riesgo es del estudiante: el alta de siempre no cambia.
+	@Test
+	void unRiesgoCargadoAManoNoLlevaLaMarca() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(3, 3)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(false));
+	}
+
+	// Sin servicio de IA configurado (este test corre sin URL), la consulta es un 503 y no un 500: la IA es un
+	// asistente opcional. Si no hay normas incorporadas, antes que eso responde 409; cualquiera de los dos dice
+	// "no se puede ahora" sin romper nada.
+	@Test
+	void sugerenciasSinIaConfiguradaNoRevientan() throws Exception {
+		Escenario e = armarEscenario();
+		int estado = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos/sugerencias-ia")
+						.header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getStatus();
+		org.assertj.core.api.Assertions.assertThat(estado).isIn(409, 503);
+	}
+
 	// Bloqueo optimista al editar (2026-09-16): el PUT lleva la versión que vino en el listado o en el último
 	// guardado. Con la vigente funciona; con una vieja —alguien editó el riesgo mientras tanto— da 409 y no escribe.
 	@Test
