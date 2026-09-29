@@ -76,6 +76,7 @@ public class SugerenciaRiesgoService {
 	private final StorageService storageService;
 	private final IaClient iaClient;
 	private final EnmascaradoDelProyecto enmascaradoDelProyecto;
+	private final ContextoDelProyecto contextoDelProyecto;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 
 	public SugerenciaRiesgoService(
@@ -91,6 +92,7 @@ public class SugerenciaRiesgoService {
 			StorageService storageService,
 			IaClient iaClient,
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
+			ContextoDelProyecto contextoDelProyecto,
 			RagConsultaLogRepository ragConsultaLogRepository) {
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
@@ -104,6 +106,7 @@ public class SugerenciaRiesgoService {
 		this.storageService = storageService;
 		this.iaClient = iaClient;
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
+		this.contextoDelProyecto = contextoDelProyecto;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
 	}
 
@@ -122,8 +125,8 @@ public class SugerenciaRiesgoService {
 
 		Long proyectoId = fase.getProyectoId();
 		Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
-		Map<String, Long> faseIdPorCodigo = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
-				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		Map<String, Long> faseIdPorCodigo = fases.stream().collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
 		EntornoExterno entorno = buscarPorCodigo(faseIdPorCodigo, "1.1", entornoExternoRepository::findByFaseId);
 		NaturalezaEntidad naturaleza = buscarPorCodigo(faseIdPorCodigo, "1.2", naturalezaEntidadRepository::findByFaseId);
 
@@ -148,13 +151,16 @@ public class SugerenciaRiesgoService {
 		List<SolicitudSugerenciasRiesgo.Cuestionario> cuestionarios =
 				leerCuestionarios(proyectoId, enmascarador, leidos, omitidos);
 
+		ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, false);
+
 		List<String> existentes = riesgoRepository.findByFaseIdOrderByCreadoEnDesc(faseId).stream()
 				.map(Riesgo::getDescripcion)
 				.map(enmascarador::enmascarar)
 				.toList();
 
 		RespuestaSugerenciasRiesgo respuesta = iaClient.sugerirRiesgos(new SolicitudSugerenciasRiesgo(
-				proyectoId, perfil, cuestionarios, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS_NORMATIVOS));
+				proyectoId, perfil, cuestionarios, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS_NORMATIVOS,
+				adicional.datos()));
 
 		// Enmascarado, tal como salió y volvió: el registro académico no guarda los nombres reales.
 		ragConsultaLogRepository.save(new RagConsultaLog(
@@ -175,6 +181,7 @@ public class SugerenciaRiesgoService {
 				omitidos,
 				respuesta.normasConsultadas().stream().distinct().toList(),
 				respuesta.contextoRecortado(),
+				adicional.fuentes(),
 				respuesta.modelo());
 	}
 

@@ -10,6 +10,7 @@ import java.util.Map;
  * @param perfilEntidad claves en snake_case, las que espera el servicio: sector_economico, actividad_principal,
  *     estructura_propiedad, principales_clientes, marco_regulatorio, marco_normativo, factores_economicos,
  *     objetivos_estrategias
+ * @param contexto materialidad, alcance, hallazgos y observaciones (ver {@code ContextoDelProyecto}); puede ser vacío
  */
 public record SolicitudSugerenciasRiesgo(
 		long proyectoId,
@@ -17,7 +18,8 @@ public record SolicitudSugerenciasRiesgo(
 		List<Cuestionario> cuestionarios,
 		List<String> riesgosExistentes,
 		int maximo,
-		int topK) {
+		int topK,
+		Map<String, Object> contexto) {
 
 	public record Cuestionario(String nombre, String texto) {
 	}

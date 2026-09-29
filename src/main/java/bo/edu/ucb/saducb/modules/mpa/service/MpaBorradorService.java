@@ -25,6 +25,8 @@ import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.programa.service.ProcedimientoService;
+import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadEspecificaRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import java.util.List;
@@ -48,6 +50,8 @@ public class MpaBorradorService {
 	private final TiempoRecursoSucursalRepository tiempoRecursoSucursalRepository;
 	private final TiempoRecursoEntregableRepository tiempoRecursoEntregableRepository;
 	private final MaterialidadRepository materialidadRepository;
+	private final MaterialidadEspecificaRepository materialidadEspecificaRepository;
+	private final ProcedimientoService procedimientoService;
 	private final RiesgoRepository riesgoRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
@@ -65,7 +69,9 @@ public class MpaBorradorService {
 			TiempoRecursoSucursalRepository tiempoRecursoSucursalRepository,
 			TiempoRecursoEntregableRepository tiempoRecursoEntregableRepository,
 			MaterialidadRepository materialidadRepository,
+			MaterialidadEspecificaRepository materialidadEspecificaRepository,
 			RiesgoRepository riesgoRepository,
+			ProcedimientoService procedimientoService,
 			EvidenciaRepository evidenciaRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			MpaBorradorGenerator mpaBorradorGenerator) {
@@ -80,7 +86,9 @@ public class MpaBorradorService {
 		this.tiempoRecursoSucursalRepository = tiempoRecursoSucursalRepository;
 		this.tiempoRecursoEntregableRepository = tiempoRecursoEntregableRepository;
 		this.materialidadRepository = materialidadRepository;
+		this.materialidadEspecificaRepository = materialidadEspecificaRepository;
 		this.riesgoRepository = riesgoRepository;
+		this.procedimientoService = procedimientoService;
 		this.evidenciaRepository = evidenciaRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.mpaBorradorGenerator = mpaBorradorGenerator;
@@ -127,6 +135,8 @@ public class MpaBorradorService {
 		List<bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo> riesgos =
 				fase43 == null ? List.of() : riesgoRepository.findByFaseIdOrderByCreadoEnDesc(fase43);
 
+		Long fase51 = faseIdPorCodigo.get("5.1");
+
 		long cantidadCuestionarios =
 				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null, null).size();
 
@@ -154,7 +164,9 @@ public class MpaBorradorService {
 				sucursales,
 				entregables,
 				materialidad,
+				materialidad == null ? List.of() : materialidadEspecificaRepository.findByMaterialidadIdOrderByOrden(materialidad.getId()),
 				riesgos,
+				fase51 == null ? List.of() : procedimientoService.listar(fase51),
 				cantidadCuestionarios,
 				flujogramas,
 				mapasCalorAnexo);

@@ -7,40 +7,118 @@ import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
 import bo.edu.ucb.saducb.modules.alcance.service.ObjetivosEspecificos;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
+import bo.edu.ucb.saducb.modules.programa.dto.ProcedimientoResponse;
+import bo.edu.ucb.saducb.modules.programa.entity.Asercion;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.entity.MaterialidadEspecifica;
 import bo.edu.ucb.saducb.modules.riesgo.entity.NivelRiesgo;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.service.ModeloRiesgoAuditoria;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.text.NumberFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.apache.poi.util.Units;
+import org.apache.poi.wp.usermodel.HeaderFooterType;
+import org.apache.poi.xwpf.usermodel.Document;
+import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFFooter;
+import org.apache.poi.xwpf.usermodel.XWPFHeader;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTFonts;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageMar;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageSz;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPBdr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTR;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSectPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTShd;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSimpleField;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTabStop;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STShd;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STTabJc;
 import org.springframework.stereotype.Component;
 
 /**
  * Construye el .docx del borrador del MPA en Java, sin plantilla subida con marcadores — no hay
  * ninguna plantilla real disponible (HANDOFF.md §13), y la estructura del documento se definió
  * analizando dos MPA reales que el usuario proporcionó.
+ *
+ * <p><b>Identidad visual (2026-09-29).</b> Sigue el <i>Manual de Identidad Corporativa</i> de la U.C.B.: el iso logotipo
+ * horizontal en el encabezado (el de la «tarjeta de atención», pág. 27, con su área de seguridad), el azul PANTONE 541
+ * para títulos y encabezados de tabla, y el amarillo PANTONE 116 como acento —la franja bajo el título, como la de la
+ * hoja membretada de la pág. 28—, nunca como color de texto. El manual pide Fedra Sans para textos; no viene instalada
+ * con Windows ni con Word, y si el documento la pidiera Word la cambiaría por otra distinta en cada equipo, así que se
+ * usa Calibri, la más cercana entre las que siempre están.
+ *
+ * <p>Lo que vino de la IA —riesgos de 4.3 y procedimientos de 5.1— lleva la marca «IA» y, debajo de cada tabla, por qué
+ * el equipo lo aceptó: el docente lo lee en el documento, no solo en el sistema.
  */
 @Component
 public class MpaBorradorGenerator {
 
 	private static final String SIN_DATOS = "(pendiente — completar cuando se llene la fase correspondiente)";
 
+	// --- Identidad visual -----------------------------------------------------------------------------------------
+	private static final String AZUL = "005289"; // PANTONE 541
+	private static final String AZUL_CLARO = "E8F6FB";
+	private static final String AMARILLO = "FFCD00"; // PANTONE 116: solo acento, nunca texto
+	private static final String AMARILLO_CLARO = "FFFBE6";
+	private static final String GRIS_TEXTO = "374656";
+	private static final String GRIS_SUAVE = "657789";
+	private static final String GRIS_BORDE = "D3DCE5";
+	private static final String CEBRA = "F4F7FA";
+	private static final String FUENTE = "Calibri";
+	private static final double TAMANO = 10.5;
+	private static final double TAMANO_TABLA = 9.5;
+
+	/** A4 con márgenes de 2,5 cm a los lados: el ancho de texto que usan las tablas y la tabulación del encabezado. */
+	private static final int ANCHO_PAGINA = 11906;
+	private static final int MARGEN_LATERAL = 1418;
+	private static final int ANCHO_TEXTO = ANCHO_PAGINA - 2 * MARGEN_LATERAL;
+
+	private static final String LOGO = "/mpa/logo-ucb-horizontal.png";
+	/** El logo mide 822 × 395 px; en el encabezado va a 1,3 cm de alto, sin deformarlo. */
+	private static final double LOGO_ALTO_CM = 1.3;
+	private static final double LOGO_ANCHO_CM = LOGO_ALTO_CM * 822 / 395;
+
+	private static final Locale BOLIVIA = Locale.forLanguageTag("es-BO");
+	private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+	private static final ZoneId ZONA = ZoneId.of("America/La_Paz");
+
 	public byte[] generar(MpaBorradorDatos datos) {
 		XWPFDocument doc = new XWPFDocument();
 		try {
-			encabezado(doc, datos);
+			pagina(doc);
+			encabezadoYPie(doc);
+			portada(doc, datos);
 			antecedentes(doc, datos);
 			objetivosYAlcance(doc, datos);
 			equipoDeTrabajo(doc, datos);
 			presupuestoYRecursos(doc, datos);
 			materialidad(doc, datos);
 			valoracionDeRiesgo(doc, datos);
+			programaDeAuditoria(doc, datos);
 			controlInterno(doc, datos);
 			origenYMetodologia(doc);
 			normasAplicables(doc, datos);
@@ -61,42 +139,145 @@ public class MpaBorradorGenerator {
 		}
 	}
 
-	private void encabezado(XWPFDocument doc, MpaBorradorDatos datos) {
-		titulo(doc, "MEMORANDO DE PLANIFICACIÓN DE AUDITORÍA");
-		parrafo(doc, "Proyecto: " + datos.proyecto().getNombre());
-		parrafo(doc, "Empresa auditada: " + datos.proyecto().getRazonSocial());
-		parrafo(doc, "Período: " + datos.proyecto().getFechaInicio() + " – " + datos.proyecto().getFechaFin());
+	// --- Página, encabezado y pie ---------------------------------------------------------------------------------
+
+	private void pagina(XWPFDocument doc) {
+		CTFonts fuentes = CTFonts.Factory.newInstance();
+		fuentes.setAscii(FUENTE);
+		fuentes.setHAnsi(FUENTE);
+		fuentes.setCs(FUENTE);
+		doc.createStyles().setDefaultFonts(fuentes);
+
+		CTSectPr seccion = doc.getDocument().getBody().isSetSectPr()
+				? doc.getDocument().getBody().getSectPr()
+				: doc.getDocument().getBody().addNewSectPr();
+		CTPageSz tamano = seccion.isSetPgSz() ? seccion.getPgSz() : seccion.addNewPgSz();
+		tamano.setW(BigInteger.valueOf(ANCHO_PAGINA));
+		tamano.setH(BigInteger.valueOf(16838));
+		CTPageMar margenes = seccion.isSetPgMar() ? seccion.getPgMar() : seccion.addNewPgMar();
+		margenes.setTop(BigInteger.valueOf(1701));
+		margenes.setBottom(BigInteger.valueOf(1418));
+		margenes.setLeft(BigInteger.valueOf(MARGEN_LATERAL));
+		margenes.setRight(BigInteger.valueOf(MARGEN_LATERAL));
+		margenes.setHeader(BigInteger.valueOf(567));
+		margenes.setFooter(BigInteger.valueOf(567));
 	}
 
+	/**
+	 * Encabezado: el iso logotipo a la izquierda y el nombre del documento a la derecha, sobre una línea amarilla. Pie:
+	 * la institución y el número de página. Como en la hoja membretada del manual, el logo va arriba y los datos abajo.
+	 */
+	private void encabezadoYPie(XWPFDocument doc) throws IOException {
+		XWPFHeader encabezado = doc.createHeader(HeaderFooterType.DEFAULT);
+		XWPFParagraph p = encabezado.createParagraph();
+		tabulacionDerecha(p, ANCHO_TEXTO);
+		borde(p, false, AMARILLO, 12, 4);
+		try (InputStream logo = MpaBorradorGenerator.class.getResourceAsStream(LOGO)) {
+			if (logo != null) {
+				try {
+					p.createRun().addPicture(logo, Document.PICTURE_TYPE_PNG, "logo-ucb.png",
+							Units.toEMU(LOGO_ANCHO_CM * Units.EMU_PER_CENTIMETER / Units.EMU_PER_POINT),
+							Units.toEMU(LOGO_ALTO_CM * Units.EMU_PER_CENTIMETER / Units.EMU_PER_POINT));
+				} catch (org.apache.poi.openxml4j.exceptions.InvalidFormatException ex) {
+					throw new IOException("El logo del encabezado no es una imagen válida", ex);
+				}
+			}
+		}
+		XWPFRun tab = p.createRun();
+		tab.addTab();
+		XWPFRun nombre = run(p, "Memorando de Planificación de Auditoría · Borrador", 8.5);
+		nombre.setColor(GRIS_SUAVE);
+
+		XWPFFooter pie = doc.createFooter(HeaderFooterType.DEFAULT);
+		XWPFParagraph institucion = pie.createParagraph();
+		institucion.setAlignment(ParagraphAlignment.CENTER);
+		borde(institucion, true, AZUL, 4, 4);
+		XWPFRun texto = run(institucion, "Universidad Católica Boliviana «San Pablo» · SAD-UCB, Sistema de Auditoría Digital", 8);
+		texto.setColor(AZUL);
+
+		XWPFParagraph numero = pie.createParagraph();
+		numero.setAlignment(ParagraphAlignment.CENTER);
+		run(numero, "Página ", 8).setColor(GRIS_SUAVE);
+		campo(numero, "PAGE", "1");
+		run(numero, " de ", 8).setColor(GRIS_SUAVE);
+		campo(numero, "NUMPAGES", "1");
+	}
+
+	// --- Portada ---------------------------------------------------------------------------------------------------
+
+	private void portada(XWPFDocument doc, MpaBorradorDatos datos) {
+		XWPFParagraph titulo = doc.createParagraph();
+		titulo.setSpacingAfter(60);
+		XWPFRun t = run(titulo, "MEMORANDO DE PLANIFICACIÓN DE AUDITORÍA", 20);
+		t.setBold(true);
+		t.setColor(AZUL);
+
+		XWPFParagraph entidad = doc.createParagraph();
+		entidad.setSpacingAfter(240);
+		borde(entidad, false, AMARILLO, 24, 6);
+		XWPFRun e = run(entidad, textoOVacio(datos.proyecto().getRazonSocial()), 13);
+		e.setColor(GRIS_TEXTO);
+
+		Map<String, String> ficha = new LinkedHashMap<>();
+		ficha.put("Proyecto", datos.proyecto().getNombre());
+		ficha.put("Entidad auditada", textoOVacio(datos.proyecto().getRazonSocial()));
+		ficha.put("Período del encargo", fecha(datos.proyecto().getFechaInicio()) + " – " + fecha(datos.proyecto().getFechaFin()));
+		ficha.put("Moneda", datos.proyecto().getMoneda() == Moneda.USD ? "Dólares estadounidenses (US$)" : "Bolivianos (Bs)");
+		ficha.put("Borrador generado", LocalDate.now(ZONA).format(FECHA) + " por SAD-UCB");
+		XWPFTable tabla = tabla(doc, new int[] {30, 70});
+		boolean primera = true;
+		for (Map.Entry<String, String> dato : ficha.entrySet()) {
+			XWPFTableRow fila = primera ? tabla.getRow(0) : tabla.createRow();
+			primera = false;
+			XWPFTableCell etiqueta = fila.getCell(0);
+			etiqueta.setColor(AZUL_CLARO);
+			XWPFRun r = run(etiqueta.getParagraphs().get(0), dato.getKey(), TAMANO_TABLA);
+			r.setBold(true);
+			r.setColor(AZUL);
+			run(fila.getCell(1).getParagraphs().get(0), dato.getValue(), TAMANO_TABLA);
+		}
+
+		XWPFParagraph aviso = doc.createParagraph();
+		aviso.setSpacingBefore(200);
+		sombreado(aviso, AMARILLO_CLARO);
+		borde(aviso, "left", AMARILLO, 24, 6);
+		XWPFRun a = run(aviso, "Borrador armado por el sistema con lo cargado en cada sub-fase. Los textos en gris y cursiva "
+				+ "son marcadores por completar; revisar y editar en Word antes de la entrega. Lo marcado «IA» lo sugirió "
+				+ "el asistente de inteligencia artificial y lo aceptó el equipo, con la justificación que se indica.", 9);
+		a.setItalic(true);
+		a.setColor(GRIS_TEXTO);
+	}
+
+	// --- Secciones -------------------------------------------------------------------------------------------------
+
 	private void antecedentes(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "1. Antecedentes y conocimiento del negocio");
+		seccion(doc, "1. Antecedentes y conocimiento del negocio");
 		EntornoExterno ee = datos.entornoExterno();
-		parrafoOPlaceholder(doc, "Sector económico: " + textoO(ee, EntornoExterno::getSectorEconomico));
-		// El texto completo de los dos marcos va en el numeral 10, que es la sección que el MPA tiene
+		campo(doc, "Sector económico", textoO(ee, EntornoExterno::getSectorEconomico));
+		// El texto completo de los dos marcos va en el numeral 11, que es la sección que el MPA tiene
 		// para eso. Acá solo la remisión: el .docx se edita a mano en Word antes de entregarse, y dos
 		// copias del mismo párrafo divergen a la primera corrección.
-		parrafoOPlaceholder(doc, "Marco regulatorio y normativo: " + remisionMarcos(ee));
-		parrafoOPlaceholder(doc, "Factores económicos actuales: " + textoO(ee, EntornoExterno::getFactoresEconomicosActuales));
-		parrafoOPlaceholder(doc, "Objetivos, estrategias y riesgos del negocio: "
-				+ textoO(ee, EntornoExterno::getObjetivosEstrategias));
+		campo(doc, "Marco regulatorio y normativo", remisionMarcos(ee));
+		campo(doc, "Factores económicos actuales", textoO(ee, EntornoExterno::getFactoresEconomicosActuales));
+		campo(doc, "Objetivos, estrategias y riesgos del negocio", textoO(ee, EntornoExterno::getObjetivosEstrategias));
 		if (datos.competidores().isEmpty()) {
 			placeholder(doc, "Competidores: " + SIN_DATOS);
 		} else {
-			parrafo(doc, "Competidores: " + String.join(", ", datos.competidores()));
+			campo(doc, "Competidores", String.join(", ", datos.competidores()));
 		}
 
 		NaturalezaEntidad ne = datos.naturalezaEntidad();
-		parrafoOPlaceholder(doc, "Actividad principal: " + textoO(ne, NaturalezaEntidad::getActividadPrincipal));
-		parrafoOPlaceholder(doc, "Estructura de propiedad: " + textoO(ne, NaturalezaEntidad::getEstructuraPropiedad));
-		parrafoOPlaceholder(doc, "Principales clientes: " + textoO(ne, NaturalezaEntidad::getPrincipalesClientes));
+		campo(doc, "Actividad principal", textoO(ne, NaturalezaEntidad::getActividadPrincipal));
+		campo(doc, "Estructura de propiedad", textoO(ne, NaturalezaEntidad::getEstructuraPropiedad));
+		campo(doc, "Principales clientes", textoO(ne, NaturalezaEntidad::getPrincipalesClientes));
 	}
 
 	private void objetivosYAlcance(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "2. Objetivos y alcance de la auditoría");
+		seccion(doc, "2. Objetivos y alcance de la auditoría");
 		AlcanceObjetivo ao = datos.alcanceObjetivo();
-		parrafoOPlaceholder(doc, "Objetivo principal: " + textoO(ao, AlcanceObjetivo::getObjetivoPrincipal));
+		campo(doc, "Objetivo principal", textoO(ao, AlcanceObjetivo::getObjetivoPrincipal));
 		objetivosEspecificos(doc, ObjetivosEspecificos.partir(textoO(ao, AlcanceObjetivo::getObjetivosEspecificos)));
-		parrafoOPlaceholder(doc, "Alcance del trabajo: " + textoO(ao, AlcanceObjetivo::getAlcanceTrabajo));
+		campo(doc, "Alcance del trabajo", textoO(ao, AlcanceObjetivo::getAlcanceTrabajo));
 	}
 
 	// Uno por renglón y numerados (2026-09-22): antes era un párrafo, y una lista escrita a mano salía pegada.
@@ -105,80 +286,87 @@ public class MpaBorradorGenerator {
 			placeholder(doc, "Objetivos específicos: (pendiente)");
 			return;
 		}
-		parrafo(doc, "Objetivos específicos:");
+		etiqueta(doc.createParagraph(), "Objetivos específicos:");
 		for (int i = 0; i < objetivos.size(); i++) {
 			XWPFParagraph p = doc.createParagraph();
 			p.setIndentationLeft(360);
-			p.createRun().setText((i + 1) + ". " + objetivos.get(i));
+			p.setSpacingAfter(40);
+			run(p, (i + 1) + ". " + objetivos.get(i), TAMANO);
 		}
 	}
 
 	private void equipoDeTrabajo(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "3. Equipo de trabajo");
+		seccion(doc, "3. Equipo de trabajo");
 		List<EquipoEncargo> equipo = datos.equipo();
 		if (equipo.isEmpty()) {
 			placeholder(doc, SIN_DATOS);
 		} else {
-			XWPFTable tabla = doc.createTable(equipo.size() + 1, 3);
-			encabezadosTabla(tabla, "Nombre", "Cargo", "Responsabilidad");
-			for (int i = 0; i < equipo.size(); i++) {
-				EquipoEncargo m = equipo.get(i);
-				filaTabla(tabla, i + 1, m.getNombre(), textoOVacio(m.getCargo()), textoOVacio(m.getResponsabilidad()));
+			XWPFTable tabla = tablaConEncabezado(doc, new int[] {32, 28, 40}, "Nombre", "Cargo", "Responsabilidad");
+			for (EquipoEncargo m : equipo) {
+				fila(tabla, m.getNombre(), textoOVacio(m.getCargo()), textoOVacio(m.getResponsabilidad()));
 			}
 		}
 		placeholder(doc, "Verificar que el equipo listado siga vigente antes de enviar la versión final.");
 	}
 
 	private void presupuestoYRecursos(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "4. Presupuesto de tiempo y recursos");
+		seccion(doc, "4. Presupuesto de tiempo y recursos");
 		TiempoRecurso tr = datos.tiempoRecurso();
 		if (tr == null) {
 			placeholder(doc, SIN_DATOS);
 		} else {
-			parrafo(doc, "Presupuesto: " + textoOVacio(tr.getPresupuesto() == null ? null : tr.getPresupuesto().toString())
-					+ " " + tr.getMoneda());
-			parrafo(doc, "Fecha de inicio: " + textoOVacio(tr.getFechaInicio() == null ? null : tr.getFechaInicio().toString()));
-			parrafo(doc, "Fecha de fin: " + textoOVacio(tr.getFechaFin() == null ? null : tr.getFechaFin().toString()));
-			parrafo(doc,
-					"Trabajo de campo: " + textoOVacio(tr.getFechaTrabajoCampoInicio() == null ? null : tr.getFechaTrabajoCampoInicio().toString())
-							+ " – " + textoOVacio(tr.getFechaTrabajoCampoFin() == null ? null : tr.getFechaTrabajoCampoFin().toString()));
-			parrafo(doc, "Reunión de cierre con gerencia: "
-					+ textoOVacio(tr.getFechaReunionCierreGerencia() == null ? null : tr.getFechaReunionCierreGerencia().toString()));
+			campo(doc, "Presupuesto", tr.getPresupuesto() == null ? "" : monto(tr.getPresupuesto(), tr.getMoneda()));
+			campo(doc, "Fecha de inicio", fecha(tr.getFechaInicio()));
+			campo(doc, "Fecha de fin", fecha(tr.getFechaFin()));
+			campo(doc, "Trabajo de campo", fecha(tr.getFechaTrabajoCampoInicio()) + " – " + fecha(tr.getFechaTrabajoCampoFin()));
+			campo(doc, "Reunión de cierre con gerencia", fecha(tr.getFechaReunionCierreGerencia()));
 		}
 		if (datos.sucursales().isEmpty()) {
 			placeholder(doc, "Sucursales: " + SIN_DATOS);
 		} else {
-			parrafo(doc, "Sucursales: " + String.join(", ", datos.sucursales()));
+			campo(doc, "Sucursales", String.join(", ", datos.sucursales()));
 		}
 
-		subtitulo(doc, "Informes a emitir");
+		subseccion(doc, "Informes a emitir");
 		if (datos.entregables().isEmpty()) {
 			placeholder(doc, SIN_DATOS);
 		} else {
 			for (TipoEntregable entregable : datos.entregables()) {
-				parrafo(doc, "- " + entregable);
+				vineta(doc, entregable.toString());
 			}
 		}
 	}
 
 	private void materialidad(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "5. Determinación de la importancia relativa");
+		seccion(doc, "5. Determinación de la importancia relativa");
 		Materialidad m = datos.materialidad();
 		if (m == null) {
 			placeholder(doc, SIN_DATOS);
 			return;
 		}
-		XWPFTable tabla = doc.createTable(6, 2);
-		encabezadosTabla(tabla, "Detalle", "Valor");
-		filaTabla(tabla, 1, "Valor base", textoOVacio(m.getValorBase()));
-		filaTabla(tabla, 2, "Porcentaje seleccionado", textoOVacio(m.getPorcentajeSeleccionado()));
-		filaTabla(tabla, 3, "Materialidad (criterio min–max)", textoOVacio(m.getMaterialidadCriterioMin()) + " – " + textoOVacio(m.getMaterialidadCriterioMax()));
-		filaTabla(tabla, 4, "Materialidad global redondeada", textoOVacio(m.getValorRedondeado()));
-		filaTabla(tabla, 5, "Materialidad de desempeño redondeada", textoOVacio(m.getValorDesempenoRedondeado()));
+		Moneda moneda = datos.proyecto().getMoneda();
+		XWPFTable tabla = tablaConEncabezado(doc, new int[] {55, 45}, "Detalle", "Valor");
+		fila(tabla, "Punto de referencia", textoOVacio(m.getPuntoReferencia()));
+		fila(tabla, "Valor base", montoOPendiente(m.getValorBase(), moneda));
+		fila(tabla, "Porcentaje seleccionado", porcentaje(m.getPorcentajeSeleccionado()));
+		fila(tabla, "Materialidad (criterio mín.–máx.)",
+				montoOPendiente(m.getMaterialidadCriterioMin(), moneda) + " – " + montoOPendiente(m.getMaterialidadCriterioMax(), moneda));
+		fila(tabla, "Materialidad global", redondeadoOCalculado(m.getValorRedondeado(), m.getValorCalculado(), moneda));
+		fila(tabla, "Porcentaje de desempeño", porcentaje(m.getPorcentajeDesempeno()));
+		fila(tabla, "Materialidad de desempeño",
+				redondeadoOCalculado(m.getValorDesempenoRedondeado(), m.getValorDesempenoCalculado(), moneda));
+
+		if (!datos.cuentasMateriales().isEmpty()) {
+			subseccion(doc, "Materialidad específica por cuenta");
+			XWPFTable cuentas = tablaConEncabezado(doc, new int[] {65, 35}, "Cuenta", "Saldo");
+			for (MaterialidadEspecifica c : datos.cuentasMateriales()) {
+				fila(cuentas, textoOVacio(c.getCuenta()), montoOPendiente(c.getSaldo(), moneda));
+			}
+		}
 	}
 
 	private void valoracionDeRiesgo(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "6. Valoración del riesgo");
+		seccion(doc, "6. Valoración del riesgo");
 		List<Riesgo> riesgos = datos.riesgos();
 		if (riesgos.isEmpty()) {
 			placeholder(doc, SIN_DATOS);
@@ -188,24 +376,27 @@ public class MpaBorradorGenerator {
 					+ "probabilidad; RC = riesgo de control; RIM = riesgo de incorrección material, combinación de "
 					+ "ambos; RD = riesgo de detección aceptado. A mayor RIM, menor RD aceptable y mayor alcance de "
 					+ "las pruebas sustantivas.");
-			// Seis columnas y no ocho: POI reparte el ancho en partes iguales, y con una más la
-			// descripción —lo único que alguien lee de corrido— queda en una tira de palabras cortadas.
-			XWPFTable tabla = doc.createTable(riesgos.size() + 1, 6);
-			encabezadosTabla(
-					tabla, "Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación", "RI / RC → RIM (RD)");
-			for (int i = 0; i < riesgos.size(); i++) {
-				Riesgo r = riesgos.get(i);
-				filaTabla(tabla, i + 1,
-						textoOVacio(r.getDescripcion()),
+			// Seis columnas y no ocho: con más, la descripción —lo único que alguien lee de corrido— queda en una
+			// tira de palabras cortadas. Los anchos se fijan para que sea la columna más ancha.
+			XWPFTable tabla = tablaConEncabezado(doc, new int[] {34, 13, 11, 12, 10, 20},
+					"Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación", "RI / RC → RIM (RD)");
+			for (Riesgo r : riesgos) {
+				XWPFTableRow f = fila(tabla,
+						"",
 						textoOVacio(r.getCategoria()),
 						r.getManejoRiesgo() == null ? "" : r.getManejoRiesgo().toString(),
 						textoOVacio(r.getImpacto()) + " x " + textoOVacio(r.getProbabilidad()),
 						textoOVacio(r.getPuntuacion()),
 						modeloDeRiesgo(r));
+				descripcionConMarca(f.getCell(0), textoOVacio(r.getDescripcion()), r.isSugeridoPorIa(), r.getReferenciaNia());
 			}
+			aceptadosDeIa(doc, "Riesgos sugeridos por la IA y aceptados por el equipo", riesgos.stream()
+					.filter(Riesgo::isSugeridoPorIa)
+					.map(r -> new String[] {r.getDescripcion(), r.getJustificacionAceptacion()})
+					.toList());
 		}
 
-		subtitulo(doc, "Anexo: Mapa de calor de riesgos");
+		subseccion(doc, "Anexo: Mapa de calor de riesgos");
 		if (datos.mapasCalorAnexo().isEmpty()) {
 			placeholder(doc, "No se subió una imagen del mapa de calor todavía. " + SIN_DATOS);
 		} else {
@@ -214,6 +405,46 @@ public class MpaBorradorGenerator {
 				placeholder(doc, "☐ " + nombreArchivo);
 			}
 		}
+	}
+
+	/**
+	 * El programa de auditoría de 5.1 (2026-09-29): la respuesta del auditor a los riesgos valorados (NIA 330),
+	 * agrupado por ciclo como en la pantalla, y los procedimientos sin ciclo al final.
+	 */
+	private void programaDeAuditoria(XWPFDocument doc, MpaBorradorDatos datos) {
+		seccion(doc, "7. Programa de auditoría");
+		List<ProcedimientoResponse> procedimientos = datos.procedimientos();
+		if (procedimientos.isEmpty()) {
+			placeholder(doc, SIN_DATOS);
+			return;
+		}
+		parrafo(doc, "Cada procedimiento responde a un riesgo evaluado en la sección 6: el programa es la respuesta "
+				+ "del auditor a esos riesgos (NIA 330).");
+		Map<String, List<ProcedimientoResponse>> porCiclo = new LinkedHashMap<>();
+		procedimientos.stream()
+				.sorted((a, b) -> a.cicloNombre() == null ? (b.cicloNombre() == null ? 0 : 1)
+						: b.cicloNombre() == null ? -1 : a.cicloNombre().compareToIgnoreCase(b.cicloNombre()))
+				.forEach(p -> porCiclo.computeIfAbsent(
+						p.cicloNombre() == null ? "Sin ciclo asignado" : "Ciclo: " + p.cicloNombre(), k -> new ArrayList<>())
+						.add(p));
+		for (Map.Entry<String, List<ProcedimientoResponse>> grupo : porCiclo.entrySet()) {
+			subseccion(doc, grupo.getKey());
+			XWPFTable tabla = tablaConEncabezado(doc, new int[] {24, 38, 13, 15, 10},
+					"Riesgo", "Procedimiento", "Aserción", "Responsable", "Ref. P/T");
+			for (ProcedimientoResponse p : grupo.getValue()) {
+				XWPFTableRow f = fila(tabla,
+						p.riesgoDescripcion() == null ? "General" : p.riesgoDescripcion(),
+						"",
+						p.asercion() == null ? "—" : asercion(p.asercion()),
+						p.responsableNombre() == null ? "Sin asignar" : p.responsableNombre(),
+						p.referenciaPapelTrabajo() == null ? "—" : p.referenciaPapelTrabajo());
+				descripcionConMarca(f.getCell(1), p.procedimiento(), p.sugeridoPorIa(), p.referenciaNia());
+			}
+		}
+		aceptadosDeIa(doc, "Procedimientos sugeridos por la IA y aceptados por el equipo", procedimientos.stream()
+				.filter(ProcedimientoResponse::sugeridoPorIa)
+				.map(p -> new String[] {p.procedimiento(), p.justificacionAceptacion()})
+				.toList());
 	}
 
 	/** "Alto / Moderado → Alto (RD Bajo)", o "(pendiente)" mientras el riesgo no esté valorado del todo. */
@@ -236,11 +467,25 @@ public class MpaBorradorGenerator {
 		};
 	}
 
+	private String asercion(Asercion a) {
+		return switch (a) {
+			case EXISTENCIA -> "Existencia";
+			case OCURRENCIA -> "Ocurrencia";
+			case INTEGRIDAD -> "Integridad";
+			case EXACTITUD -> "Exactitud";
+			case VALORACION -> "Valoración";
+			case CORTE -> "Corte";
+			case CLASIFICACION -> "Clasificación";
+			case DERECHOS_OBLIGACIONES -> "Derechos y obligaciones";
+			case PRESENTACION -> "Presentación";
+		};
+	}
+
 	private void controlInterno(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "7. Análisis de control interno");
+		seccion(doc, "8. Análisis de control interno");
 		parrafo(doc, "Se subieron " + datos.cantidadCuestionarios() + " cuestionario(s) de control interno — ver anexos en el sistema.");
 
-		subtitulo(doc, "Anexo: Flujogramas de ciclos de negocio");
+		subseccion(doc, "Anexo: Flujogramas de ciclos de negocio");
 		if (datos.flujogramas().isEmpty()) {
 			placeholder(doc, "No se subieron flujogramas todavía. " + SIN_DATOS);
 		} else {
@@ -254,85 +499,348 @@ public class MpaBorradorGenerator {
 	}
 
 	private void origenYMetodologia(XWPFDocument doc) {
-		subtitulo(doc, "8. Origen de la auditoría");
+		seccion(doc, "9. Origen de la auditoría");
 		placeholder(doc, "[Completar]");
-		subtitulo(doc, "9. Metodología y técnicas de auditoría");
+		seccion(doc, "10. Metodología y técnicas de auditoría");
 		placeholder(doc, "[Completar]");
 	}
 
 	private void normasAplicables(XWPFDocument doc, MpaBorradorDatos datos) {
-		subtitulo(doc, "10. Normas y disposiciones legales aplicables");
+		seccion(doc, "11. Normas y disposiciones legales aplicables");
 		EntornoExterno ee = datos.entornoExterno();
 		// Las etiquetas explican la diferencia entre los dos marcos dentro del propio documento: el
 		// .docx lo lee un docente fuera del sistema, sin los textos de ayuda del formulario a mano.
 		// Mismo criterio que la leyenda de siglas de la sección 6.
-		parrafoOPlaceholder(doc, "Marco regulatorio — leyes, entes reguladores y obligaciones sectoriales "
-				+ "que rigen a la entidad: " + textoO(ee, EntornoExterno::getMarcoRegulatorio));
-		parrafoOPlaceholder(doc, "Marco normativo — normas con las que se preparan los estados financieros "
-				+ "y normas de auditoría aplicables: " + textoO(ee, EntornoExterno::getMarcoNormativo));
+		campo(doc, "Marco regulatorio — leyes, entes reguladores y obligaciones sectoriales que rigen a la entidad",
+				textoO(ee, EntornoExterno::getMarcoRegulatorio));
+		campo(doc, "Marco normativo — normas con las que se preparan los estados financieros y normas de auditoría "
+				+ "aplicables", textoO(ee, EntornoExterno::getMarcoNormativo));
 		placeholder(doc, "[Completar] con las demás disposiciones que apliquen al encargo.");
 	}
 
 	private void honorariosYFacturacion(XWPFDocument doc) {
-		subtitulo(doc, "11. Honorarios y facturación");
+		seccion(doc, "12. Honorarios y facturación");
 		placeholder(doc, "[Completar]");
 	}
 
 	/**
-	 * Remisión al numeral 10 cuando hay al menos un marco cargado. Con los dos vacíos devuelve "" para
+	 * Remisión al numeral 11 cuando hay al menos un marco cargado. Con los dos vacíos devuelve "" para
 	 * que la sección 1 marque el hueco como siempre, en vez de mandar al lector a una sección vacía.
 	 */
 	private String remisionMarcos(EntornoExterno ee) {
 		boolean hayAlguno = !textoO(ee, EntornoExterno::getMarcoRegulatorio).isBlank()
 				|| !textoO(ee, EntornoExterno::getMarcoNormativo).isBlank();
-		return hayAlguno ? "ver el numeral 10." : "";
+		return hayAlguno ? "ver el numeral 11." : "";
 	}
 
+	/** Tres firmas en una tabla sin bordes, con la línea donde se firma. */
 	private void aprobacion(XWPFDocument doc) {
-		subtitulo(doc, "Aprobación");
-		parrafo(doc, "Elaborado por: ____________________________  Fecha: ______________");
-		parrafo(doc, "Revisado por: ____________________________  Fecha: ______________");
-		parrafo(doc, "Aprobado por: ____________________________  Fecha: ______________");
+		seccion(doc, "Aprobación");
+		XWPFTable tabla = tabla(doc, new int[] {34, 33, 33});
+		tabla.removeBorders();
+		String[] roles = {"Elaborado por", "Revisado por", "Aprobado por"};
+		XWPFTableRow fila = tabla.getRow(0);
+		for (int i = 0; i < roles.length; i++) {
+			XWPFTableCell celda = fila.getCell(i);
+			XWPFParagraph linea = celda.getParagraphs().get(0);
+			linea.setSpacingBefore(900);
+			linea.setAlignment(ParagraphAlignment.CENTER);
+			linea.setIndentationLeft(240);
+			linea.setIndentationRight(240);
+			borde(linea, "bottom", GRIS_SUAVE, 6, 1);
+			run(linea, " ", TAMANO_TABLA);
+			XWPFParagraph rol = celda.addParagraph();
+			rol.setAlignment(ParagraphAlignment.CENTER);
+			rol.setSpacingBefore(40);
+			XWPFRun r = run(rol, roles[i], TAMANO_TABLA);
+			r.setBold(true);
+			r.setColor(AZUL);
+			XWPFParagraph nombre = celda.addParagraph();
+			nombre.setAlignment(ParagraphAlignment.CENTER);
+			run(nombre, "Nombre y cargo", 8.5).setColor(GRIS_SUAVE);
+			XWPFParagraph fecha = celda.addParagraph();
+			fecha.setAlignment(ParagraphAlignment.CENTER);
+			fecha.setSpacingBefore(120);
+			run(fecha, "Fecha: ____ / ____ / ________", 8.5).setColor(GRIS_SUAVE);
+		}
 	}
 
-	// --- helpers de formato ---
+	// --- IA ----------------------------------------------------------------------------------------------------------
 
-	private void titulo(XWPFDocument doc, String texto) {
-		XWPFParagraph p = doc.createParagraph();
+	/**
+	 * La descripción (de un riesgo o un procedimiento) con la marca «IA» si vino de la IA, y la referencia normativa
+	 * debajo en gris. La marca es un rótulo sombreado de azul claro, no un color de texto: se lee igual impreso en
+	 * blanco y negro.
+	 */
+	private void descripcionConMarca(XWPFTableCell celda, String texto, boolean ia, String referencia) {
+		XWPFParagraph p = celda.getParagraphs().get(0);
+		if (ia) {
+			XWPFRun marca = run(p, " IA ", 7.5);
+			marca.setBold(true);
+			marca.setColor(AZUL);
+			sombreado(marca, AZUL_CLARO);
+			run(p, " ", TAMANO_TABLA);
+		}
+		run(p, texto, TAMANO_TABLA);
+		if (referencia != null && !referencia.isBlank()) {
+			XWPFParagraph ref = celda.addParagraph();
+			run(ref, referencia, 8).setColor(GRIS_SUAVE);
+		}
+	}
+
+	/** Debajo de la tabla, por qué el equipo aceptó cada sugerencia de la IA. Nada si no hubo ninguna. */
+	private void aceptadosDeIa(XWPFDocument doc, String titulo, List<String[]> aceptados) {
+		if (aceptados.isEmpty()) {
+			return;
+		}
+		XWPFParagraph encabezado = doc.createParagraph();
+		encabezado.setSpacingBefore(160);
+		encabezado.setSpacingAfter(60);
+		XWPFRun t = run(encabezado, titulo, 9.5);
+		t.setBold(true);
+		t.setColor(AZUL);
+		for (String[] a : aceptados) {
+			XWPFParagraph p = doc.createParagraph();
+			p.setIndentationLeft(284);
+			p.setSpacingAfter(60);
+			sombreado(p, AZUL_CLARO);
+			borde(p, "left", AZUL, 12, 4);
+			XWPFRun que = run(p, recortar(a[0], 160), 9);
+			que.setBold(true);
+			que.setColor(GRIS_TEXTO);
+			p.createRun().addBreak();
+			XWPFRun porque = run(p, "Aceptado porque: ", 9);
+			porque.setItalic(true);
+			porque.setColor(GRIS_SUAVE);
+			run(p, a[1] == null || a[1].isBlank() ? "(sin justificación registrada)" : a[1], 9).setColor(GRIS_TEXTO);
+		}
+	}
+
+	// --- Helpers de formato -------------------------------------------------------------------------------------------
+
+	private XWPFRun run(XWPFParagraph p, String texto, double tamano) {
 		XWPFRun r = p.createRun();
+		r.setFontFamily(FUENTE);
+		r.setFontSize(tamano);
 		r.setText(texto);
-		r.setBold(true);
-		r.setFontSize(16);
+		return r;
 	}
 
-	private void subtitulo(XWPFDocument doc, String texto) {
+	private void seccion(XWPFDocument doc, String texto) {
+		XWPFParagraph p = doc.createParagraph();
+		p.setSpacingBefore(360);
+		p.setSpacingAfter(120);
+		p.setKeepNext(true);
+		borde(p, false, GRIS_BORDE, 6, 2);
+		XWPFRun r = run(p, texto, 13);
+		r.setBold(true);
+		r.setColor(AZUL);
+	}
+
+	private void subseccion(XWPFDocument doc, String texto) {
 		XWPFParagraph p = doc.createParagraph();
 		p.setSpacingBefore(200);
-		XWPFRun r = p.createRun();
-		r.setText(texto);
+		p.setSpacingAfter(80);
+		p.setKeepNext(true);
+		XWPFRun r = run(p, texto, 11);
 		r.setBold(true);
-		r.setFontSize(13);
+		r.setColor(AZUL);
 	}
 
 	private void parrafo(XWPFDocument doc, String texto) {
 		XWPFParagraph p = doc.createParagraph();
-		p.createRun().setText(texto);
+		p.setSpacingAfter(100);
+		run(p, texto, TAMANO).setColor(GRIS_TEXTO);
+	}
+
+	private void vineta(XWPFDocument doc, String texto) {
+		XWPFParagraph p = doc.createParagraph();
+		p.setIndentationLeft(284);
+		p.setSpacingAfter(40);
+		run(p, "• " + texto, TAMANO);
+	}
+
+	/** "Etiqueta: valor", con la etiqueta en azul; con el valor vacío, el marcador de pendiente. */
+	private void campo(XWPFDocument doc, String etiqueta, String valor) {
+		if (valor == null || valor.isBlank()) {
+			placeholder(doc, etiqueta + ": (pendiente)");
+			return;
+		}
+		XWPFParagraph p = doc.createParagraph();
+		p.setSpacingAfter(100);
+		etiqueta(p, etiqueta + ": ");
+		run(p, valor, TAMANO).setColor(GRIS_TEXTO);
+	}
+
+	private void etiqueta(XWPFParagraph p, String texto) {
+		XWPFRun r = run(p, texto, TAMANO);
+		r.setBold(true);
+		r.setColor(AZUL);
 	}
 
 	private void placeholder(XWPFDocument doc, String texto) {
 		XWPFParagraph p = doc.createParagraph();
-		XWPFRun r = p.createRun();
-		r.setText(texto);
+		p.setSpacingAfter(100);
+		XWPFRun r = run(p, texto, TAMANO);
 		r.setItalic(true);
-		r.setColor("808080");
+		r.setColor(GRIS_SUAVE);
 	}
 
-	private void parrafoOPlaceholder(XWPFDocument doc, String textoConEtiqueta) {
-		if (textoConEtiqueta.endsWith(": ")) {
-			placeholder(doc, textoConEtiqueta + "(pendiente)");
-		} else {
-			parrafo(doc, textoConEtiqueta);
+	/** Una tabla del ancho del texto, con los anchos de columna en porcentaje y bordes grises finos. */
+	private XWPFTable tabla(XWPFDocument doc, int[] anchos) {
+		XWPFTable tabla = doc.createTable(1, anchos.length);
+		tabla.setWidth("100%");
+		tabla.setCellMargins(60, 100, 60, 100);
+		XWPFTable.XWPFBorderType linea = XWPFTable.XWPFBorderType.SINGLE;
+		tabla.setTopBorder(linea, 4, 0, GRIS_BORDE);
+		tabla.setBottomBorder(linea, 4, 0, GRIS_BORDE);
+		tabla.setLeftBorder(linea, 4, 0, GRIS_BORDE);
+		tabla.setRightBorder(linea, 4, 0, GRIS_BORDE);
+		tabla.setInsideHBorder(linea, 4, 0, GRIS_BORDE);
+		tabla.setInsideVBorder(linea, 4, 0, GRIS_BORDE);
+		for (int i = 0; i < anchos.length; i++) {
+			tabla.getRow(0).getCell(i).setWidth(anchos[i] + "%");
 		}
+		return tabla;
+	}
+
+	/** La fila de encabezado en azul 541 con texto blanco, repetida en cada página si la tabla se parte. */
+	private XWPFTable tablaConEncabezado(XWPFDocument doc, int[] anchos, String... encabezados) {
+		XWPFTable tabla = tabla(doc, anchos);
+		XWPFTableRow cabecera = tabla.getRow(0);
+		cabecera.setRepeatHeader(true);
+		for (int i = 0; i < encabezados.length; i++) {
+			XWPFTableCell celda = cabecera.getCell(i);
+			celda.setColor(AZUL);
+			XWPFRun r = run(celda.getParagraphs().get(0), encabezados[i], TAMANO_TABLA);
+			r.setBold(true);
+			r.setColor("FFFFFF");
+		}
+		return tabla;
+	}
+
+	/** Una fila nueva, con sombreado alterno para que una tabla larga se siga con la vista. */
+	private XWPFTableRow fila(XWPFTable tabla, String... valores) {
+		XWPFTableRow fila = tabla.createRow();
+		boolean par = tabla.getRows().size() % 2 == 1;
+		for (int i = 0; i < valores.length; i++) {
+			XWPFTableCell celda = fila.getCell(i);
+			if (par) {
+				celda.setColor(CEBRA);
+			}
+			if (!valores[i].isEmpty()) {
+				run(celda.getParagraphs().get(0), valores[i], TAMANO_TABLA).setColor(GRIS_TEXTO);
+			}
+		}
+		return fila;
+	}
+
+	private void tabulacionDerecha(XWPFParagraph p, int posicion) {
+		CTPPr ppr = ppr(p);
+		CTTabStop tab = (ppr.isSetTabs() ? ppr.getTabs() : ppr.addNewTabs()).addNewTab();
+		tab.setVal(STTabJc.RIGHT);
+		tab.setPos(BigInteger.valueOf(posicion));
+	}
+
+	/** Borde de párrafo arriba ({@code arriba = true}) o abajo. {@code grosor} en octavos de punto. */
+	private void borde(XWPFParagraph p, boolean arriba, String color, int grosor, int espacio) {
+		borde(p, arriba ? "top" : "bottom", color, grosor, espacio);
+	}
+
+	private void borde(XWPFParagraph p, String lado, String color, int grosor, int espacio) {
+		CTPPr ppr = ppr(p);
+		CTPBdr bordes = ppr.isSetPBdr() ? ppr.getPBdr() : ppr.addNewPBdr();
+		CTBorder b = switch (lado) {
+			case "top" -> bordes.addNewTop();
+			case "left" -> bordes.addNewLeft();
+			default -> bordes.addNewBottom();
+		};
+		b.setVal(STBorder.SINGLE);
+		b.setSz(BigInteger.valueOf(grosor));
+		b.setSpace(BigInteger.valueOf(espacio));
+		b.setColor(color);
+	}
+
+	private void sombreado(XWPFParagraph p, String color) {
+		CTShd shd = ppr(p).addNewShd();
+		shd.setVal(STShd.CLEAR);
+		shd.setColor("auto");
+		shd.setFill(color);
+	}
+
+	private void sombreado(XWPFRun r, String color) {
+		CTR ctr = r.getCTR();
+		CTRPr rpr = ctr.isSetRPr() ? ctr.getRPr() : ctr.addNewRPr();
+		CTShd shd = rpr.addNewShd();
+		shd.setVal(STShd.CLEAR);
+		shd.setColor("auto");
+		shd.setFill(color);
+	}
+
+	private CTPPr ppr(XWPFParagraph p) {
+		return p.getCTP().isSetPPr() ? p.getCTP().getPPr() : p.getCTP().addNewPPr();
+	}
+
+	/** Un campo de Word (PAGE, NUMPAGES) que Word recalcula al abrir; el valor es solo el que se ve antes de eso. */
+	private void campo(XWPFParagraph p, String instruccion, String valorInicial) {
+		CTSimpleField campo = p.getCTP().addNewFldSimple();
+		// MERGEFORMAT: al recalcular el campo, Word conserva el formato del resultado (8 pt, gris). Sin él lo
+		// reemplaza por el formato por defecto, y los números salían más grandes y oscuros que "Página … de …".
+		campo.setInstr(instruccion + " \\* MERGEFORMAT");
+		CTR r = campo.addNewR();
+		CTRPr rpr = r.addNewRPr();
+		CTFonts f = rpr.addNewRFonts();
+		f.setAscii(FUENTE);
+		f.setHAnsi(FUENTE);
+		rpr.addNewSz().setVal(BigInteger.valueOf(16));
+		rpr.addNewColor().setVal(GRIS_SUAVE);
+		r.addNewT().setStringValue(valorInicial);
+	}
+
+	// --- Formato de datos ---------------------------------------------------------------------------------------------
+
+	/** "Bs 1.965.925,82" / "US$ 15.000,00": formato boliviano, con el símbolo de la moneda del proyecto. */
+	private String monto(BigDecimal valor, Moneda moneda) {
+		NumberFormat formato = NumberFormat.getNumberInstance(BOLIVIA);
+		formato.setMinimumFractionDigits(2);
+		formato.setMaximumFractionDigits(2);
+		return (moneda == Moneda.USD ? "US$ " : "Bs ") + formato.format(valor);
+	}
+
+	/**
+	 * El valor redondeado, que es el que usa el auditor; si todavía no se redondeó, el calculado con la aclaración.
+	 * Antes decía "(pendiente)" aunque la materialidad estuviera calculada, y parecía que faltaba toda la sección.
+	 */
+	private String redondeadoOCalculado(BigDecimal redondeado, BigDecimal calculado, Moneda moneda) {
+		if (redondeado != null) {
+			return monto(redondeado, moneda) + " (redondeada)";
+		}
+		return calculado == null ? "(pendiente)" : monto(calculado, moneda) + " (calculada, sin redondear)";
+	}
+
+	private String montoOPendiente(BigDecimal valor, Moneda moneda) {
+		return valor == null ? "(pendiente)" : monto(valor, moneda);
+	}
+
+	/** Las fracciones de la base (0,015) como porcentaje (1,5 %). */
+	private String porcentaje(BigDecimal fraccion) {
+		if (fraccion == null) {
+			return "(pendiente)";
+		}
+		NumberFormat formato = NumberFormat.getNumberInstance(BOLIVIA);
+		formato.setMaximumFractionDigits(2);
+		return formato.format(fraccion.movePointRight(2)) + " %";
+	}
+
+	private String fecha(LocalDate fecha) {
+		return fecha == null ? "(pendiente)" : fecha.format(FECHA);
+	}
+
+	private static String recortar(String texto, int largo) {
+		if (texto == null) {
+			return "";
+		}
+		return texto.length() <= largo ? texto : texto.substring(0, largo - 1).stripTrailing() + "…";
 	}
 
 	private <T> String textoO(T entidad, java.util.function.Function<T, String> extractor) {
@@ -345,20 +853,5 @@ public class MpaBorradorGenerator {
 
 	private String textoOVacio(Object valor) {
 		return valor == null ? "(pendiente)" : valor.toString();
-	}
-
-	private void encabezadosTabla(XWPFTable tabla, String... encabezados) {
-		for (int i = 0; i < encabezados.length; i++) {
-			var cell = tabla.getRow(0).getCell(i);
-			var run = cell.getParagraphs().get(0).createRun();
-			run.setText(encabezados[i]);
-			run.setBold(true);
-		}
-	}
-
-	private void filaTabla(XWPFTable tabla, int fila, String... valores) {
-		for (int i = 0; i < valores.length; i++) {
-			tabla.getRow(fila).getCell(i).setText(valores[i]);
-		}
 	}
 }

@@ -1679,7 +1679,9 @@ y el 50 % de otros procedimientos sustantivos. Son los valores habituales de la 
 criterio profesional, no una cuenta: están en un solo lugar (`ModeloMuestreoMum`) por si hay que
 moverlos. La **evaluación** de los resultados de la muestra —proyectar las incorrecciones
 encontradas, NIA 530 ¶14-15— sigue sin implementarse: es la otra mitad de la norma y el siguiente
-paso natural de este módulo.
+paso natural de este módulo. **[ACTUALIZACIÓN 2026-09-29] Fuera de alcance, por decisión:** en las reuniones
+con los tutores quedó que el sistema cubre **solo la planificación**. Evaluar la muestra es ejecución, así que
+no se implementa; 4.2 termina, a propósito, en diseñar la prueba y seleccionar la muestra.
 
 `ModeloMuestreoMumTest` suma 21 tests unitarios puros (sin Spring: son cuentas).
 `MuestreoControllerTest` queda en 26.
@@ -2147,3 +2149,80 @@ Implementado de punta a punta con Ollama. Contrato y reglas en `HANDOFF.md` §7 
 
 **Pendiente:** el punto 2 (procedimientos en 5.1) y su formulario. El enmascarado y el registro ya están listos para
 reusarse; el CHECK de `tipo_consulta` todavía no admite un tipo para procedimientos (hará falta una migración).
+
+### 2026-09-29 — Programa de auditoría (5.1), IA punto 2, y la justificación de la aceptación
+
+- **V33** (ya aplicada en la base local, no editar): tabla `procedimiento_auditoria`, columna
+  `justificacion_aceptacion` en `riesgo`, y el CHECK de `rag_consulta_log.tipo_consulta` admite
+  `SUGERENCIA_PROCEDIMIENTO`.
+- **Módulo `programa`**: `ProcedimientoService` (CRUD, vínculos restringidos al mismo proyecto, bloqueo optimista),
+  `SugerenciaProcedimientoService` (punto 2), `ProcedimientoController`. `ProyectoSecurity.esMiembroDeProcedimiento`.
+  Excepciones nuevas: `ProcedimientoNoEncontradoException` (404) y `SinRiesgosEvaluadosException` (409).
+- **Reuso:** el armado del enmascarador salió de `SugerenciaRiesgoService` a `EnmascaradoDelProyecto`, para que los
+  dos puntos oculten exactamente lo mismo. `HttpIaClient` comparte el POST y la traducción de errores.
+- **Justificación** (pedido del usuario): `shared/ia/JustificacionAceptacion`, obligatoria al crear con
+  `sugeridoPorIa`, corregible al editar, ignorada en lo cargado a mano.
+- **Tests:** `ProcedimientoControllerTest` (9), `SugerenciaProcedimientoIaTest` (4), 3 más en `RiesgoControllerTest`.
+  Suite: **469, 0 fallas**. De paso se corrigió un test frágil de `ProyectoControllerTest`: el administrador buscaba
+  sus proyectos en la primera página de 200, y la base compartida de la suite ya pasa de 200 proyectos.
+- **Pendiente para el MPA:** el borrador `.docx` de 5.2 todavía no incluye el programa de 5.1.
+
+### 2026-09-29 — La IA lee más del proyecto antes de sugerir
+
+Pedido del usuario: que la IA tome en cuenta lo que el equipo ya escribió. `ContextoDelProyecto`
+(`modules/riesgo/service`) arma, enmascarado:
+
+- **Materialidad de 4.1** con las cuentas y sus saldos (los montos van tal cual: no identifican a nadie).
+- **Alcance y objetivos de 2.1**.
+- **Hallazgos** del proyecto, los 5 más recientes (condición; criterio; causa; efecto).
+- **Observaciones del revisor** de las sub-fases **no aprobadas**: una aprobada ya se resolvió.
+- Solo para 5.1: el **muestreo de 4.2** (cuenta, objetivo, población, tamaño de la muestra), y por riesgo la
+  detección aceptada, la estrategia de control y los comentarios.
+
+Viaja en `contexto` de las dos solicitudes al servicio de IA; las respuestas suman `fuentesConsultadas`.
+Tests: 2 más en `SugerenciaRiesgoIaTest` (qué llega enmascarado, que la observación de una fase aprobada no llega,
+y que sin nada escrito el contexto va vacío) y 1 en `SugerenciaProcedimientoIaTest`.
+
+**Medido contra Ollama:** el prompt pasó a ~1.300 (riesgos) y ~1.400 (procedimientos) de 4.096 tokens: hay margen.
+Las sugerencias se nota que lo usan: una sale del hallazgo, otra de la observación del revisor, dos de las
+cuentas materiales. Tiempo 90–115 s, porque el modelo quedó con 4,2 de 5,6 GB en la GPU (algo más ocupa memoria de
+video en el equipo); con el modelo entero en GPU la mediana medida era de 60 s.
+
+### 2026-09-29 — El borrador del MPA: programa de 5.1, marcas de IA e identidad visual UCB
+
+**Contenido.** Sección nueva **7. Programa de auditoría**, agrupada por ciclo (los sin ciclo al final), con riesgo,
+procedimiento, aserción, responsable y Ref. P/T. Las secciones siguientes se renumeraron (8 control interno … 12
+honorarios; la remisión de los marcos pasa al **numeral 11**). La sección 5 suma la **materialidad específica por
+cuenta**, y cuando la materialidad no se redondeó muestra la calculada con esa aclaración (antes decía «pendiente»
+aunque estuviera calculada). Lo que vino de la IA —riesgos de 4.3 y procedimientos de 5.1— lleva un rótulo «IA» y,
+debajo de cada tabla, un recuadro con **por qué se aceptó** cada sugerencia.
+
+**Formato, según el Manual de Identidad Corporativa de la U.C.B.:**
+- Encabezado con el **iso logotipo horizontal** (recortado a alta resolución de la «tarjeta de atención», pág. 27
+  del manual, con su área de seguridad; `src/main/resources/mpa/logo-ucb-horizontal.png`) sobre una línea amarilla,
+  como la hoja membretada de la pág. 28. Pie con la institución y «Página X de Y».
+- Azul PANTONE 541 para títulos y cabeceras de tabla; amarillo 116 solo como acento (franja bajo el título), nunca
+  en texto. Tablas con filas alternas, anchos de columna fijos y la cabecera repetida si la tabla cambia de página.
+- Portada con ficha del encargo y un aviso de qué es un borrador y qué significa la marca «IA».
+- Montos en formato boliviano con la moneda del proyecto (`Bs 1.965.925,82`), porcentajes (`2 %`) y fechas
+  `dd/mm/aaaa`. Firmas como bloque real (línea, rol, nombre y cargo, fecha).
+- Tipografía **Calibri**: el manual pide Fedra Sans (y Scala para el logotipo), que no vienen con Windows ni con
+  Word; si el documento las pidiera, Word las sustituiría distinto en cada equipo.
+
+**Ojo con la marca:** el manual (pág. 15) dice que las aplicaciones de la marca fuera de las previstas deben
+autorizarse por la unidad de comunicación de la regional. Para un prototipo de tesis es razonable, pero antes de un
+uso real conviene confirmarlo.
+
+Verificado abriendo el `.docx` en Word y exportándolo a PDF (4 páginas): el campo de página necesitó
+`\* MERGEFORMAT`, porque sin él Word lo recalculaba con otro tamaño. Test nuevo en `MpaControllerTest` (sección 7,
+agrupación, marcas «IA», justificaciones, logo en el encabezado, pie). Queda el proyecto **233** con datos en todas
+las secciones para descargar el borrador de muestra.
+
+### 2026-09-29 — Decisión de alcance: solo planificación
+
+Confirmado por el autor: en las reuniones con los tutores se acordó que el sistema cubre **solo la planificación**
+de la auditoría (las cinco fases que terminan en el MPA). Todo lo que es **ejecución** queda fuera, aunque sea el
+"paso natural" de algo que ya existe. El caso que lo motivó: la evaluación de los resultados de la muestra (NIA 530
+¶12-15: proyectar incorrecciones, límite superior contra la materialidad de ejecución) **no se implementa**; 4.2
+termina en diseñar la prueba y elegir la muestra. Mismo criterio para cualquier propuesta futura de registrar
+resultados de pruebas, papeles de trabajo de ejecución o conclusiones de auditoría.

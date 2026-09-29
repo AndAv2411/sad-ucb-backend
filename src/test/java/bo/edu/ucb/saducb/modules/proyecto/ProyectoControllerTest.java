@@ -240,15 +240,20 @@ class ProyectoControllerTest {
 		assertThat(listaA).contains(marcaA);
 		assertThat(listaA).doesNotContain(marcaB);
 
+		// El administrador ve los dos. Se busca cada uno por su marca y no en la primera página: la base de los tests
+		// es compartida y en la suite completa ya tiene más de 200 proyectos, así que "size=200" dejaba afuera a los
+		// recién creados según el orden en que corrieran las clases.
 		Usuario admin = crearUsuario(RolSistema.ADMINISTRADOR);
-		String listaAdmin = mockMvc.perform(
-						get("/api/v1/proyectos?size=200").header("Authorization", "Bearer " + token(admin.getEmail())))
-				.andExpect(status().isOk())
-				.andReturn()
-				.getResponse()
-				.getContentAsString();
-		assertThat(listaAdmin).contains(marcaA);
-		assertThat(listaAdmin).contains(marcaB);
+		String tokenAdmin = token(admin.getEmail());
+		for (String marca : List.of(marcaA, marcaB)) {
+			String listaAdmin = mockMvc.perform(
+							get("/api/v1/proyectos").param("q", marca).header("Authorization", "Bearer " + tokenAdmin))
+					.andExpect(status().isOk())
+					.andReturn()
+					.getResponse()
+					.getContentAsString();
+			assertThat(listaAdmin).contains(marca);
+		}
 	}
 
 	// El listado y el panel traen el progreso de cada proyecto (2026-09-16): cuántas sub-fases hay, cuántas se

@@ -116,6 +116,7 @@ class HttpIaClient implements IaClient {
 		cuerpo.put("riesgos_existentes", solicitud.riesgosExistentes());
 		cuerpo.put("maximo", solicitud.maximo());
 		cuerpo.put("top_k", solicitud.topK());
+		cuerpo.put("contexto", solicitud.contexto());
 
 		Map<?, ?> respuesta = consultar("/ia/sugerir-riesgos", cuerpo);
 		try {
@@ -137,6 +138,9 @@ class HttpIaClient implements IaClient {
 					m.put("descripcion", r.descripcion());
 					m.put("categoria", r.categoria());
 					m.put("nivel", r.nivel());
+					m.put("deteccion", r.deteccion());
+					m.put("estrategia", r.estrategia());
+					m.put("comentarios", r.comentarios());
 					return m;
 				})
 				.toList());
@@ -144,6 +148,7 @@ class HttpIaClient implements IaClient {
 		cuerpo.put("maximo", solicitud.maximo());
 		cuerpo.put("por_riesgo", solicitud.porRiesgo());
 		cuerpo.put("top_k", solicitud.topK());
+		cuerpo.put("contexto", solicitud.contexto());
 
 		Map<?, ?> respuesta = consultar("/ia/sugerir-procedimientos", cuerpo);
 		try {

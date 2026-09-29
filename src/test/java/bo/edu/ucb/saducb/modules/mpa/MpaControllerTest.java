@@ -197,16 +197,16 @@ class MpaControllerTest {
 		// Un objetivo por renglón, con la numeración del sistema: la que se escribió a mano no se duplica.
 		assertThat(texto).contains("Objetivos específicos:\n1. Evaluar control interno\n2. Revisar cuentas por cobrar");
 		assertThat(texto).doesNotContain("1. 1.");
-		// Los dos marcos se imprimen UNA sola vez, en el numeral 10 (la sección que el MPA tiene para
+		// Los dos marcos se imprimen UNA sola vez, en el numeral 11 (la sección que el MPA tiene para
 		// eso); el numeral 1 solo remite. Duplicarlos haría divergir las dos copias en cuanto alguien
 		// edite el .docx en Word.
-		assertThat(texto).contains("10. Normas y disposiciones legales aplicables");
-		assertThat(texto).contains("ver el numeral 10");
+		assertThat(texto).contains("11. Normas y disposiciones legales aplicables");
+		assertThat(texto).contains("ver el numeral 11");
 		assertThat(texto.indexOf("Ley 393 y circulares de ASFI"))
-				.isGreaterThan(texto.indexOf("10. Normas y disposiciones legales aplicables"));
+				.isGreaterThan(texto.indexOf("11. Normas y disposiciones legales aplicables"));
 		assertThat(texto).contains("NIIF para las PYMES; auditoria bajo NIA");
 		assertThat(texto).contains(nombreUnicoEquipo);
-		assertThat(texto).contains("15000.00");
+		assertThat(texto).contains("Bs 15.000,00");
 		assertThat(texto).contains(descripcionUnicaRiesgo);
 		// El modelo de riesgo de auditoría también queda en el documento: 4x3 = 12 → inherente Moderado,
 		// con control Moderado da incorrección material Moderada, y el auditor aceptó detección Baja.
@@ -234,12 +234,69 @@ class MpaControllerTest {
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("pendiente");
 		assertThat(texto).contains("[Completar]");
-		// El numeral 10 imprime sus dos etiquetas aun sin datos: el auditor ve qué se espera ahí en vez
+		// El numeral 11 imprime sus dos etiquetas aun sin datos: el auditor ve qué se espera ahí en vez
 		// de una sección vacía, y el numeral 1 marca el hueco en vez de remitir a una sección sin nada.
 		assertThat(texto).contains("Marco normativo");
-		assertThat(texto).doesNotContain("ver el numeral 10");
+		assertThat(texto).doesNotContain("ver el numeral 11");
 		assertThat(texto).contains("No se subieron flujogramas todavía");
 		assertThat(texto).contains("No se subió una imagen del mapa de calor todavía");
+	}
+
+	// El programa de 5.1 entra como sección 7 (2026-09-29), agrupado por ciclo, y lo que vino de la IA —riesgos y
+	// procedimientos— lleva la marca y, debajo de la tabla, por qué se aceptó. El encabezado lleva el logo de la U.C.B.
+	@Test
+	void elBorradorIncluyeElProgramaLasMarcasDeIaYElLogo() throws Exception {
+		Escenario e = armarEscenario();
+		String bearer = "Bearer " + e.token();
+		String riesgo = mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "4.3") + "/riesgos")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"descripcion":"Ventas registradas sin respaldo","impacto":4,"probabilidad":3,\
+								"sugeridoPorIa":true,"justificacionAceptacion":"El cuestionario de ventas lo confirma."}"""))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(riesgo, "$.id")).longValue();
+		String ciclo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Ventas y cobranzas\"}"))
+				.andReturn().getResponse().getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(ciclo, "$.id")).longValue();
+		for (String cuerpo : List.of(
+				"""
+				{"procedimiento":"Confirmación externa de saldos","riesgoId":%d,"cicloId":%d,"asercion":"EXISTENCIA",\
+				"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505","sugeridoPorIa":true,\
+				"justificacionAceptacion":"Es la prueba que pide la NIA 505 para la cartera."}""".formatted(riesgoId, cicloId),
+				"{\"procedimiento\":\"Revisión analítica general\"}")) {
+			mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.1") + "/procedimientos")
+							.header("Authorization", bearer)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(cuerpo))
+					.andExpect(status().isCreated());
+		}
+
+		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", bearer))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsByteArray();
+
+		String texto = extraerTexto(docx);
+		assertThat(texto).contains("7. Programa de auditoría");
+		assertThat(texto.indexOf("Ciclo: Ventas y cobranzas")).isLessThan(texto.indexOf("Sin ciclo asignado"));
+		assertThat(texto).contains("Confirmación externa de saldos", "Existencia", "C-1", "NIA 505", "Revisión analítica general");
+		assertThat(texto).contains(" IA  Ventas registradas sin respaldo", " IA  Confirmación externa de saldos");
+		assertThat(texto).contains("Riesgos sugeridos por la IA y aceptados por el equipo");
+		assertThat(texto).contains("Aceptado porque: El cuestionario de ventas lo confirma.");
+		assertThat(texto).contains("Procedimientos sugeridos por la IA y aceptados por el equipo");
+		assertThat(texto).contains("Aceptado porque: Es la prueba que pide la NIA 505 para la cartera.");
+		assertThat(texto).contains("12. Honorarios y facturación");
+
+		try (XWPFDocument documento = new XWPFDocument(new ByteArrayInputStream(docx))) {
+			assertThat(documento.getHeaderList()).hasSize(1);
+			assertThat(documento.getHeaderList().getFirst().getAllPictures()).hasSize(1);
+			assertThat(documento.getFooterList().getFirst().getText())
+					.contains("Universidad Católica Boliviana «San Pablo»");
+		}
 	}
 
 	// El estado del MPA antes de subir nada es 200 con bloqueado=false, no 404.

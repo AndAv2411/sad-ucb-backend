@@ -18,6 +18,7 @@ import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.riesgo.entity.NivelRiesgo;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import bo.edu.ucb.saducb.modules.riesgo.service.ContextoDelProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.service.EnmascaradoDelProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.service.ModeloRiesgoAuditoria;
 import bo.edu.ucb.saducb.shared.ia.Enmascarador;
@@ -50,7 +51,8 @@ public class SugerenciaProcedimientoService {
 
 	static final int MAXIMO_RIESGOS = 4;
 	static final int POR_RIESGO = 2;
-	static final int MAXIMO_SUGERENCIAS = 6;
+	/** Con 6 la consulta llegó a 170 s en el equipo de la demostración (2026-09-29); con 4, alrededor de 1 minuto. */
+	static final int MAXIMO_SUGERENCIAS = 4;
 	static final int FRAGMENTOS_NORMATIVOS = 6;
 
 	private final ProcedimientoService procedimientoService;
@@ -61,6 +63,7 @@ public class SugerenciaProcedimientoService {
 	private final RiesgoRepository riesgoRepository;
 	private final DiccionarioDocumentoRepository diccionarioDocumentoRepository;
 	private final EnmascaradoDelProyecto enmascaradoDelProyecto;
+	private final ContextoDelProyecto contextoDelProyecto;
 	private final IaClient iaClient;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 
@@ -73,6 +76,7 @@ public class SugerenciaProcedimientoService {
 			RiesgoRepository riesgoRepository,
 			DiccionarioDocumentoRepository diccionarioDocumentoRepository,
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
+			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
 			RagConsultaLogRepository ragConsultaLogRepository) {
 		this.procedimientoService = procedimientoService;
@@ -83,6 +87,7 @@ public class SugerenciaProcedimientoService {
 		this.riesgoRepository = riesgoRepository;
 		this.diccionarioDocumentoRepository = diccionarioDocumentoRepository;
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
+		this.contextoDelProyecto = contextoDelProyecto;
 		this.iaClient = iaClient;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
 	}
@@ -91,8 +96,8 @@ public class SugerenciaProcedimientoService {
 		Fase fase = procedimientoService.faseDelPrograma(faseId);
 		faseService.validarNoAprobada(faseId);
 		Long proyectoId = fase.getProyectoId();
-		Map<String, Long> faseIdPorCodigo = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
-				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
+		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+		Map<String, Long> faseIdPorCodigo = fases.stream().collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
 		Long fase43 = faseIdPorCodigo.get("4.3");
 		List<Riesgo> riesgos = fase43 == null ? List.of() : riesgoRepository.findByFaseIdOrderByCreadoEnDesc(fase43);
 		if (riesgos.isEmpty()) {
@@ -112,15 +117,20 @@ public class SugerenciaProcedimientoService {
 						r.getId(),
 						enmascarador.enmascarar(r.getDescripcion()),
 						enmascarador.enmascarar(r.getCategoria()),
-						nivelDe(r)))
+						nivelDe(r),
+						r.getRiesgoDeteccion() == null ? null : r.getRiesgoDeteccion().name(),
+						enmascarador.enmascarar(r.getEstrategiaControl()),
+						enmascarador.enmascarar(r.getComentarios())))
 				.toList();
+		ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, true);
 		List<String> procedimientosExistentes = existentes.stream()
 				.map(ProcedimientoAuditoria::getProcedimiento)
 				.map(enmascarador::enmascarar)
 				.toList();
 
 		RespuestaSugerenciasProcedimiento respuesta = iaClient.sugerirProcedimientos(new SolicitudSugerenciasProcedimiento(
-				proyectoId, paraIa, procedimientosExistentes, MAXIMO_SUGERENCIAS, POR_RIESGO, FRAGMENTOS_NORMATIVOS));
+				proyectoId, paraIa, procedimientosExistentes, MAXIMO_SUGERENCIAS, POR_RIESGO, FRAGMENTOS_NORMATIVOS,
+				adicional.datos()));
 
 		ragConsultaLogRepository.save(new RagConsultaLog(usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_PROCEDIMIENTO,
 				respuesta.promptUsado(), respuesta.respuestaModelo()));
@@ -143,6 +153,7 @@ public class SugerenciaProcedimientoService {
 				elegidos.stream().map(r -> new RiesgoConsultado(r.getId(), r.getDescripcion())).toList(),
 				riesgos.size() - elegidos.size(),
 				respuesta.normasConsultadas().stream().distinct().toList(),
+				adicional.fuentes(),
 				respuesta.modelo());
 	}
 

@@ -10,12 +10,14 @@ import java.util.List;
  * @param riesgosConsultados los riesgos de 4.3 para los que se pidieron procedimientos, en orden de prioridad
  * @param riesgosSinConsultar los que quedaron fuera por el tope de la consulta; se pueden pedir después, cuando los
  *     consultados ya tengan procedimientos
+ * @param fuentesConsultadas lo que la IA leyó del proyecto además de los riesgos (materialidad, muestreo, …)
  */
 public record SugerenciasProcedimientoResponse(
 		List<Sugerencia> sugerencias,
 		List<RiesgoConsultado> riesgosConsultados,
 		int riesgosSinConsultar,
 		List<String> normasConsultadas,
+		List<String> fuentesConsultadas,
 		String modelo) {
 
 	/** Los campos del alta de un procedimiento, más el porqué, que se muestra y no se guarda. */

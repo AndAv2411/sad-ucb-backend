@@ -146,6 +146,74 @@ class SugerenciaRiesgoIaTest {
 				.andExpect(jsonPath("$.length()").value(0));
 	}
 
+	// Lo que el equipo ya escribió en otras sub-fases también llega a la IA (2026-09-29): la materialidad con sus
+	// cuentas, el alcance de 2.1, los hallazgos y las observaciones vigentes del revisor. Enmascarado, y la pantalla
+	// recibe en palabras qué se consultó.
+	@Test
+	void tambienLeeMaterialidadAlcanceHallazgosYObservaciones() throws Exception {
+		Escenario e = armarEscenario();
+		String bearer = "Bearer " + e.token();
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("4.1") + "/materialidad")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"empresaPie":false,"puntoReferencia":"Ingresos","valorBase":98296291.08,\
+								"rangoPieMin":0.50,"rangoPieMax":3.00,"porcentajeSeleccionado":0.02,\
+								"rangoDesempenoMin":70.00,"rangoDesempenoMax":80.00,"porcentajeDesempeno":0.75,\
+								"baseMaterialidadEspecifica":98296291.08,"materialidadesEspecificas":[\
+								{"cuenta":"Cuentas por cobrar de Embotelladora Andina","saldo":5278840.62,"orden":0},\
+								{"cuenta":"Maquinaria","saldo":18506163.26,"orden":1}]}"""))
+				.andExpect(status().isOk());
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("2.1") + "/alcance-objetivo")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"objetivoPrincipal":"Opinar sobre los estados financieros de Embotelladora Andina",\
+								"alcanceTrabajo":"Ciclo de ventas y cuentas por cobrar","equipo":[]}"""))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/hallazgos")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"condicion":"Facturas emitidas sin firma del cliente","causa":"No hay control de despacho",\
+								"efecto":"Ingresos posiblemente sobrevaluados"}"""))
+				.andExpect(status().isCreated());
+		// Una observación vigente (1.2 observada) y una resuelta (1.1 aprobada), que no tiene que llegar.
+		jdbcTemplate.update("UPDATE fase SET estado = 'OBSERVADO', comentario_observacion = ? WHERE id = ?",
+				"Considerar el inventario en consignación", e.fase("1.2"));
+		jdbcTemplate.update("UPDATE fase SET estado = 'APROBADO', comentario_observacion = ? WHERE id = ?",
+				"Esto ya se corrigió", e.fase("1.1"));
+
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.fuentesConsultadas.length()").value(4))
+				.andExpect(jsonPath("$.fuentesConsultadas[0]").value("Materialidad de 4.1, con 2 cuentas"))
+				.andExpect(jsonPath("$.fuentesConsultadas[2]").value("1 hallazgo del proyecto"))
+				.andExpect(jsonPath("$.fuentesConsultadas[3]").value("1 observación del revisor"));
+
+		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
+		assertThat(enviado).doesNotContainIgnoringCase("Andina").doesNotContain("Esto ya se corrigió");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.materialidad.cuentas[0].cuenta"))
+				.isEqualTo("Cuentas por cobrar de ENTIDAD_01");
+		assertThat((Number) JsonPath.read(enviado, "$.contexto.materialidad.global")).isNotNull();
+		assertThat((String) JsonPath.read(enviado, "$.contexto.materialidad.moneda")).isEqualTo("BOB");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.alcance.objetivo_principal"))
+				.isEqualTo("Opinar sobre los estados financieros de ENTIDAD_01");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.hallazgos[0]"))
+				.isEqualTo("Condición: Facturas emitidas sin firma del cliente; causa: No hay control de despacho; "
+						+ "efecto: Ingresos posiblemente sobrevaluados");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.observaciones[0].subfase")).startsWith("1.2 ");
+	}
+
+	// Un proyecto recién empezado no tiene nada de eso: el contexto va vacío y la consulta funciona igual.
+	@Test
+	void sinNadaMasEscritoElContextoVaVacio() throws Exception {
+		Escenario e = armarEscenario();
+		sugerir(e).andExpect(status().isOk()).andExpect(jsonPath("$.fuentesConsultadas.length()").value(0));
+		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
+		assertThat((Map<?, ?>) JsonPath.read(enviado, "$.contexto")).isEmpty();
+	}
+
 	// Cada consulta queda registrada para la auditoría académica, enmascarada como salió.
 	@Test
 	void laConsultaQuedaEnElRegistroEnmascarada() throws Exception {

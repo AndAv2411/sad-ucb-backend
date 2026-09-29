@@ -141,6 +141,32 @@ class SugerenciaProcedimientoIaTest {
 				.andExpect(jsonPath("$.length()").value(1));
 	}
 
+	// Lo que el equipo ya decidió sobre el riesgo en 4.3 —detección aceptada, estrategia, comentarios— viaja con él,
+	// enmascarado: es lo que más cambia qué procedimiento conviene (2026-09-29).
+	@Test
+	void cadaRiesgoLlevaSuDeteccionYSuEstrategia() throws Exception {
+		Escenario e = armar();
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"descripcion":"Cartera incobrable","impacto":5,"probabilidad":4,"riesgoControl":"ALTO",\
+								"riesgoDeteccion":"BAJO","estrategiaControl":"Confirmar saldos con clientes de Distribuidora Illimani",\
+								"comentarios":"El gerente no concilia"}"""))
+				.andExpect(status().isCreated());
+		IA.responder(RUTA, 200, """
+				{"sugerencias": [], "fragmentos": [], "modelo": "m", "prompt_usado": "p", "respuesta_modelo": {}}""");
+
+		sugerir(e).andExpect(status().isOk()).andExpect(jsonPath("$.fuentesConsultadas").isArray());
+
+		String enviado = IA.peticiones(RUTA).getFirst().cuerpoComoTexto();
+		assertThat((String) JsonPath.read(enviado, "$.riesgos[0].deteccion")).isEqualTo("BAJO");
+		assertThat((String) JsonPath.read(enviado, "$.riesgos[0].estrategia"))
+				.isEqualTo("Confirmar saldos con clientes de ENTIDAD_01");
+		assertThat((String) JsonPath.read(enviado, "$.riesgos[0].comentarios")).isEqualTo("El gerente no concilia");
+		assertThat(enviado).contains("\"contexto\"").doesNotContain("Illimani");
+	}
+
 	// Sin riesgos en 4.3 no hay a qué responder: 409 legible, y no se consulta a la IA.
 	@Test
 	void sinRiesgosEvaluadosDevuelve409() throws Exception {

@@ -11,6 +11,7 @@ import java.util.List;
  * @param cuestionariosOmitidos los que no pudo leer y por qué (una imagen, un .xls viejo, un PDF escaneado)
  * @param normasConsultadas las normas de donde salieron los fragmentos recuperados, sin repetir
  * @param contextoRecortado si el perfil o los cuestionarios no entraron enteros en lo que el modelo puede leer
+ * @param fuentesConsultadas lo demás que leyó la IA del proyecto (materialidad, alcance, hallazgos, observaciones)
  */
 public record SugerenciasRiesgoResponse(
 		List<Sugerencia> sugerencias,
@@ -18,6 +19,7 @@ public record SugerenciasRiesgoResponse(
 		List<CuestionarioOmitido> cuestionariosOmitidos,
 		List<String> normasConsultadas,
 		boolean contextoRecortado,
+		List<String> fuentesConsultadas,
 		String modelo) {
 
 	/** Los mismos campos que el alta de un riesgo, más la justificación, que se muestra y no se guarda. */

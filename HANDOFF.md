@@ -291,6 +291,8 @@ La IA devuelve riesgos sugeridos, que se insertan en la tabla `riesgo` con `suge
 > - En **4.2**, la asistencia es aritmética y determinista: `GET /fases/{id}/muestreo/revision` (`RevisionAritmeticaPoblacion`). No usa IA ni la columna `candidato_ia`, que queda en el esquema **sin uso**.
 > - En **5.1**, la IA recupera de la base de conocimientos los procedimientos que las NIA asocian a cada tipo de riesgo y los propone contra los riesgos ya evaluados en 4.3, con su referencia normativa. Mismo candado que el punto 1. Necesita primero el formulario del programa de auditoría, que todavía no existe.
 
+> **[ACTUALIZACIÓN 2026-09-29] Implementado, con el formulario de 5.1.** Tabla `procedimiento_auditoria` (V33): procedimiento, `riesgo_id` (de la 4.3 del mismo proyecto), `ciclo_id`, `asercion` (las de la NIA 315), `responsable_id` (miembro), `referencia_papel_trabajo`, `referencia_nia`, `sugerido_por_ia`, `justificacion_aceptacion`; los tres vínculos con ON DELETE SET NULL. CRUD en `/fases/{id}/procedimientos` y `/procedimientos/{id}`, con bloqueo optimista. `POST /fases/{id}/procedimientos/sugerencias-ia` no guarda nada; consulta hasta 4 riesgos por vez —primero los sin procedimientos, luego por puntuación— y pide hasta 4 sugerencias (con 6 llegó a 170 s). 409 «Sin riesgos evaluados» con la matriz vacía. El enmascarado es el mismo del punto 1 (`EnmascaradoDelProyecto`) y el registro va a `rag_consulta_log` como `SUGERENCIA_PROCEDIMIENTO` (V33 amplió el CHECK). En el servicio de IA, los riesgos se nombran R1, R2… en el prompt y la aserción se restringe en el propio esquema JSON.
+
 ### La regla del candado
 
 > **La IA sugiere, nunca decide.** Toda sugerencia requiere confirmación manual explícita del usuario, que puede modificarla, eliminarla o ignorarla, y siempre puede agregar elementos por su cuenta.
@@ -299,6 +301,8 @@ Implicaciones técnicas:
 - `sugerido_por_ia` y `candidato_ia` son **banderas de procedencia**, no de aceptación. Un riesgo sugerido por IA que el usuario editó sigue teniendo la bandera en `TRUE` (es trazabilidad pedagógica: el docente debe poder ver qué vino de la IA).
 - `poblacion_elemento` tiene dos booleanos distintos e independientes: `candidato_ia` (lo sugirió la IA) y `seleccionado` (el usuario lo confirmó). Nunca los fusiones.
 - Cada llamada a la IA se registra en `rag_consulta_log` con el prompt y la respuesta, para auditoría académica.
+- **[2026-09-29] La IA lee más del proyecto.** Además del perfil y los cuestionarios, los dos puntos reciben (enmascarado, en `contexto`): la **materialidad** de 4.1 con las cuentas y sus saldos, el **alcance y objetivos** de 2.1, los 5 **hallazgos** más recientes y las **observaciones del revisor** de las sub-fases no aprobadas; 5.1 suma el **muestreo** de 4.2 y, por riesgo, la detección aceptada, la estrategia de control y los comentarios. Lo arma `ContextoDelProyecto`; el servicio de IA pone un tope por sección. La respuesta trae `fuentesConsultadas` para que la pantalla diga qué se leyó. Medido: el prompt ocupa ~1.300–1.400 de los 4.096 tokens.
+- **[2026-09-28] Aceptar exige justificar.** Crear un riesgo o un procedimiento con `sugeridoPorIa = true` exige `justificacionAceptacion` (al menos 10 caracteres; 400 si no). Se guarda en `justificacion_aceptacion` (V33, en `riesgo` y `procedimiento_auditoria`) y el docente la ve junto a la marca. Regla única en `shared/ia/JustificacionAceptacion`.
 
 ### Contrato HTTP con el servicio Python (propuesto)
 
@@ -312,9 +316,11 @@ POST /ia/sugerir-riesgos               (implementado 2026-09-28)
 
 POST /ia/extraer-texto                  multipart, parte "archivo" (PDF, .docx o .xlsx) → { texto }
 
-POST /ia/sugerir-procedimientos        (reemplaza a /ia/candidatos-muestreo, que no se construye)
-  { proyecto_id, riesgos: [ {id, descripcion, categoria, nivel} ], top_k: 5 }
-  → { sugerencias: [ { riesgo_id, procedimiento, asercion, referencia_nia, justificacion } ], prompt_usado }
+POST /ia/sugerir-procedimientos        (implementado 2026-09-29; reemplaza a /ia/candidatos-muestreo)
+  { proyecto_id, riesgos: [ {id, descripcion, categoria, nivel} ], procedimientos_existentes: ["..."],
+    maximo: 4, por_riesgo: 2, top_k: 6 }                          todo ya enmascarado
+  → { sugerencias: [ { riesgo_id, procedimiento, asercion, referencia_nia, justificacion } ],
+      fragmentos, modelo, prompt_usado, respuesta_modelo }         409 sin normas; 503 sin modelo
 
 POST   /ia/documentos/{documento_id}   multipart, parte "archivo" (PDF o Word .docx)
   → { fragmentos }        reemplaza de forma atómica los fragmentos previos de ese documento

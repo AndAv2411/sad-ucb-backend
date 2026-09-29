@@ -6,8 +6,10 @@ import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
 import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
+import bo.edu.ucb.saducb.modules.programa.dto.ProcedimientoResponse;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
+import bo.edu.ucb.saducb.modules.riesgo.entity.MaterialidadEspecifica;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import java.util.List;
 
@@ -23,7 +25,10 @@ public record MpaBorradorDatos(
 		List<String> sucursales,
 		List<TipoEntregable> entregables,
 		Materialidad materialidad,
+		List<MaterialidadEspecifica> cuentasMateriales,
 		List<Riesgo> riesgos,
+		/** El programa de auditoría de 5.1 (2026-09-29), con los nombres ya resueltos. */
+		List<ProcedimientoResponse> procedimientos,
 		long cantidadCuestionarios,
 		List<FlujogramaAnexo> flujogramas,
 		List<String> mapasCalorAnexo) {
