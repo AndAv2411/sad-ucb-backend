@@ -34,6 +34,6 @@ public interface IaClient {
 	 */
 	RespuestaSugerenciasRiesgo sugerirRiesgos(SolicitudSugerenciasRiesgo solicitud);
 
-	/** Punto 2 del candado (5.1). Mismo contrato de enmascarado y de errores que {@link #sugerirRiesgos}. */
+	/** Punto 2 del candado (5.3). Mismo contrato de enmascarado y de errores que {@link #sugerirRiesgos}. */
 	RespuestaSugerenciasProcedimiento sugerirProcedimientos(SolicitudSugerenciasProcedimiento solicitud);
 }

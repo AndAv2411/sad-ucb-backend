@@ -1,7 +1,6 @@
 package bo.edu.ucb.saducb.modules.muestreo.service;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
-import bo.edu.ucb.saducb.modules.muestreo.dto.FilaOmitidaDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPreviewDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.HojaExcelDto;
@@ -59,8 +58,11 @@ public class PoblacionExcelParser {
 	static final int MAX_CODIGO = 50;
 	static final int MAX_CLIENTE = 200;
 
-	/** Lo que devuelve la importación: las filas a guardar y lo que se dejó afuera, para informarlo. */
-	public record ResultadoParseo(List<FilaPoblacionDto> filas, List<FilaOmitidaDto> omitidasSinSaldo, List<Integer> filasNoDatos) {
+	/**
+	 * Lo que devuelve la importación: las filas a guardar y las que se saltaron por no ser un registro (totales,
+	 * subtotales), para informarlas. Desde V39 un registro sin saldo <b>no</b> se deja afuera: se importa sin saldo.
+	 */
+	public record ResultadoParseo(List<FilaPoblacionDto> filas, List<Integer> filasNoDatos) {
 	}
 
 	/**
@@ -102,17 +104,17 @@ public class PoblacionExcelParser {
 
 	/**
 	 * {@code filaHeader} es 1-based (tal cual lo ve el usuario en la vista previa); los datos arrancan en la fila
-	 * siguiente. {@code colNumeroFila}, {@code colCodigo} y {@code colCliente} pueden ser {@code null}: el Excel no
-	 * trae esa columna. {@code colSaldo} es obligatoria: sin saldo no hay muestreo monetario.
+	 * siguiente. Cualquiera de las cuatro columnas puede ser {@code null}: el Excel no la trae. Desde V39 también el
+	 * saldo (muestreo aleatorio simple de registros, no monetario), y una celda de saldo vacía deja el registro sin
+	 * saldo en vez de omitirlo. Hace falta al menos una columna: eso lo valida quien llama.
 	 */
 	public ResultadoParseo parsearConMapeo(
 			byte[] contenido, Integer hoja, int filaHeader, Integer colNumeroFila, Integer colCodigo, Integer colCliente,
-			int colSaldo) {
+			Integer colSaldo) {
 		try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contenido))) {
 			Sheet sheet = workbook.getSheetAt(resolverHoja(workbook, hoja));
 			DataFormatter formatter = new DataFormatter();
 			List<FilaPoblacionDto> filas = new ArrayList<>();
-			List<FilaOmitidaDto> sinSaldo = new ArrayList<>();
 			List<Integer> noDatos = new ArrayList<>();
 			// Sin ninguna columna que identifique al cliente no hay forma de reconocer la fila de totales.
 			boolean hayIdentificacion = colNumeroFila != null || colCodigo != null || colCliente != null;
@@ -145,12 +147,8 @@ public class PoblacionExcelParser {
 							"Fila %d del Excel: la columna de número de registro no es numérica ('%s')"
 									.formatted(numeroFilaExcel, numeroFilaTexto));
 				}
-				if (saldoTexto.isBlank()) {
-					sinSaldo.add(new FilaOmitidaDto(numeroFilaExcel, numeroFila, valorONull(clienteTexto)));
-					continue;
-				}
-				BigDecimal saldo = parsearDecimal(saldoTexto, row.getCell(colSaldo));
-				if (saldo == null) {
+				BigDecimal saldo = saldoTexto.isBlank() ? null : parsearDecimal(saldoTexto, row.getCell(colSaldo));
+				if (!saldoTexto.isBlank() && saldo == null) {
 					throw new ArchivoInvalidoException(
 							"Fila %d del Excel: la columna de saldo no es numérica ('%s')".formatted(numeroFilaExcel, saldoTexto));
 				}
@@ -158,7 +156,7 @@ public class PoblacionExcelParser {
 				validarLargo(numeroFilaExcel, "el cliente", clienteTexto, MAX_CLIENTE);
 				filas.add(new FilaPoblacionDto(numeroFila, valorONull(codigoTexto), valorONull(clienteTexto), saldo));
 			}
-			return new ResultadoParseo(filas, sinSaldo, noDatos);
+			return new ResultadoParseo(filas, noDatos);
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: " + ex.getMessage());
 		} catch (ArchivoInvalidoException ex) {

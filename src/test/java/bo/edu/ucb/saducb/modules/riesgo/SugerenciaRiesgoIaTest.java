@@ -214,6 +214,42 @@ class SugerenciaRiesgoIaTest {
 		assertThat((Map<?, ?>) JsonPath.read(enviado, "$.contexto")).isEmpty();
 	}
 
+	// Una consulta a la vez por sub-fase (2026-09-29): la segunda, mientras la primera sigue, recibe 409 en vez de
+	// quedar en cola detrás de ella en el modelo. Al terminar la primera, la sub-fase se libera.
+	@Test
+	void unaSegundaConsultaMientrasLaPrimeraSigueDevuelve409() throws Exception {
+		Escenario e = armarEscenario();
+		IA.demorar(java.time.Duration.ofMillis(1500));
+		var hilo = java.util.concurrent.Executors.newSingleThreadExecutor();
+		try {
+			var primera = hilo.submit(() -> sugerir(e).andReturn().getResponse().getStatus());
+			// Recién cuando la primera llegó al servicio de IA la sub-fase está tomada.
+			for (int i = 0; i < 50 && IA.peticiones("/ia/sugerir-riesgos").isEmpty(); i++) {
+				Thread.sleep(50);
+			}
+			sugerir(e)
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.title").value("Consulta en curso"));
+			assertThat(primera.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+		} finally {
+			hilo.shutdownNow();
+		}
+		IA.demorar(java.time.Duration.ZERO);
+		sugerir(e).andExpect(status().isOk());
+		assertThat(IA.peticiones("/ia/sugerir-riesgos")).hasSize(2);
+	}
+
+	// Una consulta que falla también libera la sub-fase: si no, un corte de la IA la dejaría bloqueada hasta
+	// reiniciar el backend.
+	@Test
+	void unaConsultaQueFallaLiberaLaSubFase() throws Exception {
+		Escenario e = armarEscenario();
+		IA.responder("/ia/sugerir-riesgos", 500, "{}");
+		sugerir(e).andExpect(status().isServiceUnavailable());
+		IA.responder("/ia/sugerir-riesgos", 200, RESPUESTA_IA);
+		sugerir(e).andExpect(status().isOk());
+	}
+
 	// Cada consulta queda registrada para la auditoría académica, enmascarada como salió.
 	@Test
 	void laConsultaQuedaEnElRegistroEnmascarada() throws Exception {
@@ -284,6 +320,35 @@ class SugerenciaRiesgoIaTest {
 	}
 
 	// ------------------------------------------------------------------------------------------------------------
+
+	// V35: la IA recibe los ciclos del proyecto y la sugerencia vuelve colgada del que nombró. "Ingresos" es el de
+	// RESPUESTA_IA; uno que no existe en el proyecto queda sin ciclo en vez de crear uno nuevo.
+	@Test
+	void laSugerenciaVuelveConElCicloDelProyectoQueNombroLaIa() throws Exception {
+		Escenario e = armarEscenario();
+		String creado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"ingresos\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(creado, "$.id")).longValue();
+
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugerencias[0].cicloId").value(cicloId))
+				.andExpect(jsonPath("$.sugerencias[0].cicloNombre").value("ingresos"));
+		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
+		assertThat((List<String>) JsonPath.read(enviado, "$.ciclos")).containsExactly("ingresos");
+	}
+
+	@Test
+	void sinUnCicloConEseNombreLaSugerenciaQuedaSinCiclo() throws Exception {
+		Escenario e = armarEscenario();
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugerencias[0].cicloId").value(org.hamcrest.Matchers.nullValue()));
+	}
 
 	private org.springframework.test.web.servlet.ResultActions sugerir(Escenario e) throws Exception {
 		return mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos/sugerencias-ia")

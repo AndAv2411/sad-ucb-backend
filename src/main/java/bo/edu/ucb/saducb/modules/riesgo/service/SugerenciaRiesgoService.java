@@ -3,6 +3,7 @@ package bo.edu.ucb.saducb.modules.riesgo.service;
 import bo.edu.ucb.saducb.common.exception.ArchivoNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.BaseConocimientoVaciaException;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
+import bo.edu.ucb.saducb.common.exception.ConsultaIaEnCursoException;
 import bo.edu.ucb.saducb.common.exception.DocumentoNoProcesableException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
@@ -26,6 +27,7 @@ import bo.edu.ucb.saducb.modules.riesgo.dto.SugerenciasRiesgoResponse.Cuestionar
 import bo.edu.ucb.saducb.modules.riesgo.dto.SugerenciasRiesgoResponse.Sugerencia;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import bo.edu.ucb.saducb.shared.ia.ConsultasIaEnCurso;
 import bo.edu.ucb.saducb.shared.ia.Enmascarador;
 import bo.edu.ucb.saducb.shared.ia.IaClient;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
@@ -78,6 +80,7 @@ public class SugerenciaRiesgoService {
 	private final EnmascaradoDelProyecto enmascaradoDelProyecto;
 	private final ContextoDelProyecto contextoDelProyecto;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
+	private final ConsultasIaEnCurso consultasEnCurso;
 
 	public SugerenciaRiesgoService(
 			FaseRepository faseRepository,
@@ -91,6 +94,7 @@ public class SugerenciaRiesgoService {
 			DiccionarioDocumentoRepository diccionarioDocumentoRepository,
 			StorageService storageService,
 			IaClient iaClient,
+			ConsultasIaEnCurso consultasEnCurso,
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
 			ContextoDelProyecto contextoDelProyecto,
 			RagConsultaLogRepository ragConsultaLogRepository) {
@@ -105,6 +109,7 @@ public class SugerenciaRiesgoService {
 		this.diccionarioDocumentoRepository = diccionarioDocumentoRepository;
 		this.storageService = storageService;
 		this.iaClient = iaClient;
+		this.consultasEnCurso = consultasEnCurso;
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
@@ -122,67 +127,82 @@ public class SugerenciaRiesgoService {
 		if (!diccionarioDocumentoRepository.existsByEstadoIa(EstadoIndexacionIa.INDEXADO)) {
 			throw new BaseConocimientoVaciaException();
 		}
-
-		Long proyectoId = fase.getProyectoId();
-		Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
-		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
-		Map<String, Long> faseIdPorCodigo = fases.stream().collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
-		EntornoExterno entorno = buscarPorCodigo(faseIdPorCodigo, "1.1", entornoExternoRepository::findByFaseId);
-		NaturalezaEntidad naturaleza = buscarPorCodigo(faseIdPorCodigo, "1.2", naturalezaEntidadRepository::findByFaseId);
-
-		Enmascarador enmascarador = enmascaradoDelProyecto.para(proyecto, faseIdPorCodigo);
-
-		Map<String, String> perfil = new LinkedHashMap<>();
-		if (entorno != null) {
-			agregar(perfil, "sector_economico", entorno.getSectorEconomico(), enmascarador);
-			agregar(perfil, "marco_regulatorio", entorno.getMarcoRegulatorio(), enmascarador);
-			agregar(perfil, "marco_normativo", entorno.getMarcoNormativo(), enmascarador);
-			agregar(perfil, "factores_economicos", entorno.getFactoresEconomicosActuales(), enmascarador);
-			agregar(perfil, "objetivos_estrategias", entorno.getObjetivosEstrategias(), enmascarador);
+		// Una consulta a la vez por sub-fase: la segunda quedaría en cola detrás de la primera en el modelo, que atiende
+		// de a una, para dar las mismas sugerencias el doble de tarde (ver ConsultasIaEnCurso).
+		if (!consultasEnCurso.tomar(faseId)) {
+			throw new ConsultaIaEnCursoException();
 		}
-		if (naturaleza != null) {
-			agregar(perfil, "actividad_principal", naturaleza.getActividadPrincipal(), enmascarador);
-			agregar(perfil, "estructura_propiedad", naturaleza.getEstructuraPropiedad(), enmascarador);
-			agregar(perfil, "principales_clientes", naturaleza.getPrincipalesClientes(), enmascarador);
+		try {
+			Long proyectoId = fase.getProyectoId();
+			Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
+			List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
+			Map<String, Long> faseIdPorCodigo = fases.stream().collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
+			EntornoExterno entorno = buscarPorCodigo(faseIdPorCodigo, "1.1", entornoExternoRepository::findByFaseId);
+			NaturalezaEntidad naturaleza = buscarPorCodigo(faseIdPorCodigo, "1.2", naturalezaEntidadRepository::findByFaseId);
+
+			Enmascarador enmascarador = enmascaradoDelProyecto.para(proyecto, faseIdPorCodigo);
+
+			Map<String, String> perfil = new LinkedHashMap<>();
+			if (entorno != null) {
+				agregar(perfil, "sector_economico", entorno.getSectorEconomico(), enmascarador);
+				agregar(perfil, "marco_regulatorio", entorno.getMarcoRegulatorio(), enmascarador);
+				agregar(perfil, "marco_normativo", entorno.getMarcoNormativo(), enmascarador);
+				agregar(perfil, "factores_economicos", entorno.getFactoresEconomicosActuales(), enmascarador);
+				agregar(perfil, "objetivos_estrategias", entorno.getObjetivosEstrategias(), enmascarador);
+			}
+			if (naturaleza != null) {
+				agregar(perfil, "actividad_principal", naturaleza.getActividadPrincipal(), enmascarador);
+				agregar(perfil, "estructura_propiedad", naturaleza.getEstructuraPropiedad(), enmascarador);
+				agregar(perfil, "principales_clientes", naturaleza.getPrincipalesClientes(), enmascarador);
+			}
+
+			List<String> leidos = new ArrayList<>();
+			List<CuestionarioOmitido> omitidos = new ArrayList<>();
+			List<SolicitudSugerenciasRiesgo.Cuestionario> cuestionarios =
+					leerCuestionarios(proyectoId, enmascarador, leidos, omitidos);
+
+			ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, false);
+
+			List<String> existentes = riesgoRepository.findByFaseIdOrderByCreadoEnDesc(faseId).stream()
+					.map(Riesgo::getDescripcion)
+					.map(enmascarador::enmascarar)
+					.toList();
+
+			// Los nombres de los ciclos van sin enmascarar: son "Ventas", "Nómina"…, no datos de la entidad.
+			List<CicloAuditoria> ciclos = cicloAuditoriaRepository.findByProyectoIdOrderByNombreAsc(proyectoId);
+
+			RespuestaSugerenciasRiesgo respuesta = iaClient.sugerirRiesgos(new SolicitudSugerenciasRiesgo(
+					proyectoId, perfil, cuestionarios, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS_NORMATIVOS,
+					adicional.datos(), ciclos.stream().map(CicloAuditoria::getNombre).toList()));
+
+			// Enmascarado, tal como salió y volvió: el registro académico no guarda los nombres reales.
+			ragConsultaLogRepository.save(new RagConsultaLog(
+					usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_RIESGO, respuesta.promptUsado(), respuesta.respuestaModelo()));
+
+			List<Sugerencia> sugerencias = respuesta.sugerencias().stream()
+					.map(s -> {
+						CicloAuditoria ciclo = cicloPorNombre(ciclos, s.categoria());
+						return new Sugerencia(
+							enmascarador.restituir(s.descripcion()),
+							ciclo == null ? null : ciclo.getId(),
+							ciclo == null ? null : ciclo.getNombre(),
+							s.impacto(),
+							s.probabilidad(),
+							s.referenciaNia(),
+							enmascarador.restituir(s.justificacion()));
+					})
+					.toList();
+			return new SugerenciasRiesgoResponse(
+					sugerencias,
+					leidos,
+					omitidos,
+					respuesta.normasConsultadas().stream().distinct().toList(),
+					respuesta.contextoRecortado(),
+					adicional.fuentes(),
+					respuesta.modelo());
+		} finally {
+			consultasEnCurso.soltar(faseId);
 		}
-
-		List<String> leidos = new ArrayList<>();
-		List<CuestionarioOmitido> omitidos = new ArrayList<>();
-		List<SolicitudSugerenciasRiesgo.Cuestionario> cuestionarios =
-				leerCuestionarios(proyectoId, enmascarador, leidos, omitidos);
-
-		ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, false);
-
-		List<String> existentes = riesgoRepository.findByFaseIdOrderByCreadoEnDesc(faseId).stream()
-				.map(Riesgo::getDescripcion)
-				.map(enmascarador::enmascarar)
-				.toList();
-
-		RespuestaSugerenciasRiesgo respuesta = iaClient.sugerirRiesgos(new SolicitudSugerenciasRiesgo(
-				proyectoId, perfil, cuestionarios, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS_NORMATIVOS,
-				adicional.datos()));
-
-		// Enmascarado, tal como salió y volvió: el registro académico no guarda los nombres reales.
-		ragConsultaLogRepository.save(new RagConsultaLog(
-				usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_RIESGO, respuesta.promptUsado(), respuesta.respuestaModelo()));
-
-		List<Sugerencia> sugerencias = respuesta.sugerencias().stream()
-				.map(s -> new Sugerencia(
-						enmascarador.restituir(s.descripcion()),
-						enmascarador.restituir(s.categoria()),
-						s.impacto(),
-						s.probabilidad(),
-						s.referenciaNia(),
-						enmascarador.restituir(s.justificacion())))
-				.toList();
-		return new SugerenciasRiesgoResponse(
-				sugerencias,
-				leidos,
-				omitidos,
-				respuesta.normasConsultadas().stream().distinct().toList(),
-				respuesta.contextoRecortado(),
-				adicional.fuentes(),
-				respuesta.modelo());
 	}
 
 	/**
@@ -242,5 +262,16 @@ public class SugerenciaRiesgoService {
 	private <T> T buscarPorCodigo(Map<String, Long> faseIdPorCodigo, String codigo, Function<Long, java.util.Optional<T>> buscador) {
 		Long id = faseIdPorCodigo.get(codigo);
 		return id == null ? null : buscador.apply(id).orElse(null);
+	}
+
+	/** El ciclo del proyecto que nombró la IA, sin mirar mayúsculas; null si no nombró ninguno de la lista. */
+	private static CicloAuditoria cicloPorNombre(List<CicloAuditoria> ciclos, String nombre) {
+		if (nombre == null || nombre.isBlank()) {
+			return null;
+		}
+		return ciclos.stream()
+				.filter(c -> c.getNombre().strip().equalsIgnoreCase(nombre.strip()))
+				.findFirst()
+				.orElse(null);
 	}
 }

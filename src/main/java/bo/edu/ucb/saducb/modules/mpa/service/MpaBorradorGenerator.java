@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.poi.util.Units;
 import org.apache.poi.wp.usermodel.HeaderFooterType;
 import org.apache.poi.xwpf.usermodel.Document;
@@ -71,7 +72,7 @@ import org.springframework.stereotype.Component;
  * con Windows ni con Word, y si el documento la pidiera Word la cambiaría por otra distinta en cada equipo, así que se
  * usa Calibri, la más cercana entre las que siempre están.
  *
- * <p>Lo que vino de la IA —riesgos de 4.3 y procedimientos de 5.1— lleva la marca «IA» y, debajo de cada tabla, por qué
+ * <p>Lo que vino de la IA —riesgos de 4.3 y procedimientos de 5.3— lleva la marca «IA» y, debajo de cada tabla, por qué
  * el equipo lo aceptó: el docente lo lee en el documento, no solo en el sistema.
  */
 @Component
@@ -88,6 +89,13 @@ public class MpaBorradorGenerator {
 	private static final String GRIS_SUAVE = "657789";
 	private static final String GRIS_BORDE = "D3DCE5";
 	private static final String CEBRA = "F4F7FA";
+	// Las bandas del mapa de calor: tonos suaves para que el número se lea impreso en blanco y negro.
+	private static final String MAPA_BAJO = "D8F0DC";
+	private static final String MAPA_MODERADO = "FFEFB0";
+	private static final String MAPA_ALTO = "F6C9C4";
+	/** Los cortes de las bandas, para la leyenda: los mismos de {@code ModeloRiesgoAuditoria}. */
+	private static final int LIMITE_BAJO = 5;
+	private static final int LIMITE_MODERADO = 12;
 	private static final String FUENTE = "Calibri";
 	private static final double TAMANO = 10.5;
 	private static final double TAMANO_TABLA = 9.5;
@@ -352,15 +360,21 @@ public class MpaBorradorGenerator {
 		fila(tabla, "Materialidad (criterio mín.–máx.)",
 				montoOPendiente(m.getMaterialidadCriterioMin(), moneda) + " – " + montoOPendiente(m.getMaterialidadCriterioMax(), moneda));
 		fila(tabla, "Materialidad global", redondeadoOCalculado(m.getValorRedondeado(), m.getValorCalculado(), moneda));
+		if (m.getResultadoNormalizado() != null) {
+			fila(tabla, "Resultado normalizado (materialidad global)", montoOPendiente(m.getResultadoNormalizado(), moneda));
+		}
 		fila(tabla, "Porcentaje de desempeño", porcentaje(m.getPorcentajeDesempeno()));
 		fila(tabla, "Materialidad de desempeño",
 				redondeadoOCalculado(m.getValorDesempenoRedondeado(), m.getValorDesempenoCalculado(), moneda));
 
 		if (!datos.cuentasMateriales().isEmpty()) {
 			subseccion(doc, "Materialidad específica por cuenta");
-			XWPFTable cuentas = tablaConEncabezado(doc, new int[] {65, 35}, "Cuenta", "Saldo");
+			XWPFTable cuentas = tablaConEncabezado(doc, new int[] {50, 25, 25}, "Cuenta", "Saldo", "Resultado normalizado");
 			for (MaterialidadEspecifica c : datos.cuentasMateriales()) {
-				fila(cuentas, textoOVacio(c.getCuenta()), montoOPendiente(c.getSaldo(), moneda));
+				fila(cuentas,
+						textoOVacio(c.getCuenta()),
+						montoOPendiente(c.getSaldo(), moneda),
+						c.getResultadoNormalizado() == null ? "—" : montoOPendiente(c.getResultadoNormalizado(), moneda));
 			}
 		}
 	}
@@ -379,11 +393,11 @@ public class MpaBorradorGenerator {
 			// Seis columnas y no ocho: con más, la descripción —lo único que alguien lee de corrido— queda en una
 			// tira de palabras cortadas. Los anchos se fijan para que sea la columna más ancha.
 			XWPFTable tabla = tablaConEncabezado(doc, new int[] {34, 13, 11, 12, 10, 20},
-					"Descripción", "Categoría", "Manejo", "Impacto x Probabilidad", "Puntuación", "RI / RC → RIM (RD)");
+					"Descripción", "Ciclo", "Manejo", "Impacto x Probabilidad", "Puntuación", "RI / RC → RIM (RD)");
 			for (Riesgo r : riesgos) {
 				XWPFTableRow f = fila(tabla,
 						"",
-						textoOVacio(r.getCategoria()),
+						textoOVacio(r.getCicloNombre()),
 						r.getManejoRiesgo() == null ? "" : r.getManejoRiesgo().toString(),
 						textoOVacio(r.getImpacto()) + " x " + textoOVacio(r.getProbabilidad()),
 						textoOVacio(r.getPuntuacion()),
@@ -396,11 +410,13 @@ public class MpaBorradorGenerator {
 					.toList());
 		}
 
-		subseccion(doc, "Anexo: Mapa de calor de riesgos");
-		if (datos.mapasCalorAnexo().isEmpty()) {
-			placeholder(doc, "No se subió una imagen del mapa de calor todavía. " + SIN_DATOS);
-		} else {
-			placeholder(doc, "Pegar aquí la imagen del mapa de calor exportada desde el sistema.");
+		mapasDeCalor(doc, riesgos);
+
+		// Las imágenes que el equipo haya subido aparte siguen listadas, para adjuntarlas a mano. Sin ninguna, el
+		// anexo no se imprime: los mapas de arriba ya salen del sistema.
+		if (!datos.mapasCalorAnexo().isEmpty()) {
+			subseccion(doc, "Anexo: Mapa de calor de riesgos");
+			placeholder(doc, "Imágenes del mapa de calor subidas al sistema, para adjuntar:");
 			for (String nombreArchivo : datos.mapasCalorAnexo()) {
 				placeholder(doc, "☐ " + nombreArchivo);
 			}
@@ -408,11 +424,93 @@ public class MpaBorradorGenerator {
 	}
 
 	/**
-	 * El programa de auditoría de 5.1 (2026-09-29): la respuesta del auditor a los riesgos valorados (NIA 330),
+	 * Los mapas de calor de 4.3 dibujados en el documento (pedido de auditoría, 2026-09-30): uno con todos los
+	 * riesgos y, si el proyecto clasifica sus riesgos por ciclo, uno por cada ciclo que tenga alguno valorado. Antes
+	 * el borrador solo dejaba un hueco para pegar una imagen.
+	 */
+	private void mapasDeCalor(XWPFDocument doc, List<Riesgo> riesgos) {
+		subseccion(doc, "Mapas de calor del riesgo inherente");
+		List<Riesgo> valorados = riesgos.stream()
+				.filter(r -> r.getImpacto() != null && r.getProbabilidad() != null)
+				.toList();
+		if (valorados.isEmpty()) {
+			placeholder(doc, "Todavía no hay riesgos valorados: el mapa se dibuja cuando tengan impacto y probabilidad.");
+			return;
+		}
+		// Con keepNext, para que la explicación no quede sola al pie de una página y los mapas en la siguiente.
+		XWPFParagraph leyenda = doc.createParagraph();
+		leyenda.setSpacingAfter(100);
+		leyenda.setKeepNext(true);
+		run(leyenda, "Filas: impacto; columnas: probabilidad. Cada celda muestra cuántos riesgos caen en ella, y su "
+				+ "color es la banda del riesgo inherente que resulta de impacto × probabilidad: verde, bajo (hasta "
+				+ LIMITE_BAJO + "); amarillo, moderado (hasta " + LIMITE_MODERADO + "); rojo, alto.", TAMANO)
+				.setColor(GRIS_TEXTO);
+		mapaDeCalor(doc, "Todos los riesgos", valorados);
+
+		Map<String, List<Riesgo>> porCiclo = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		valorados.stream()
+				.filter(r -> r.getCicloNombre() != null)
+				.forEach(r -> porCiclo.computeIfAbsent(r.getCicloNombre(), k -> new ArrayList<>()).add(r));
+		porCiclo.forEach((ciclo, delCiclo) -> mapaDeCalor(doc, "Ciclo: " + ciclo, delCiclo));
+		List<Riesgo> sinCiclo = valorados.stream().filter(r -> r.getCicloNombre() == null).toList();
+		if (!porCiclo.isEmpty() && !sinCiclo.isEmpty()) {
+			mapaDeCalor(doc, "Sin ciclo asignado", sinCiclo);
+		}
+	}
+
+	/** Una grilla de 5 × 5, con el impacto 5 arriba como en la pantalla. */
+	private void mapaDeCalor(XWPFDocument doc, String titulo, List<Riesgo> riesgos) {
+		XWPFParagraph encabezado = doc.createParagraph();
+		encabezado.setSpacingBefore(160);
+		encabezado.setSpacingAfter(60);
+		encabezado.setKeepNext(true);
+		XWPFRun t = run(encabezado, titulo, TAMANO);
+		t.setBold(true);
+		t.setColor(GRIS_TEXTO);
+		run(encabezado, "  (" + riesgos.size() + (riesgos.size() == 1 ? " riesgo)" : " riesgos)"), TAMANO_TABLA)
+				.setColor(GRIS_SUAVE);
+
+		long[][] conteo = new long[6][6];
+		riesgos.forEach(r -> conteo[r.getImpacto()][r.getProbabilidad()]++);
+
+		XWPFTable tabla = tabla(doc, new int[] {25, 15, 15, 15, 15, 15});
+		XWPFTableRow cabecera = tabla.getRow(0);
+		celdaDeMapa(cabecera.getCell(0), "Impacto \\ Probabilidad", AZUL, "FFFFFF", true);
+		for (int probabilidad = 1; probabilidad <= 5; probabilidad++) {
+			celdaDeMapa(cabecera.getCell(probabilidad), String.valueOf(probabilidad), AZUL, "FFFFFF", true);
+		}
+		for (int impacto = 5; impacto >= 1; impacto--) {
+			XWPFTableRow fila = tabla.createRow();
+			fila.setCantSplitRow(true);
+			celdaDeMapa(fila.getCell(0), String.valueOf(impacto), CEBRA, AZUL, true);
+			for (int probabilidad = 1; probabilidad <= 5; probabilidad++) {
+				long cantidad = conteo[impacto][probabilidad];
+				String color = switch (ModeloRiesgoAuditoria.inherenteDe((short) (impacto * probabilidad))) {
+					case BAJO -> MAPA_BAJO;
+					case MODERADO -> MAPA_MODERADO;
+					case ALTO -> MAPA_ALTO;
+				};
+				celdaDeMapa(fila.getCell(probabilidad), cantidad == 0 ? "" : String.valueOf(cantidad), color, GRIS_TEXTO, true);
+			}
+		}
+	}
+
+	private void celdaDeMapa(XWPFTableCell celda, String texto, String fondo, String colorTexto, boolean negrita) {
+		celda.setColor(fondo);
+		XWPFParagraph p = celda.getParagraphs().get(0);
+		p.setAlignment(ParagraphAlignment.CENTER);
+		p.setKeepNext(true);
+		XWPFRun r = run(p, texto, TAMANO_TABLA);
+		r.setBold(negrita);
+		r.setColor(colorTexto);
+	}
+
+	/**
+	 * El programa de auditoría de 5.3 (2026-09-29): la respuesta del auditor a los riesgos valorados (NIA 330),
 	 * agrupado por ciclo como en la pantalla, y los procedimientos sin ciclo al final.
 	 */
 	private void programaDeAuditoria(XWPFDocument doc, MpaBorradorDatos datos) {
-		seccion(doc, "7. Programa de auditoría");
+		seccion(doc, "7. Planificación detallada: programa de auditoría");
 		List<ProcedimientoResponse> procedimientos = datos.procedimientos();
 		if (procedimientos.isEmpty()) {
 			placeholder(doc, SIN_DATOS);
@@ -430,13 +528,15 @@ public class MpaBorradorGenerator {
 		for (Map.Entry<String, List<ProcedimientoResponse>> grupo : porCiclo.entrySet()) {
 			subseccion(doc, grupo.getKey());
 			XWPFTable tabla = tablaConEncabezado(doc, new int[] {24, 38, 13, 15, 10},
-					"Riesgo", "Procedimiento", "Aserción", "Responsable", "Ref. P/T");
+					"Riesgo", "Procedimiento", "Aserciones", "Responsable", "Ref. P/T");
 			for (ProcedimientoResponse p : grupo.getValue()) {
 				XWPFTableRow f = fila(tabla,
 						p.riesgoDescripcion() == null ? "General" : p.riesgoDescripcion(),
 						"",
-						p.asercion() == null ? "—" : asercion(p.asercion()),
-						p.responsableNombre() == null ? "Sin asignar" : p.responsableNombre(),
+						p.aserciones().isEmpty()
+								? "—"
+								: p.aserciones().stream().map(this::asercion).collect(Collectors.joining(", ")),
+						p.responsable() == null ? "Sin asignar" : p.responsable(),
 						p.referenciaPapelTrabajo() == null ? "—" : p.referenciaPapelTrabajo());
 				descripcionConMarca(f.getCell(1), p.procedimiento(), p.sugeridoPorIa(), p.referenciaNia());
 			}

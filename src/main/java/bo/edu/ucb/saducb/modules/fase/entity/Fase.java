@@ -57,6 +57,20 @@ public class Fase {
 	@Column(name = "revisado_en")
 	private OffsetDateTime revisadoEn;
 
+	/** La tercera firma (V37): el SOCIO que aprobó. */
+	@Column(name = "aprobado_por")
+	private Long aprobadoPor;
+
+	@Column(name = "aprobado_en")
+	private OffsetDateTime aprobadoEn;
+
+	/** Quien observó por última vez (V37; antes se guardaba en revisado_por). */
+	@Column(name = "observado_por")
+	private Long observadoPor;
+
+	@Column(name = "observado_en")
+	private OffsetDateTime observadoEn;
+
 	@Column(name = "comentario_observacion")
 	private String comentarioObservacion;
 

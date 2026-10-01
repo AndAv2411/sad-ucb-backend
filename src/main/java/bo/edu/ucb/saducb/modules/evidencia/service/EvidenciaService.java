@@ -1,5 +1,9 @@
 package bo.edu.ucb.saducb.modules.evidencia.service;
 
+import org.springframework.dao.DataIntegrityViolationException;
+import java.util.EnumSet;
+import bo.edu.ucb.saducb.modules.notificacion.service.NotificacionService;
+import bo.edu.ucb.saducb.common.exception.VersionEvidenciaException;
 import bo.edu.ucb.saducb.common.audit.Auditable;
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
@@ -40,6 +44,7 @@ public class EvidenciaService {
 	private final FaseService faseService;
 	private final StorageService storageService;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
+	private final NotificacionService notificacionService;
 	private final long maxTamanoBytes;
 	private final Set<String> tiposMimePermitidos;
 
@@ -49,6 +54,7 @@ public class EvidenciaService {
 			FaseService faseService,
 			StorageService storageService,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
+			NotificacionService notificacionService,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes,
 			@Value("${sad-ucb.storage.tipos-mime-permitidos}") String tiposMimePermitidosCsv) {
 		this.evidenciaRepository = evidenciaRepository;
@@ -56,6 +62,7 @@ public class EvidenciaService {
 		this.faseService = faseService;
 		this.storageService = storageService;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
+		this.notificacionService = notificacionService;
 		this.maxTamanoBytes = maxTamanoBytes;
 		this.tiposMimePermitidos = Set.of(tiposMimePermitidosCsv.split(","));
 	}
@@ -69,7 +76,7 @@ public class EvidenciaService {
 			String descripcion,
 			Long usuarioId) {
 		String descripcionNormalizada = normalizarDescripcion(descripcion);
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		validarMpaNoBloqueado(fase, contexto);
 		validarArchivo(archivo);
@@ -107,11 +114,98 @@ public class EvidenciaService {
 			ContextoEvidencia contexto,
 			Long cicloId,
 			Long usuarioId) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		validarMpaNoBloqueado(fase, contexto);
 		validarArchivo(contenido, tipoMime);
 		return guardar(fase, faseId, contexto, cicloId, null, usuarioId, contenido, nombreArchivo, tipoMime);
+	}
+
+	/**
+	 * Los contextos que llevan su propio manejo de versiones, y por eso no admiten "versión nueva": la población del
+	 * muestreo se vuelve a cargar por su flujo (se parsea), y el MPA ya es una lista de versiones subidas.
+	 */
+	private static final Set<ContextoEvidencia> SIN_VERSIONES =
+			EnumSet.of(ContextoEvidencia.POBLACION_MUESTREO, ContextoEvidencia.MPA_BORRADOR, ContextoEvidencia.MPA_FINAL);
+
+	/**
+	 * Una versión nueva de un archivo (pedido de auditoría, 2026-09-30): cualquier miembro, aunque el archivo lo haya
+	 * subido otro. La nueva hereda sub-fase, contexto y ciclo; la descripción también, salvo que se mande otra. La
+	 * anterior queda reemplazada —fuera del listado, dentro del historial— y a quien la subió se le avisa si no fue él.
+	 * Queda en la bitácora como {@code EVIDENCIA_NUEVA_VERSION}.
+	 */
+	@Transactional
+	@Auditable(accion = "EVIDENCIA_NUEVA_VERSION")
+	public EvidenciaResponse subirNuevaVersion(Long id, MultipartFile archivo, String descripcion, Long usuarioId) {
+		Evidencia anterior = obtenerEvidencia(id);
+		if (SIN_VERSIONES.contains(anterior.getContexto())) {
+			throw new VersionEvidenciaException("Este archivo no admite versiones nuevas: se reemplaza desde su propia pantalla.");
+		}
+		if (anterior.getReemplazadaEn() != null) {
+			throw new VersionEvidenciaException(
+					"Ya hay una versión más nueva de este archivo. Actualiza la lista y súbela sobre la vigente.");
+		}
+		String descripcionNueva = normalizarDescripcion(descripcion);
+		Fase fase = faseRepository.findById(anterior.getFaseId())
+				.orElseThrow(() -> new FaseNoEncontradaException(anterior.getFaseId()));
+		faseService.registrarEdicion(fase.getId());
+		validarArchivo(archivo);
+		byte[] contenido;
+		try {
+			contenido = archivo.getBytes();
+		} catch (IOException ex) {
+			throw new UncheckedIOException("No se pudo leer el archivo subido", ex);
+		}
+
+		anterior.setReemplazadaEn(OffsetDateTime.now());
+		evidenciaRepository.saveAndFlush(anterior);
+		EvidenciaResponse nueva;
+		try {
+			nueva = guardar(
+					fase,
+					fase.getId(),
+					anterior.getContexto(),
+					anterior.getCicloId(),
+					descripcionNueva != null ? descripcionNueva : anterior.getDescripcion(),
+					usuarioId,
+					contenido,
+					archivo.getOriginalFilename(),
+					archivo.getContentType(),
+					anterior);
+		} catch (DataIntegrityViolationException ex) {
+			// uq_evidencia_sucesora: otra persona subió una versión de la misma en el mismo instante.
+			throw new VersionEvidenciaException(
+					"Otra persona acaba de subir una versión nueva de este archivo. Actualiza la lista y vuelve a intentarlo.");
+		}
+		if (!anterior.getSubidoPor().equals(usuarioId)) {
+			notificacionService.notificar(
+					anterior.getSubidoPor(),
+					anterior.getProyectoId(),
+					anterior.getFaseId(),
+					"Se subió una versión nueva (v" + nueva.version() + ") de tu archivo «" + anterior.getNombreArchivo()
+							+ "» en la fase " + fase.getCodigo() + ".");
+		}
+		return nueva;
+	}
+
+	/** Las versiones de un archivo, de la más nueva a la original, sin las borradas (V38). */
+	public List<EvidenciaResponse> versiones(Long id) {
+		Evidencia actual = obtenerEvidencia(id);
+		// Se sube hasta la vigente, por si se pidió el historial desde una versión vieja.
+		for (int i = 0; i < 1000; i++) {
+			Optional<Evidencia> sucesora = evidenciaRepository.findByAnteriorIdAndEliminadoEnIsNull(actual.getId());
+			if (sucesora.isEmpty()) {
+				break;
+			}
+			actual = sucesora.get();
+		}
+		List<EvidenciaResponse> versiones = new java.util.ArrayList<>();
+		Evidencia v = actual;
+		while (v != null) {
+			versiones.add(EvidenciaResponse.desde(v));
+			v = v.getAnteriorId() == null ? null : evidenciaRepository.findByIdAndEliminadoEnIsNull(v.getAnteriorId()).orElse(null);
+		}
+		return versiones;
 	}
 
 	private EvidenciaResponse guardar(
@@ -124,6 +218,20 @@ public class EvidenciaService {
 			byte[] contenido,
 			String nombreArchivo,
 			String tipoMime) {
+		return guardar(fase, faseId, contexto, cicloId, descripcion, usuarioId, contenido, nombreArchivo, tipoMime, null);
+	}
+
+	private EvidenciaResponse guardar(
+			Fase fase,
+			Long faseId,
+			ContextoEvidencia contexto,
+			Long cicloId,
+			String descripcion,
+			Long usuarioId,
+			byte[] contenido,
+			String nombreArchivo,
+			String tipoMime,
+			Evidencia anterior) {
 		String rutaObjeto =
 				"proyecto/%d/fase/%s/%s-%s".formatted(fase.getProyectoId(), fase.getCodigo(), UUID.randomUUID(), nombreArchivo);
 		String urlStorage = storageService.subir(rutaObjeto, contenido, tipoMime);
@@ -139,7 +247,11 @@ public class EvidenciaService {
 		evidencia.setTipoMime(tipoMime);
 		evidencia.setTamanoBytes((long) contenido.length);
 		evidencia.setSubidoPor(usuarioId);
-		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
+		if (anterior != null) {
+			evidencia.setAnteriorId(anterior.getId());
+			evidencia.setVersion((short) (anterior.getVersion() + 1));
+		}
+		return EvidenciaResponse.desde(evidenciaRepository.saveAndFlush(evidencia));
 	}
 
 	public List<EvidenciaResponse> listarPorProyecto(
@@ -207,13 +319,21 @@ public class EvidenciaService {
 	@Auditable(accion = "EVIDENCIA_ELIMINADA")
 	public EvidenciaResponse eliminar(Long id, Long usuarioId) {
 		Evidencia evidencia = obtenerEvidencia(id);
+		// Con versiones (V38) se borra la vigente, y la anterior vuelve a serlo: borrar una vieja dejaría un hueco.
+		if (evidencia.getReemplazadaEn() != null) {
+			throw new VersionEvidenciaException("Solo se puede borrar la versión vigente de un archivo.");
+		}
 		if (evidencia.getFaseId() != null) {
-			faseService.validarNoAprobada(evidencia.getFaseId());
+			faseService.registrarEdicion(evidencia.getFaseId());
 			faseRepository.findById(evidencia.getFaseId())
 					.ifPresent(fase -> validarMpaNoBloqueado(fase, evidencia.getContexto()));
 		}
 		evidencia.setEliminadoEn(OffsetDateTime.now());
 		evidencia.setEliminadoPor(usuarioId);
+		if (evidencia.getAnteriorId() != null) {
+			evidenciaRepository.findByIdAndEliminadoEnIsNull(evidencia.getAnteriorId())
+					.ifPresent(anterior -> anterior.setReemplazadaEn(null));
+		}
 		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
 	}
 
@@ -224,6 +344,7 @@ public class EvidenciaService {
 	 */
 	private void validarMpaNoBloqueado(Fase fase, ContextoEvidencia contexto) {
 		if (contexto == ContextoEvidencia.MPA_FINAL && fase.getEstado() == EstadoFase.PREPARADO) {
+			// REVISADO y APROBADO ya los rechaza validarNoAprobada.
 			throw new MpaBloqueadoException();
 		}
 	}

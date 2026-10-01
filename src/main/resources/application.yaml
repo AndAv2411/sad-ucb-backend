@@ -47,6 +47,17 @@ sad-ucb:
       bucket: ${GCS_BUCKET:sad-ucb-dev}
   diccionario:
     tipos-mime-permitidos: application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  google:
+    # "Iniciar sesión con Google" (OpenID Connect). El Client ID es el de la consola de Google (Google Auth Platform >
+    # Clients) y es público: va también en el frontend (VITE_GOOGLE_CLIENT_ID), y acá sirve para comprobar que el ID
+    # token se emitió para esta aplicación y no para otra. El client secret NO se usa. Vacío = deshabilitado: los
+    # endpoints /auth/google* responden 503 y el login con contraseña sigue igual.
+    client-id: ${SAD_UCB_GOOGLE_CLIENT_ID:}
+    # Dominios de correo admitidos (separados por coma, ej. "ucb.edu.bo"). Vacío = cualquier cuenta de Google: decisión
+    # del 2026-09-30, porque el sistema se quiere ofrecer también fuera de la UCB.
+    dominios-permitidos: ${SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS:}
+    # Claves públicas con las que Google firma los ID tokens. Configurable solo para que los tests usen las suyas.
+    jwks-uri: ${SAD_UCB_GOOGLE_JWKS_URI:https://www.googleapis.com/oauth2/v3/certs}
   ia:
     # URL base del servicio de IA (Python/FastAPI; en producción, Cloud Run con ingreso interno). Vacía = IA
     # deshabilitada: sus endpoints responden 503 y el resto del sistema sigue igual (degradación elegante,

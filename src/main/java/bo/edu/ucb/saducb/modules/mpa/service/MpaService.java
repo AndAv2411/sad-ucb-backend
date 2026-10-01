@@ -54,7 +54,10 @@ public class MpaService {
 	@Transactional(readOnly = true)
 	public MpaResponse obtenerEstado(Long faseId) {
 		FaseResponse fase = faseService.obtener(faseId);
-		boolean bloqueado = fase.estado() == EstadoFase.PREPARADO || fase.estado() == EstadoFase.APROBADO;
+		// Bloqueado desde que se prepara: "en proceso" (V41) es justamente cuando se está trabajando en él.
+		boolean bloqueado = fase.estado() == EstadoFase.PREPARADO
+				|| fase.estado() == EstadoFase.REVISADO
+				|| fase.estado() == EstadoFase.APROBADO;
 		return new MpaResponse(bloqueado, bloqueado ? fase.preparadoEn() : null, advertencia(faseId));
 	}
 

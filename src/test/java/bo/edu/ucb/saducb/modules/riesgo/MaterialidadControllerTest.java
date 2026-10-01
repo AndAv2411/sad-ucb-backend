@@ -213,7 +213,16 @@ class MaterialidadControllerTest {
 		String tokenRevisor = token(revisor.getEmail());
 
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor));
+		// V37: el revisor revisa y el socio aprueba.
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/revisar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+		Usuario socio = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + token(socio.getEmail())))
+				.andExpect(status().isOk());
 
 		String body = """
 				{"empresaPie":false,"valorBase":100.00,"porcentajeSeleccionado":0.05}""";
@@ -376,6 +385,29 @@ class MaterialidadControllerTest {
 		Escenario e = armarEscenario();
 		putMaterialidad(e, "{\"empresaPie\":false,\"porcentajeSeleccionado\":0.05}", 200, null);
 		putMaterialidad(e, "{\"empresaPie\":false,\"rangoPieMin\":5,\"rangoPieMax\":3,\"porcentajeSeleccionado\":0.04}", 200, null);
+	}
+
+	// V35 (auditoría, 2026-09-30): un dato que escribe el auditor junto a cada materialidad. Puede ser una pérdida
+	// (negativo) y no toca ningún cálculo: la específica sale igual con o sin él.
+	@Test
+	void elResultadoNormalizadoSeGuardaEnLasTresMaterialidadesYNoCambiaElCalculo() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"empresaPie":false,"valorBase":296266.00,"porcentajeSeleccionado":0.05,\
+								"valorRedondeado":15000.00,"porcentajeDesempeno":0.75,"valorDesempenoRedondeado":11300.00,\
+								"baseMaterialidadEspecifica":2238364.00,"resultadoNormalizado":280000.50,\
+								"resultadoNormalizadoDesempeno":-1200.00,"materialidadesEspecificas":[\
+								{"cuenta":"Activo fijo e intangibles","saldo":1096481.00,"orden":0,"resultadoNormalizado":1000000.00}]}"""))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/materialidad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.resultadoNormalizado").value(280000.50))
+				.andExpect(jsonPath("$.resultadoNormalizadoDesempeno").value(-1200.00))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].resultadoNormalizado").value(1000000.00))
+				.andExpect(jsonPath("$.materialidadesEspecificas[0].materialidad").value(7908.86));
 	}
 
 	// --- El rango del % de desempeño (2026-09-23) ---------------------------------------------------

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -67,9 +68,12 @@ public class RiesgoController {
 
 	@GetMapping("/api/v1/fases/{id}/riesgos/mapa-calor")
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
-	@Operation(summary = "Mapa de calor", description = "Grilla 5x5 con conteos por celda; el backend no clasifica en bandas de color.")
-	public List<CeldaMapaCalor> mapaCalor(@PathVariable Long id) {
-		return riesgoService.mapaCalor(id);
+	@Operation(
+			summary = "Mapa de calor",
+			description = "Grilla 5x5 con conteos por celda; el backend no clasifica en bandas de color. `cicloId` "
+					+ "(opcional) cuenta solo los riesgos de ese ciclo.")
+	public List<CeldaMapaCalor> mapaCalor(@PathVariable Long id, @RequestParam(required = false) Long cicloId) {
+		return riesgoService.mapaCalor(id, cicloId);
 	}
 
 	@PutMapping("/api/v1/riesgos/{id}")

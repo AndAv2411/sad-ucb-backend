@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.modules.proyecto.controller;
 
 import bo.edu.ucb.saducb.modules.fase.dto.FaseIndiceResponse;
+import bo.edu.ucb.saducb.modules.fase.dto.RecordatorioResponse;
+import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRolRequest;
@@ -40,9 +42,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProyectoController {
 
 	private final ProyectoService proyectoService;
+	private final FaseService faseService;
 
-	public ProyectoController(ProyectoService proyectoService) {
+	public ProyectoController(ProyectoService proyectoService, FaseService faseService) {
 		this.proyectoService = proyectoService;
+		this.faseService = faseService;
 	}
 
 	@GetMapping
@@ -82,7 +86,7 @@ public class ProyectoController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@Operation(
 			summary = "Crear un proyecto",
-			description = "Siembra automáticamente las 11 sub-fases y agrega al creador como miembro con el rol "
+			description = "Siembra automáticamente las 12 sub-fases y agrega al creador como miembro con el rol "
 					+ "que elija (rolCreador). Los miembros adicionales del equipo van en la lista miembros.")
 	public ProyectoResponse crear(
 			@Valid @RequestBody ProyectoCreateRequest request, @AuthenticationPrincipal CustomUserDetails principal) {
@@ -109,7 +113,7 @@ public class ProyectoController {
 	// escrita acá en vez de escondida en el pase de ProyectoSecurity: borrar un proyecto es una acción
 	// administrativa (limpiar uno creado por error), no trabajo de auditoría. Queda auditada con
 	// @Auditable(accion = "PROYECTO_ELIMINADO").
-	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication) or hasRole('ADMINISTRADOR')")
+	@PreAuthorize("@proyectoSecurity.esDireccion(#id, authentication) or hasRole('ADMINISTRADOR')")
 	@Operation(
 			summary = "Borrar un proyecto",
 			description = "Borrado físico (cascada a miembros y fases). Solo el grupo Revisor (GERENTE/SUPERVISOR) "
@@ -120,9 +124,20 @@ public class ProyectoController {
 
 	@GetMapping("/{id}/fases")
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Índice de fases", description = "Las 11 sub-fases agrupadas por fase padre, con progreso %.")
+	@Operation(summary = "Índice de fases", description = "Las 12 sub-fases agrupadas por fase padre, con progreso %.")
 	public List<FaseIndiceResponse> obtenerFases(@PathVariable Long id) {
 		return proyectoService.obtenerFasesIndice(id);
+	}
+
+	@PostMapping("/{id}/recordatorio")
+	@PreAuthorize("@proyectoSecurity.esDireccion(#id, authentication)")
+	@Operation(
+			summary = "Recordar al equipo lo que falta preparar",
+			description = "Revisores (GERENTE/SUPERVISOR) o SOCIO. Notifica a los operativos del proyecto las sub-fases "
+					+ "por iniciar y observadas. Si no hay ninguna, no avisa a nadie y `fasesPendientes` llega vacío.")
+	public RecordatorioResponse recordar(
+			@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.recordarPendientes(id, principal.getUsuario().getNombre());
 	}
 
 	@GetMapping("/{id}/miembros")
@@ -141,7 +156,7 @@ public class ProyectoController {
 	}
 
 	@PutMapping("/{id}/miembros/{usuarioId}")
-	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esDireccion(#id, authentication)")
 	@Operation(
 			summary = "Cambiar el rol de un miembro existente",
 			description = "Solo un revisor (GERENTE/SUPERVISOR). No puedes cambiar tu propio rol — pídele a otro revisor.")

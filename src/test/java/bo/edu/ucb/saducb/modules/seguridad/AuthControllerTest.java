@@ -597,4 +597,14 @@ class AuthControllerTest {
 						.content(loginJson(email, PASSWORD)))
 				.andExpect(status().isOk());
 	}
+
+	// Sin sad-ucb.google.client-id (como en estos tests), el login con Google responde 503 y el resto sigue igual.
+	@Test
+	void sinClientIdElLoginConGoogleNoEstaDisponible() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/google")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"credential\":\"cualquier-cosa\"}"))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.title").value("Google no disponible"));
+	}
 }

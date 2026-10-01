@@ -131,7 +131,10 @@ public class ProyectoService {
 						usuarioId, patron, estado, periodoNormalizado, sinPeriodo, pageable);
 		Map<Long, ProgresoFases> progreso =
 				faseRepository.progresoPorProyecto(proyectos.map(Proyecto::getId).getContent());
-		return proyectos.map(p -> ProyectoListItemResponse.desde(p, progreso.get(p.getId())));
+		Map<Long, List<RolProyecto>> roles =
+				proyectoMiembroRepository.rolesPorProyecto(proyectos.map(Proyecto::getId).getContent());
+		return proyectos.map(p -> ProyectoListItemResponse.desde(
+				p, progreso.get(p.getId()), roles.getOrDefault(p.getId(), List.of())));
 	}
 
 	// GET /proyectos/periodos: mismo autoscoping que listar() — ADMINISTRADOR ve todos los períodos
@@ -235,27 +238,27 @@ public class ProyectoService {
 	}
 
 	/**
-	 * No deja que se quite/degrade al último revisor o al último operativo del proyecto — sin
-	 * ninguno de los dos, nadie fuera de ADMINISTRADOR puede preparar ni aprobar fases (ver
-	 * {@code ProyectoSecurity.esOperativoDeFase}/{@code esRevisorDeFase}). No se exige nada de esto
-	 * en la creación del proyecto: un proyecto puede arrancar con un solo miembro y balancearse
-	 * después por invitación (ver módulo {@code invitacion}) — este guard solo protege un balance
-	 * que el proyecto ya llegó a tener.
+	 * No deja que se quite/degrade al último miembro que puede revisar (GERENTE, SUPERVISOR o SOCIO): sin ninguno, nadie
+	 * puede revisar sus sub-fases (ver {@code ProyectoSecurity.puedeRevisarFase}). Hasta que el socio pudo revisar
+	 * (2026-09-30) se protegía solo al último gerente o supervisor; ahora un socio basta, y por lo mismo el socio
+	 * pasa a estar protegido cuando es el único que puede revisar. No se exige nada de esto en la creación
+	 * del proyecto: un proyecto puede arrancar con un solo miembro y balancearse después por invitación (ver módulo
+	 * {@code invitacion}) — este guard solo protege un balance que el proyecto ya llegó a tener.
+	 *
+	 * <p>Hasta V37 protegía también al último operativo (SENIOR/JUNIOR), porque solo ellos preparaban. Desde que
+	 * cualquier miembro elabora (pedido de auditoría, 2026-09-30) esa regla ya no protegía nada. Que falte el socio
+	 * (nadie aprueba) no se impide: el proyecto puede no tenerlo todavía, y el listado lo avisa ({@code faltaSocio}).
 	 */
 	private void validarBalanceMinimo(Long proyectoId, Long usuarioIdAfectado, RolProyecto rolAnterior, RolProyecto rolNuevo) {
-		boolean perdiaRevisor = rolAnterior.esRevisor() && (rolNuevo == null || !rolNuevo.esRevisor());
-		boolean perdiaOperativo = rolAnterior.esOperativo() && (rolNuevo == null || !rolNuevo.esOperativo());
-		if (!perdiaRevisor && !perdiaOperativo) {
+		boolean dejabaDeRevisar = rolAnterior.puedeRevisar() && (rolNuevo == null || !rolNuevo.puedeRevisar());
+		if (!dejabaDeRevisar) {
 			return;
 		}
-		List<ProyectoMiembro> otros = proyectoMiembroRepository.findByProyectoId(proyectoId).stream()
+		boolean quedaOtro = proyectoMiembroRepository.findByProyectoId(proyectoId).stream()
 				.filter(m -> !m.getUsuarioId().equals(usuarioIdAfectado))
-				.toList();
-		if (perdiaRevisor && otros.stream().noneMatch(m -> m.getRol().esRevisor())) {
-			throw new BalanceMinimoRolException(proyectoId, "revisor");
-		}
-		if (perdiaOperativo && otros.stream().noneMatch(m -> m.getRol().esOperativo())) {
-			throw new BalanceMinimoRolException(proyectoId, "operativo");
+				.anyMatch(m -> m.getRol().puedeRevisar());
+		if (!quedaOtro) {
+			throw new BalanceMinimoRolException(proyectoId, "gerente, supervisor o socio");
 		}
 	}
 

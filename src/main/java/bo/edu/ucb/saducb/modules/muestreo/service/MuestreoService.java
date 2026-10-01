@@ -1,24 +1,29 @@
 package bo.edu.ucb.saducb.modules.muestreo.service;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
+import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.MuestreoConfiguracionInvalidaException;
 import bo.edu.ucb.saducb.common.exception.MuestreoNoEncontradoException;
+import bo.edu.ucb.saducb.common.exception.SinSorteoException;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.service.EvidenciaService;
+import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
+import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
-import bo.edu.ucb.saducb.modules.muestreo.dto.CalculoMuestreoDto;
-import bo.edu.ucb.saducb.modules.muestreo.dto.CandidatoRevisionDto;
-import bo.edu.ucb.saducb.modules.muestreo.dto.RevisionPoblacionDto;
-import bo.edu.ucb.saducb.modules.muestreo.dto.EjecucionMuestreoDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoElementoResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoResumenResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.ObservacionesResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PartidasEspecificasRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionElementoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionPaginadaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.ResultadoMuestreoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
 import bo.edu.ucb.saducb.modules.muestreo.entity.MuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.entity.PoblacionElemento;
@@ -26,21 +31,21 @@ import bo.edu.ucb.saducb.modules.muestreo.entity.TipoMuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoRepository;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
+import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
+import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Arrays;
-import java.util.Map;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.stream.Collectors;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
@@ -49,20 +54,32 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * Los muestreos de la sub-fase 4.2 (V39): <b>muestreo aleatorio simple de registros</b>, reproducible por semilla, como
+ * el "Random Record Sampling" de CaseWare IDEA que usa el equipo de auditoría. Lo confirmaron así (2026-09-30):
+ * <i>"es la semilla la base de la reproducción de la misma muestra, asumiendo que se carga el mismo universo. No hay
+ * cálculos por detrás: es selección randómica. Haber insertado la selección previa de ítems específicos es ideal,
+ * siempre que esos mismos ítems no vuelvan a ser tomados en cuenta en la muestra."</i>
+ *
+ * <p>Cada muestreo es una población (varios por sub-fase), con cuatro pasos:
+ * <ol>
+ *   <li>Importar la población desde un Excel. El saldo es opcional: no todos los registros lo tienen.
+ *   <li>Marcar las partidas específicas, con ayuda de las observaciones (que se descargan en .txt).
+ *   <li>Fijar los parámetros de IDEA: tamaño, semilla, rango de registros y si se permiten duplicados.
+ *   <li>Sortear. Las partidas específicas no entran al sorteo.
+ * </ol>
+ * Cualquier cambio en la población, en las partidas o en un parámetro del sorteo deja sin efecto el sorteo vigente:
+ * esa muestra ya no corresponde a esos datos.
+ */
 @Service
 public class MuestreoService {
 
 	private static final String MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+	private static final String CODIGO_MATERIALIDAD = "4.1";
 
 	/**
-	 * Los primeros bytes de un archivo OOXML —un .xlsx o un .xlsm son un ZIP por dentro—. Desde el 2026-09-24 el
-	 * formato se decide por <b>esto y no por el tipo MIME que manda el navegador</b>.
-	 *
-	 * <p>El motivo: en Windows el navegador saca el MIME del registro, así que el mismo .xlsx llega como
-	 * {@code application/vnd.openxmlformats-...} en una máquina con Excel instalado y como
-	 * {@code application/octet-stream} en una sin él. Comprobado con la planilla real de la cátedra: los mismos
-	 * bytes, 200 con un MIME y 400 con el otro. Se rechazaba un archivo correcto diciéndole al usuario "solo se
-	 * aceptan archivos .xlsx" sobre el .xlsx que acababa de subir. La firma no depende de la máquina de nadie.
+	 * Los primeros bytes de un archivo OOXML —un .xlsx o un .xlsm son un ZIP por dentro—. El formato se decide por esto
+	 * y no por el tipo MIME del navegador, que en Windows depende de si la máquina tiene Excel (2026-09-24).
 	 */
 	private static final byte[] FIRMA_ZIP = {0x50, 0x4B, 0x03, 0x04};
 
@@ -72,7 +89,10 @@ public class MuestreoService {
 	private final MuestreoRepository muestreoRepository;
 	private final PoblacionElementoRepository poblacionElementoRepository;
 	private final MuestreoElementoRepository muestreoElementoRepository;
+	private final FaseRepository faseRepository;
 	private final FaseService faseService;
+	private final ProyectoRepository proyectoRepository;
+	private final MaterialidadRepository materialidadRepository;
 	private final EvidenciaService evidenciaService;
 	private final PoblacionExcelParser poblacionExcelParser;
 	private final long maxTamanoBytes;
@@ -84,26 +104,70 @@ public class MuestreoService {
 			MuestreoRepository muestreoRepository,
 			PoblacionElementoRepository poblacionElementoRepository,
 			MuestreoElementoRepository muestreoElementoRepository,
+			FaseRepository faseRepository,
 			FaseService faseService,
+			ProyectoRepository proyectoRepository,
+			MaterialidadRepository materialidadRepository,
 			EvidenciaService evidenciaService,
 			PoblacionExcelParser poblacionExcelParser,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes) {
 		this.muestreoRepository = muestreoRepository;
 		this.poblacionElementoRepository = poblacionElementoRepository;
 		this.muestreoElementoRepository = muestreoElementoRepository;
+		this.faseRepository = faseRepository;
 		this.faseService = faseService;
+		this.proyectoRepository = proyectoRepository;
+		this.materialidadRepository = materialidadRepository;
 		this.evidenciaService = evidenciaService;
 		this.poblacionExcelParser = poblacionExcelParser;
 		this.maxTamanoBytes = maxTamanoBytes;
 	}
 
-	public PoblacionVistaPreviaResponse subirPoblacionVistaPrevia(MultipartFile archivo, Integer hoja, Integer desdeFila) {
-		return poblacionExcelParser.previsualizar(validarYLeerXlsx(archivo), hoja, desdeFila);
+	// --- Los muestreos de la sub-fase ----------------------------------------------------------------
+
+	@Transactional(readOnly = true)
+	public List<MuestreoResumenResponse> listar(Long faseId) {
+		return muestreoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId).stream()
+				.map(m -> new MuestreoResumenResponse(
+						m.getId(), m.getNombre(), m.getPoblacionNombre(), m.getTotalRegistrosPoblacion(),
+						m.getTotalMontoPoblacion(), m.getTamanoMuestra(), m.getEjecutadoEn()))
+				.toList();
 	}
 
 	@Transactional
-	public PoblacionResumenResponse subirPoblacion(
-			Long faseId,
+	public MuestreoConfiguracionResponse crear(Long faseId, String nombre) {
+		faseService.registrarEdicion(faseId);
+		Muestreo m = new Muestreo();
+		m.setFaseId(faseId);
+		m.setNombre(nombre.strip());
+		m = muestreoRepository.saveAndFlush(m);
+		entityManager.refresh(m);
+		return responder(m);
+	}
+
+	/** Borra el muestreo con su población y su muestra. El Excel importado sigue en las evidencias de la sub-fase. */
+	@Transactional
+	public void eliminar(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		faseService.registrarEdicion(m.getFaseId());
+		muestreoElementoRepository.deleteByMuestreoId(muestreoId);
+		poblacionElementoRepository.deleteByMuestreoId(muestreoId);
+		muestreoRepository.delete(m);
+	}
+
+	// --- Población ---------------------------------------------------------------------------------
+
+	public PoblacionVistaPreviaResponse vistaPrevia(MultipartFile archivo, Integer hoja, Integer desdeFila) {
+		return poblacionExcelParser.previsualizar(validarYLeerXlsx(archivo), hoja, desdeFila);
+	}
+
+	/**
+	 * Importar reemplaza la población entera, las partidas específicas y el sorteo. Los registros se numeran en el orden
+	 * en que vienen (1..N): ese es el número de registro del sorteo, como en IDEA.
+	 */
+	@Transactional
+	public PoblacionResumenResponse importarPoblacion(
+			Long muestreoId,
 			MultipartFile archivo,
 			String nombrePoblacion,
 			Integer hoja,
@@ -111,347 +175,328 @@ public class MuestreoService {
 			Integer colNumeroFila,
 			Integer colCodigo,
 			Integer colCliente,
-			int colSaldo,
+			Integer colSaldo,
 			Long usuarioId) {
-		faseService.validarNoAprobada(faseId);
+		Muestreo muestreo = obtener(muestreoId);
+		faseService.registrarEdicion(muestreo.getFaseId());
+		if (colNumeroFila == null && colCodigo == null && colCliente == null && colSaldo == null) {
+			throw new ArchivoInvalidoException("Indica al menos una columna de la población: número, código, cliente o saldo.");
+		}
 		byte[] contenido = validarYLeerXlsx(archivo);
-		PoblacionExcelParser.ResultadoParseo resultado =
-				poblacionExcelParser.parsearConMapeo(contenido, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
+		PoblacionExcelParser.ResultadoParseo resultado = poblacionExcelParser.parsearConMapeo(
+				contenido, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
 		List<FilaPoblacionDto> filas = resultado.filas();
 		if (filas.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo no contiene filas de datos válidas");
 		}
 
-		// El MIME que se guarda es el canónico, no el que dijo el navegador: el contenido ya está verificado, y
-		// EvidenciaService no acepta octet-stream —con el del navegador, la importación fallaba después de haber
-		// parseado el archivo entero bien—.
+		// El MIME que se guarda es el canónico, no el del navegador: el contenido ya está verificado.
 		evidenciaService.subir(
-				contenido, archivo.getOriginalFilename(), MIME_XLSX, faseId,
+				contenido, archivo.getOriginalFilename(), MIME_XLSX, muestreo.getFaseId(),
 				ContextoEvidencia.POBLACION_MUESTREO, null, usuarioId);
 
-		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseGet(() -> {
-			Muestreo nuevo = new Muestreo();
-			nuevo.setFaseId(faseId);
-			return nuevo;
-		});
-		String nombre = (nombrePoblacion == null || nombrePoblacion.isBlank()) ? archivo.getOriginalFilename() : nombrePoblacion;
-		BigDecimal totalMonto = filas.stream().map(FilaPoblacionDto::saldo).reduce(BigDecimal.ZERO, BigDecimal::add);
-		muestreo.setPoblacionNombre(nombre);
+		String nombre = (nombrePoblacion == null || nombrePoblacion.isBlank()) ? archivo.getOriginalFilename() : nombrePoblacion.strip();
+		BigDecimal totalMonto = filas.stream()
+				.map(FilaPoblacionDto::saldo)
+				.filter(Objects::nonNull)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
+		muestreo.setPoblacionNombre(nombre.length() > 150 ? nombre.substring(0, 150) : nombre);
 		muestreo.setTotalRegistrosPoblacion(filas.size());
 		muestreo.setTotalMontoPoblacion(totalMonto);
-		olvidarEjecucion(muestreo);
-		muestreo = muestreoRepository.save(muestreo);
-		Long muestreoId = muestreo.getId();
+		// Un rango de la población anterior no tiene por qué valer para esta.
+		muestreo.setRegistroDesde(null);
+		muestreo.setRegistroHasta(null);
+		olvidarSorteo(muestreo);
+		muestreoRepository.save(muestreo);
 
 		poblacionElementoRepository.deleteByMuestreoId(muestreoId);
-		muestreoElementoRepository.deleteByMuestreoId(muestreoId);
-		poblacionElementoRepository.saveAll(filas.stream()
-				.map(f -> new PoblacionElemento(muestreoId, f.numeroFila(), f.codigo(), f.cliente(), f.saldo()))
-				.toList());
+		poblacionElementoRepository.flush();
+		List<PoblacionElemento> registros = new ArrayList<>(filas.size());
+		for (int i = 0; i < filas.size(); i++) {
+			FilaPoblacionDto f = filas.get(i);
+			registros.add(new PoblacionElemento(muestreoId, i + 1, f.numeroFila(), f.codigo(), f.cliente(), f.saldo()));
+		}
+		poblacionElementoRepository.saveAll(registros);
 
-		// Negativos y ceros se importan y suman, pero no entran a la muestra —ni al sorteo ni como partida específica,
-		// ver ejecutar—: se avisa para que el auditor los revise aparte.
-		int negativos = (int) filas.stream().filter(f -> f.saldo().signum() < 0).count();
-		int enCero = (int) filas.stream().filter(f -> f.saldo().signum() == 0).count();
 		return new PoblacionResumenResponse(
 				muestreo.getPoblacionNombre(),
 				muestreo.getTotalRegistrosPoblacion(),
 				muestreo.getTotalMontoPoblacion(),
-				resultado.omitidasSinSaldo(),
+				(int) filas.stream().filter(f -> f.saldo() == null).count(),
 				resultado.filasNoDatos(),
-				negativos,
-				enCero);
+				(int) filas.stream().filter(f -> f.saldo() != null && f.saldo().signum() < 0).count(),
+				(int) filas.stream().filter(f -> f.saldo() != null && f.saldo().signum() == 0).count());
 	}
 
 	@Transactional(readOnly = true)
-	public PoblacionPaginadaResponse obtenerPoblacion(Long faseId, Pageable pageable) {
-		return muestreoRepository
-				.findByFaseId(faseId)
-				.map(muestreo -> {
-					Page<PoblacionElemento> pagina = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId(), pageable);
-					return new PoblacionPaginadaResponse(
-							pagina.getContent().stream().map(PoblacionElementoResponse::desde).toList(),
-							pagina.getNumber(),
-							pagina.getTotalPages(),
-							pagina.getTotalElements(),
-							muestreo.getPoblacionNombre(),
-							muestreo.getTotalRegistrosPoblacion(),
-							muestreo.getTotalMontoPoblacion());
-				})
-				.orElseGet(() -> new PoblacionPaginadaResponse(List.of(), 0, 0, 0, null, null, null));
+	public PoblacionPaginadaResponse obtenerPoblacion(Long muestreoId, Pageable pageable) {
+		Muestreo m = obtener(muestreoId);
+		Page<PoblacionElemento> pagina = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId, pageable);
+		return new PoblacionPaginadaResponse(
+				pagina.getContent().stream().map(PoblacionElementoResponse::desde).toList(),
+				pagina.getNumber(),
+				pagina.getTotalPages(),
+				pagina.getTotalElements(),
+				m.getPoblacionNombre(),
+				m.getTotalRegistrosPoblacion(),
+				m.getTotalMontoPoblacion());
 	}
 
 	/**
-	 * Marcar partidas específicas cambia la población que se muestrea —esas filas salen del sorteo y se examinan al
-	 * 100 %—, así que invalida la muestra ya ejecutada, igual que cambiar el cuestionario.
+	 * Reemplazo completo del conjunto de partidas específicas. Cambia qué registros pueden salir en el sorteo —una
+	 * partida específica no vuelve a entrar—, así que deja sin efecto el sorteo vigente.
 	 */
 	@Transactional
-	public void actualizarPartidasEspecificas(Long faseId, PartidasEspecificasRequest request) {
-		faseService.validarNoAprobada(faseId);
-		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseThrow(() -> new MuestreoNoEncontradoException(faseId));
-
-		Set<Long> idsSolicitados = new HashSet<>(request.poblacionElementoIds());
-		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
-		todos.forEach(elemento -> elemento.setSeleccionado(idsSolicitados.contains(elemento.getId())));
+	public void actualizarPartidasEspecificas(Long muestreoId, PartidasEspecificasRequest request) {
+		Muestreo m = obtener(muestreoId);
+		faseService.registrarEdicion(m.getFaseId());
+		Set<Long> ids = new HashSet<>(request.poblacionElementoIds());
+		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId);
+		todos.forEach(e -> e.setSeleccionado(ids.contains(e.getId())));
 		poblacionElementoRepository.saveAll(todos);
-
-		olvidarEjecucion(muestreo);
-		muestreoRepository.save(muestreo);
-		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
+		olvidarSorteo(m);
+		muestreoRepository.save(m);
 	}
 
-	/**
-	 * La revisión aritmética de la población (2026-09-24): qué conviene mirar antes de sortear.
-	 *
-	 * <p>Ocupa el lugar que el diseño original le daba a la IA en esta sub-fase. Son seis reglas y ninguna
-	 * inventa un umbral — ver {@link RevisionAritmeticaPoblacion}. <b>Se calcula al vuelo</b>: si cambia la
-	 * materialidad, los candidatos cambian solos. Guardarlos repetiría el problema de los derivados
-	 * desincronizados que ya costó la V27.
-	 *
-	 * <p>El intervalo sale del cálculo del cuestionario, que puede no existir todavía; en ese caso las dos
-	 * reglas con umbral no se aplican y el resto sí. Sin población importada devuelve una revisión vacía, no
-	 * un error: la sub-fase se puede abrir antes de cargar nada.
-	 */
+	// --- Observaciones ------------------------------------------------------------------------------
+
 	@Transactional(readOnly = true)
-	public RevisionPoblacionDto revisarPoblacion(Long faseId) {
-		var muestreo = muestreoRepository.findByFaseId(faseId);
-		if (muestreo.isEmpty()) {
-			return new RevisionPoblacionDto(null, null, 0, 0, List.of());
-		}
-		Muestreo m = muestreo.get();
-		List<PoblacionElemento> elementos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(m.getId());
-
-		BigDecimal intervalo = null;
-		if (m.getMaterialidadEjecucion() != null && m.getRiesgoIncorreccionMaterial() != null) {
-			intervalo = ModeloMuestreoMum.calcular(
-							poblacionElementoRepository.sumarSaldosPositivos(m.getId(), false),
-							m.getMaterialidadEjecucion(),
-							m.getIncorreccionEsperada(),
-							m.getRiesgoIncorreccionMaterial(),
-							m.isOtrosProcedimientosSustantivos())
-					.intervalo();
-		}
-
-		List<CandidatoRevisionDto> candidatos =
-				RevisionAritmeticaPoblacion.revisar(elementos, intervalo, m.getMaterialidadEjecucion());
-		return new RevisionPoblacionDto(
-				intervalo,
-				m.getMaterialidadEjecucion(),
-				elementos.size(),
-				RevisionAritmeticaPoblacion.contarImportesSinCentavos(elementos),
-				candidatos);
+	public ObservacionesResponse observaciones(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		List<PoblacionElemento> registros = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId);
+		BigDecimal materialidad = materialidadDeEjecucion(m.getFaseId());
+		List<ObservacionesResponse.Grupo> grupos = ObservacionesPoblacion.revisar(registros, materialidad).stream()
+				.map(g -> new ObservacionesResponse.Grupo(
+						g.clave(), g.titulo(), g.sugerencia(), g.registros().size(),
+						(int) g.registros().stream().filter(PoblacionElemento::isSeleccionado).count()))
+				.toList();
+		return new ObservacionesResponse(
+				materialidad, registros.size(), grupos, ObservacionesPoblacion.contarImportesSinCentavos(registros));
 	}
 
+	/** El detalle de las observaciones, registro por registro, para descargar en .txt (pedido de auditoría). */
 	@Transactional(readOnly = true)
-	public MuestreoConfiguracionResponse obtenerConfiguracion(Long faseId) {
-		return muestreoRepository.findByFaseId(faseId).map(this::mapearConfiguracion).orElseGet(MuestreoConfiguracionResponse::vacio);
+	public String observacionesTexto(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		List<PoblacionElemento> registros = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId);
+		return ObservacionesPoblacion.comoTexto(
+				m.getNombre(),
+				m.getPoblacionNombre(),
+				registros,
+				m.getTotalMontoPoblacion(),
+				materialidadDeEjecucion(m.getFaseId()),
+				simboloMoneda(m.getFaseId()),
+				OffsetDateTime.now());
+	}
+
+	// --- Configuración y sorteo ---------------------------------------------------------------------
+
+	@Transactional(readOnly = true)
+	public MuestreoConfiguracionResponse obtenerConfiguracion(Long muestreoId) {
+		return responder(obtener(muestreoId));
 	}
 
 	@Transactional
-	public MuestreoConfiguracionResponse actualizarConfiguracion(Long faseId, MuestreoConfiguracionRequest request) {
-		faseService.validarNoAprobada(faseId);
-		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseGet(() -> {
-			Muestreo nuevo = new Muestreo();
-			nuevo.setFaseId(faseId);
-			return nuevo;
-		});
-		if (request.version() != null && !Objects.equals(request.version(), muestreo.getActualizadoEn())) {
-			throw new OptimisticLockingFailureException(
-					"La versión enviada para la configuración de muestreo de la fase " + faseId + " no coincide con la actual.");
+	public MuestreoConfiguracionResponse actualizarConfiguracion(Long muestreoId, MuestreoConfiguracionRequest r) {
+		Muestreo m = obtener(muestreoId);
+		faseService.registrarEdicion(m.getFaseId());
+		if (r.version() != null && !Objects.equals(r.version(), m.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException("La versión enviada para el muestreo " + muestreoId + " no coincide.");
 		}
-		// Un cuestionario que no deja margen bajo la materialidad se rechaza al guardarlo, no al ejecutarlo: el
-		// auditor se entera mientras todavía está mirando los campos que lo causan.
-		boolean otrosProcedimientos = Boolean.TRUE.equals(request.otrosProcedimientosSustantivos());
-		if (request.materialidadEjecucion() != null && request.riesgoIncorreccionMaterial() != null) {
-			ModeloMuestreoMum.calcular(
-					BigDecimal.ZERO,
-					request.materialidadEjecucion(),
-					request.incorreccionEsperada(),
-					request.riesgoIncorreccionMaterial(),
-					otrosProcedimientos);
-		}
-		muestreo.setMaterialidadEjecucion(request.materialidadEjecucion());
-		muestreo.setIncorreccionEsperada(request.incorreccionEsperada());
-		muestreo.setRiesgoIncorreccionMaterial(request.riesgoIncorreccionMaterial());
-		muestreo.setOtrosProcedimientosSustantivos(otrosProcedimientos);
-		// La ficha de la prueba: describe qué prueba es, no entra en ningún cálculo.
-		muestreo.setFinalidadPrueba(request.finalidadPrueba());
-		muestreo.setCuentaExaminada(request.cuentaExaminada());
-		muestreo.setObjetivoPrueba(request.objetivoPrueba());
-		muestreo.setPoblacionProbada(request.poblacionProbada());
-		muestreo.setUnidadMuestreo(request.unidadMuestreo());
-		muestreo.setProcedimiento(request.procedimiento());
-		muestreo.setDefinicionError(request.definicionError());
-		muestreo.setJustificacion(request.justificacion());
-		// Cambiar la configuración invalida cualquier muestra ya calculada, igual que un re-upload de población.
-		olvidarEjecucion(muestreo);
-		muestreo = muestreoRepository.saveAndFlush(muestreo);
-		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta tiene que ser la que el
-		// próximo PUT va a comparar (mismo motivo que en EntornoExternoService).
-		entityManager.refresh(muestreo);
-		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
-
-		return mapearConfiguracion(muestreo);
-	}
-
-	/**
-	 * Calcula el tamaño de la muestra con el modelo de la NIA 530 y corre la selección sistemática sobre la población
-	 * sujeta a muestreo. Ver {@link ModeloMuestreoMum} para las fórmulas y de dónde sale cada factor.
-	 */
-	@Transactional
-	public List<MuestreoElementoResponse> ejecutar(Long faseId) {
-		faseService.validarNoAprobada(faseId);
-		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseThrow(() -> new MuestreoNoEncontradoException(faseId));
-
-		if (muestreo.getMaterialidadEjecucion() == null) {
-			throw new MuestreoConfiguracionInvalidaException("Falta definir la materialidad de ejecución antes de ejecutar el muestreo.");
-		}
-		if (muestreo.getRiesgoIncorreccionMaterial() == null) {
+		if (r.registroDesde() != null && r.registroHasta() != null && r.registroDesde() > r.registroHasta()) {
 			throw new MuestreoConfiguracionInvalidaException(
-					"Falta valorar el riesgo de incorrección material antes de ejecutar el muestreo: de ahí sale el factor de confiabilidad.");
+					"El registro inicial (" + r.registroDesde() + ") no puede ser mayor que el final (" + r.registroHasta() + ").");
 		}
-		if (poblacionElementoRepository.countByMuestreoId(muestreo.getId()) == 0) {
-			throw new MuestreoConfiguracionInvalidaException("No se cargó ninguna población para esta fase.");
+		boolean duplicados = Boolean.TRUE.equals(r.permitirDuplicados());
+		boolean cambiaElSorteo = !Objects.equals(r.tamanoMuestra(), m.getTamanoMuestra())
+				|| !Objects.equals(r.semilla(), m.getSemilla())
+				|| !Objects.equals(r.registroDesde(), m.getRegistroDesde())
+				|| !Objects.equals(r.registroHasta(), m.getRegistroHasta())
+				|| duplicados != m.isPermitirDuplicados();
+
+		m.setNombre(r.nombre().strip());
+		m.setFinalidadPrueba(r.finalidadPrueba());
+		m.setCuentaExaminada(r.cuentaExaminada());
+		m.setObjetivoPrueba(r.objetivoPrueba());
+		m.setPoblacionProbada(r.poblacionProbada());
+		m.setUnidadMuestreo(r.unidadMuestreo());
+		m.setProcedimiento(r.procedimiento());
+		m.setDefinicionError(r.definicionError());
+		m.setJustificacion(r.justificacion());
+		m.setTamanoMuestra(r.tamanoMuestra());
+		m.setSemilla(r.semilla());
+		m.setRegistroDesde(r.registroDesde());
+		m.setRegistroHasta(r.registroHasta());
+		m.setPermitirDuplicados(duplicados);
+		// Cambiar la ficha no cambia la muestra; cambiar un parámetro, sí.
+		if (cambiaElSorteo) {
+			olvidarSorteo(m);
+		}
+		m = muestreoRepository.saveAndFlush(m);
+		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta es la que compara el próximo PUT.
+		entityManager.refresh(m);
+		return responder(m);
+	}
+
+	/**
+	 * El sorteo. Sin semilla, se genera una y queda guardada: es lo que después permite reproducirlo. Entran los
+	 * registros del rango que no son partida específica; las partidas específicas van a la muestra aparte, todas.
+	 */
+	@Transactional
+	public ResultadoMuestreoResponse ejecutar(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		faseService.registrarEdicion(m.getFaseId());
+		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId);
+		if (todos.isEmpty()) {
+			throw new MuestreoConfiguracionInvalidaException("Primero hay que importar la población de este muestreo.");
+		}
+		if (m.getTamanoMuestra() == null) {
+			throw new MuestreoConfiguracionInvalidaException("Falta el tamaño de la muestra: cuántos registros sortear.");
+		}
+		int desde = m.getRegistroDesde() == null ? 1 : m.getRegistroDesde();
+		int hasta = m.getRegistroHasta() == null ? todos.size() : m.getRegistroHasta();
+		if (hasta > todos.size()) {
+			throw new MuestreoConfiguracionInvalidaException(
+					"El registro final (" + hasta + ") pasa del último de la población (" + todos.size() + ").");
+		}
+		List<PoblacionElemento> elegibles = elegibles(todos, desde, hasta);
+		if (!m.isPermitirDuplicados() && m.getTamanoMuestra() > elegibles.size()) {
+			throw new MuestreoConfiguracionInvalidaException(
+					"Se piden " + m.getTamanoMuestra() + " registros y en el rango hay " + elegibles.size()
+							+ " que pueden salir (sin contar las partidas específicas). Baja el tamaño, amplía el rango o "
+							+ "permite duplicados.");
+		}
+		if (m.isPermitirDuplicados() && elegibles.isEmpty()) {
+			throw new MuestreoConfiguracionInvalidaException(
+					"En el rango no queda ningún registro que pueda salir: todos son partidas específicas.");
+		}
+		if (m.getSemilla() == null) {
+			m.setSemilla(SorteoAleatorio.nuevaSemilla());
 		}
 
-		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
-		List<PoblacionElemento> partidasEspecificas = todos.stream()
+		List<PoblacionElemento> sorteados = SorteoAleatorio.seleccionar(
+				elegibles, PoblacionElemento::getPosicion, m.getTamanoMuestra(), m.getSemilla(), m.isPermitirDuplicados());
+
+		muestreoElementoRepository.deleteByMuestreoId(muestreoId);
+		List<MuestreoElemento> muestra = new ArrayList<>();
+		todos.stream()
 				.filter(PoblacionElemento::isSeleccionado)
-				.filter(this::tieneSaldoPositivo)
-				.toList();
-		List<PoblacionElemento> resto =
-				todos.stream().filter(e -> !e.isSeleccionado()).filter(this::tieneSaldoPositivo).toList();
+				.forEach(e -> muestra.add(new MuestreoElemento(muestreoId, TipoMuestreoElemento.PARTIDA_ESPECIFICA, e)));
+		sorteados.forEach(e -> muestra.add(new MuestreoElemento(muestreoId, TipoMuestreoElemento.ALEATORIO, e)));
+		muestreoElementoRepository.saveAll(muestra);
 
-		BigDecimal valorSujetoAMuestreo =
-				resto.stream().map(PoblacionElemento::getSaldo).reduce(BigDecimal.ZERO, BigDecimal::add);
-
-		ModeloMuestreoMum.Calculo calculo = ModeloMuestreoMum.calcular(
-				valorSujetoAMuestreo,
-				muestreo.getMaterialidadEjecucion(),
-				muestreo.getIncorreccionEsperada(),
-				muestreo.getRiesgoIncorreccionMaterial(),
-				muestreo.isOtrosProcedimientosSustantivos());
-
-		BigDecimal arranque = BigDecimal.valueOf(ThreadLocalRandom.current().nextDouble())
-				.multiply(calculo.intervalo())
-				.setScale(2, RoundingMode.HALF_UP);
-		Set<Long> seleccionados = seleccionarSistematico(resto, calculo.intervalo(), arranque);
-
-		muestreoElementoRepository.deleteByMuestreoId(muestreo.getId());
-		List<MuestreoElemento> nuevosElementos = new ArrayList<>();
-		for (PoblacionElemento pe : partidasEspecificas) {
-			nuevosElementos.add(
-					new MuestreoElemento(muestreo.getId(), TipoMuestreoElemento.PARTIDA_ESPECIFICA, pe.getNumeroFila(), pe.getCliente(), pe.getSaldo()));
-		}
-		Map<Long, PoblacionElemento> restoPorId = resto.stream().collect(Collectors.toMap(PoblacionElemento::getId, e -> e));
-		for (Long id : seleccionados) {
-			PoblacionElemento pe = restoPorId.get(id);
-			nuevosElementos.add(new MuestreoElemento(muestreo.getId(), TipoMuestreoElemento.ALEATORIO, pe.getNumeroFila(), pe.getCliente(), pe.getSaldo()));
-		}
-		muestreoElementoRepository.saveAll(nuevosElementos);
-
-		muestreo.setArranqueAleatorio(arranque);
-		muestreoRepository.save(muestreo);
-
-		return obtenerResultado(faseId);
+		m.setEjecutadoEn(OffsetDateTime.now());
+		muestreoRepository.save(m);
+		return resultado(muestreoId);
 	}
 
 	@Transactional(readOnly = true)
-	public List<MuestreoElementoResponse> obtenerResultado(Long faseId) {
-		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseThrow(() -> new MuestreoNoEncontradoException(faseId));
-		return muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId()).stream()
-				.map(MuestreoElementoResponse::desde)
+	public ResultadoMuestreoResponse resultado(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		List<MuestreoElementoResponse> elementos = m.getEjecutadoEn() == null
+				? List.of()
+				: muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(muestreoId).stream()
+						.map(MuestreoElementoResponse::desde)
+						.toList();
+		int total = m.getTotalRegistrosPoblacion() == null ? 0 : m.getTotalRegistrosPoblacion();
+		return new ResultadoMuestreoResponse(
+				m.getEjecutadoEn(),
+				m.getSemilla(),
+				m.getTamanoMuestra(),
+				m.getRegistroDesde() == null ? 1 : m.getRegistroDesde(),
+				m.getRegistroHasta() == null ? total : m.getRegistroHasta(),
+				m.isPermitirDuplicados(),
+				(int) elementos.stream().filter(e -> e.tipo() == TipoMuestreoElemento.PARTIDA_ESPECIFICA).count(),
+				(int) elementos.stream().filter(e -> e.tipo() == TipoMuestreoElemento.ALEATORIO).count(),
+				elementos);
+	}
+
+	/** Un archivo generado al vuelo, con el nombre con que se descarga. */
+	public record ArchivoGenerado(String nombre, byte[] contenido) {
+	}
+
+	/**
+	 * El resultado del sorteo vigente como papel de trabajo en Excel (pedido de auditoría, 2026-09-30): parámetros,
+	 * firmas de la sub-fase, la muestra, la ficha de la prueba y la población con lo que salió marcado. Se genera al
+	 * vuelo y no se guarda: siempre corresponde al sorteo vigente. 409 si no hay sorteo.
+	 */
+	@Transactional(readOnly = true)
+	public ArchivoGenerado resultadoExcel(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		if (m.getEjecutadoEn() == null) {
+			throw new SinSorteoException(muestreoId);
+		}
+		FaseResponse fase = faseService.obtener(m.getFaseId());
+		Proyecto proyecto = proyectoRepository.findById(fase.proyectoId()).orElseThrow();
+		ResultadoMuestreoExcel.Contexto contexto = new ResultadoMuestreoExcel.Contexto(
+				proyecto.getNombre(),
+				proyecto.getRazonSocial(),
+				proyecto.getPeriodo(),
+				proyecto.getMoneda() == Moneda.USD ? "US$" : "Bs",
+				etiquetaEstado(fase.estado()),
+				new ResultadoMuestreoExcel.Firma(fase.preparadoPorNombre(), fase.preparadoEn()),
+				new ResultadoMuestreoExcel.Firma(fase.revisadoPorNombre(), fase.revisadoEn()),
+				new ResultadoMuestreoExcel.Firma(fase.aprobadoPorNombre(), fase.aprobadoEn()));
+		byte[] contenido = ResultadoMuestreoExcel.generar(
+				contexto,
+				m,
+				muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(muestreoId),
+				poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId),
+				OffsetDateTime.now());
+		return new ArchivoGenerado("Muestreo - " + nombreDeArchivo(m.getNombre()) + ".xlsx", contenido);
+	}
+
+	/** Las etiquetas de la pantalla (en pasado, como los botones), para que el Excel diga lo mismo. */
+	private static String etiquetaEstado(EstadoFase estado) {
+		if (estado == null) {
+			return "Por iniciar";
+		}
+		return switch (estado) {
+			case EN_PROCESO -> "En proceso";
+			case PREPARADO -> "Preparado";
+			case REVISADO -> "Revisado";
+			case APROBADO -> "Aprobado";
+			case OBSERVADO -> "Observado";
+		};
+	}
+
+	/** Sin los caracteres que Windows no admite en un nombre de archivo. */
+	private static String nombreDeArchivo(String nombre) {
+		String limpio = nombre.replaceAll("[\\\\/:*?\"<>|]", "-").strip();
+		return limpio.isEmpty() ? "resultado" : limpio;
+	}
+
+	// --- Apoyo --------------------------------------------------------------------------------------
+
+	/** Los que pueden salir: en el rango y sin ser partida específica, en el orden de la población. */
+	private static List<PoblacionElemento> elegibles(List<PoblacionElemento> todos, int desde, int hasta) {
+		return todos.stream()
+				.filter(e -> e.getPosicion() >= desde && e.getPosicion() <= hasta)
+				.filter(e -> !e.isSeleccionado())
 				.toList();
 	}
 
-	@Transactional
-	public List<MuestreoElementoResponse> confirmar(Long faseId) {
-		faseService.validarNoAprobada(faseId);
-		Muestreo muestreo = muestreoRepository.findByFaseId(faseId).orElseThrow(() -> new MuestreoNoEncontradoException(faseId));
-		if (muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId()).isEmpty()) {
-			throw new MuestreoConfiguracionInvalidaException("Ejecuta el muestreo antes de confirmarlo.");
-		}
-		return obtenerResultado(faseId);
+	/** La muestra ya no corresponde a estos datos. La semilla se conserva: es un parámetro, no el resultado. */
+	private void olvidarSorteo(Muestreo m) {
+		m.setEjecutadoEn(null);
+		muestreoElementoRepository.deleteByMuestreoId(m.getId());
 	}
 
-	/**
-	 * Selección sistemática por intervalo monetario (MUM): se recorre la población acumulando saldos y se toma el
-	 * elemento donde cae cada unidad monetaria objetivo —el arranque aleatorio, y de ahí una cada "intervalo" pesos—.
-	 * Así cada boliviano de la población tiene la misma probabilidad de salir, que es de donde el MUM saca su
-	 * representatividad.
-	 *
-	 * <p>Un elemento con saldo mayor al intervalo cubre varias posiciones seguidas: entra una sola vez, porque una
-	 * sola vez se examina. Y no puede no salir. Ese es el rasgo que la NIA 530 busca en el MUM, no un sesgo: cuanto
-	 * más grande el saldo, más probable es que se revise.
-	 *
-	 * <p>El recorrido es una sola pasada sobre la población en orden de número de fila. Con el arranque guardado, la
-	 * misma población da exactamente la misma muestra.
-	 */
-	private Set<Long> seleccionarSistematico(List<PoblacionElemento> resto, BigDecimal intervalo, BigDecimal arranque) {
-		Set<Long> seleccionados = new LinkedHashSet<>();
-		BigDecimal objetivo = arranque;
-		BigDecimal acumulado = BigDecimal.ZERO;
-		for (PoblacionElemento elemento : resto) {
-			BigDecimal finRango = acumulado.add(elemento.getSaldo());
-			boolean alcanzado = false;
-			while (objetivo.compareTo(finRango) < 0) {
-				alcanzado = true;
-				objetivo = objetivo.add(intervalo);
-			}
-			if (alcanzado) {
-				seleccionados.add(elemento.getId());
-			}
-			acumulado = finRango;
-		}
-		return seleccionados;
-	}
-
-	/**
-	 * La corrida deja de existir: esa muestra ya no corresponde a estos datos. Con el arranque se va todo, porque el
-	 * arranque es lo único que se guardaba de ella.
-	 */
-	private void olvidarEjecucion(Muestreo muestreo) {
-		muestreo.setArranqueAleatorio(null);
-	}
-
-	private boolean tieneSaldoPositivo(PoblacionElemento elemento) {
-		return elemento.getSaldo() != null && elemento.getSaldo().compareTo(BigDecimal.ZERO) > 0;
-	}
-
-	private MuestreoConfiguracionResponse mapearConfiguracion(Muestreo m) {
-		BigDecimal valorPartidasEspecificas = poblacionElementoRepository.sumarSaldosPositivos(m.getId(), true);
-		BigDecimal valorSujetoAMuestreo = poblacionElementoRepository.sumarSaldosPositivos(m.getId(), false);
-
-		CalculoMuestreoDto calculo = null;
-		if (m.getMaterialidadEjecucion() != null && m.getRiesgoIncorreccionMaterial() != null) {
-			calculo = CalculoMuestreoDto.desde(ModeloMuestreoMum.calcular(
-					valorSujetoAMuestreo,
-					m.getMaterialidadEjecucion(),
-					m.getIncorreccionEsperada(),
-					m.getRiesgoIncorreccionMaterial(),
-					m.isOtrosProcedimientosSustantivos()));
-		}
-		// El arranque aleatorio es la marca de que hubo corrida. Se cuentan solo las filas sorteadas: las partidas
-		// específicas están en la muestra porque alguien las eligió a mano, no porque salieran.
-		EjecucionMuestreoDto ejecucion = null;
-		if (m.getArranqueAleatorio() != null) {
-			int seleccionadasPorSorteo = (int) muestreoElementoRepository
-					.findByMuestreoIdOrderByTipoDescNumeroRegistro(m.getId()).stream()
-					.filter(e -> e.getTipo() == TipoMuestreoElemento.ALEATORIO)
-					.count();
-			ejecucion = new EjecucionMuestreoDto(m.getArranqueAleatorio(), seleccionadasPorSorteo);
-		}
-
+	private MuestreoConfiguracionResponse responder(Muestreo m) {
+		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(m.getId());
+		int desde = m.getRegistroDesde() == null ? 1 : m.getRegistroDesde();
+		int hasta = m.getRegistroHasta() == null ? todos.size() : Math.min(m.getRegistroHasta(), todos.size());
+		int sorteados = m.getEjecutadoEn() == null
+				? 0
+				: (int) muestreoElementoRepository.countByMuestreoIdAndTipo(m.getId(), TipoMuestreoElemento.ALEATORIO);
 		return new MuestreoConfiguracionResponse(
+				m.getId(),
+				m.getFaseId(),
+				m.getNombre(),
 				m.getPoblacionNombre(),
 				m.getTotalRegistrosPoblacion(),
 				m.getTotalMontoPoblacion(),
-				valorPartidasEspecificas,
-				valorSujetoAMuestreo,
-				m.getMaterialidadEjecucion(),
-				m.getIncorreccionEsperada(),
-				m.getRiesgoIncorreccionMaterial(),
-				m.isOtrosProcedimientosSustantivos(),
+				(int) todos.stream().filter(PoblacionElemento::isSeleccionado).count(),
 				m.getFinalidadPrueba(),
 				m.getCuentaExaminada(),
 				m.getObjetivoPrueba(),
@@ -460,15 +505,43 @@ public class MuestreoService {
 				m.getProcedimiento(),
 				m.getDefinicionError(),
 				m.getJustificacion(),
-				calculo,
-				ejecucion,
+				m.getTamanoMuestra(),
+				m.getSemilla(),
+				m.getRegistroDesde(),
+				m.getRegistroHasta(),
+				m.isPermitirDuplicados(),
+				elegibles(todos, desde, hasta).size(),
+				m.getEjecutadoEn(),
+				sorteados,
 				m.getActualizadoEn());
 	}
 
 	/**
-	 * Valida y devuelve el contenido. El tamaño se mira <b>antes</b> de leer los bytes, que es lo que tiene sentido
-	 * comprobar sin cargar el archivo entero en memoria; el formato, después, sobre el contenido real.
+	 * La materialidad de ejecución de 4.1 (la de desempeño: redondeada si la hay, si no la calculada), o {@code null}.
+	 * Es el único umbral de las observaciones, y se lee de 4.1 para que no haya dos números que digan lo mismo.
 	 */
+	private BigDecimal materialidadDeEjecucion(Long faseId) {
+		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		return faseRepository.findByProyectoIdOrderByOrden(fase.getProyectoId()).stream()
+				.filter(f -> CODIGO_MATERIALIDAD.equals(f.getCodigo()))
+				.findFirst()
+				.flatMap(f -> materialidadRepository.findByFaseId(f.getId()))
+				.map(ma -> ma.getValorDesempenoRedondeado() != null ? ma.getValorDesempenoRedondeado() : ma.getValorDesempenoCalculado())
+				.orElse(null);
+	}
+
+	private String simboloMoneda(Long faseId) {
+		return faseRepository.findById(faseId)
+				.flatMap(f -> proyectoRepository.findById(f.getProyectoId()))
+				.map(p -> p.getMoneda() == Moneda.USD ? "US$" : "Bs")
+				.orElse("");
+	}
+
+	private Muestreo obtener(Long muestreoId) {
+		return muestreoRepository.findById(muestreoId).orElseThrow(() -> new MuestreoNoEncontradoException(muestreoId));
+	}
+
+	/** El tamaño se mira antes de leer los bytes; el formato, después, sobre el contenido real. */
 	private byte[] validarYLeerXlsx(MultipartFile archivo) {
 		if (archivo == null || archivo.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo está vacío");
@@ -476,35 +549,21 @@ public class MuestreoService {
 		if (archivo.getSize() > maxTamanoBytes) {
 			throw new ArchivoInvalidoException("El archivo supera el tamaño máximo permitido (%d bytes)".formatted(maxTamanoBytes));
 		}
-		byte[] contenido = leerBytes(archivo);
+		byte[] contenido;
+		try {
+			contenido = archivo.getBytes();
+		} catch (IOException ex) {
+			throw new ArchivoInvalidoException("No se pudo leer el archivo subido: " + ex.getMessage());
+		}
 		if (!empiezaCon(contenido, FIRMA_ZIP)) {
-			throw new ArchivoInvalidoException(motivoFormato(contenido));
+			throw new ArchivoInvalidoException(empiezaCon(contenido, FIRMA_OLE2)
+					? "El archivo es un Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como .xlsx (Libro de Excel) antes de subirlo."
+					: "El archivo no es un Excel .xlsx ni .xlsm. Si es un .csv o un .txt, ábrelo en Excel y guárdalo como .xlsx antes de subirlo.");
 		}
 		return contenido;
 	}
 
-	/** Qué decirle al usuario cuando el archivo no es OOXML, nombrando el formato que sí parece ser. */
-	private static String motivoFormato(byte[] contenido) {
-		if (empiezaCon(contenido, FIRMA_OLE2)) {
-			return "El archivo es un Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como .xlsx (Libro de Excel) "
-					+ "antes de subirlo.";
-		}
-		return "El archivo no es un Excel .xlsx ni .xlsm. Si es un .csv o un .txt, ábrelo en Excel y guárdalo como "
-				+ ".xlsx antes de subirlo.";
-	}
-
 	private static boolean empiezaCon(byte[] contenido, byte[] firma) {
-		if (contenido.length < firma.length) {
-			return false;
-		}
-		return Arrays.equals(contenido, 0, firma.length, firma, 0, firma.length);
-	}
-
-	private byte[] leerBytes(MultipartFile archivo) {
-		try {
-			return archivo.getBytes();
-		} catch (IOException ex) {
-			throw new ArchivoInvalidoException("No se pudo leer el archivo subido: " + ex.getMessage());
-		}
+		return contenido.length >= firma.length && Arrays.equals(contenido, 0, firma.length, firma, 0, firma.length);
 	}
 }

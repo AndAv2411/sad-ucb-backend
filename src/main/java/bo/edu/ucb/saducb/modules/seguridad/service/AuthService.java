@@ -3,11 +3,20 @@ package bo.edu.ucb.saducb.modules.seguridad.service;
 import bo.edu.ucb.saducb.common.audit.AuditoriaService;
 import bo.edu.ucb.saducb.common.exception.ContrasenaActualIncorrectaException;
 import bo.edu.ucb.saducb.common.exception.ContrasenaSinCambiosException;
+import bo.edu.ucb.saducb.common.exception.CredencialGoogleInvalidaException;
 import bo.edu.ucb.saducb.common.exception.CredencialesInvalidasException;
+import bo.edu.ucb.saducb.common.exception.CuentaGoogleEnConflictoException;
+import bo.edu.ucb.saducb.common.exception.CuentaGoogleNoRegistradaException;
+import bo.edu.ucb.saducb.common.exception.CuentaSinPasswordException;
+import bo.edu.ucb.saducb.common.exception.DominioNoPermitidoException;
 import bo.edu.ucb.saducb.common.exception.EmailYaRegistradoException;
+import bo.edu.ucb.saducb.common.exception.PasswordYaDefinidaException;
 import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
+import bo.edu.ucb.saducb.modules.seguridad.config.GoogleProperties;
 import bo.edu.ucb.saducb.modules.seguridad.dto.CambiarPasswordRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.DefinirPasswordRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.GoogleRegistroRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.LoginRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RefreshRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RegisterRequest;
@@ -22,9 +31,12 @@ import bo.edu.ucb.saducb.security.JwtService;
 import bo.edu.ucb.saducb.security.TipoToken;
 import bo.edu.ucb.saducb.security.TokenGenerado;
 import io.jsonwebtoken.Claims;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,18 +49,30 @@ public class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final AuditoriaService auditoriaService;
+	private final VerificadorGoogle verificadorGoogle;
+	private final GoogleProperties googleProperties;
+
+	/**
+	 * Cuánto puede tener el ID token con el que se confirma definir una contraseña. Google los emite por una hora, pero
+	 * para esto se pide uno recién sacado: es lo que reemplaza a escribir la contraseña actual.
+	 */
+	static final Duration CONFIRMACION_GOOGLE_RECIENTE = Duration.ofMinutes(10);
 
 	public AuthService(
 			UsuarioRepository usuarioRepository,
 			TokenRevocadoRepository tokenRevocadoRepository,
 			PasswordEncoder passwordEncoder,
 			JwtService jwtService,
-			AuditoriaService auditoriaService) {
+			AuditoriaService auditoriaService,
+			VerificadorGoogle verificadorGoogle,
+			GoogleProperties googleProperties) {
 		this.usuarioRepository = usuarioRepository;
 		this.tokenRevocadoRepository = tokenRevocadoRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.auditoriaService = auditoriaService;
+		this.verificadorGoogle = verificadorGoogle;
+		this.googleProperties = googleProperties;
 	}
 
 	@Transactional
@@ -68,10 +92,83 @@ public class AuthService {
 	public TokenResponse login(LoginRequest request) {
 		Usuario usuario = usuarioRepository.findByEmail(request.email())
 				.orElseThrow(() -> new CredencialesInvalidasException("Email o contraseña incorrectos"));
-		if (!usuario.isActivo() || !passwordEncoder.matches(request.password(), usuario.getPasswordHash())) {
+		// Una cuenta que solo entra con Google no tiene contraseña: responde lo mismo que una contraseña equivocada,
+		// para no contarle a nadie cómo entra cada cuenta.
+		if (!usuario.isActivo()
+				|| usuario.getPasswordHash() == null
+				|| !passwordEncoder.matches(request.password(), usuario.getPasswordHash())) {
 			throw new CredencialesInvalidasException("Email o contraseña incorrectos");
 		}
 		return emitirPar(usuario);
+	}
+
+	/**
+	 * Entrar con Google. Tres casos, según lo que ya haya en la base:
+	 *
+	 * <ol>
+	 *   <li>Una cuenta vinculada a esa cuenta de Google (por {@code sub}): entra.
+	 *   <li>Una cuenta con ese correo, todavía sin Google: se vincula y entra, <b>solo si Google es el dueño del
+	 *       correo</b> (ver {@link IdentidadGoogle#correoAutoritativo()}); si no, 409 y que entre con su contraseña.
+	 *   <li>Ninguna: 404 "Cuenta no registrada", con el correo y el nombre, para que el frontend pregunte antes de
+	 *       crearla. Crearla en silencio era el riesgo: quien entra sin querer con su Gmail personal en vez del
+	 *       institucional quedaría con una cuenta vacía, y las invitaciones a proyectos, que van por correo, no le
+	 *       llegarían.
+	 * </ol>
+	 */
+	@Transactional
+	public TokenResponse loginConGoogle(String credencial) {
+		IdentidadGoogle identidad = verificarGoogle(credencial);
+		Usuario usuario = cuentaDe(identidad)
+				.orElseThrow(() -> new CuentaGoogleNoRegistradaException(identidad.email(), identidad.nombre()));
+		return emitirPar(usuario);
+	}
+
+	/**
+	 * Crear la cuenta tras la confirmación. Si entre las dos llamadas la cuenta ya apareció (doble clic, otra pestaña),
+	 * no es un error: entra a la que hay.
+	 */
+	@Transactional
+	public TokenResponse registrarConGoogle(GoogleRegistroRequest request) {
+		IdentidadGoogle identidad = verificarGoogle(request.credential());
+		Optional<Usuario> existente = cuentaDe(identidad);
+		if (existente.isPresent()) {
+			return emitirPar(existente.get());
+		}
+		Usuario usuario = new Usuario();
+		usuario.setNombre(nombreParaLaCuenta(request.nombre(), identidad));
+		usuario.setEmail(identidad.email());
+		usuario.setGoogleSub(identidad.sub());
+		usuario.setRolSistema(RolSistema.USUARIO);
+		usuario.setActivo(true);
+		return emitirPar(usuarioRepository.save(usuario));
+	}
+
+	/**
+	 * Agregarle una contraseña a una cuenta que solo entra con Google, por si un día Google no está disponible.
+	 *
+	 * <p>Pide confirmar con Google en el momento, y no alcanza con estar logueado: si no, con un access token robado se
+	 * podría fijar una contraseña y quedarse con la cuenta para siempre. El token tiene que ser de la misma cuenta de
+	 * Google y recién emitido. No cierra las demás sesiones: no se cambió ninguna credencial, se agregó una.
+	 */
+	@Transactional
+	public void definirPassword(Long usuarioId, DefinirPasswordRequest request) {
+		Usuario usuario = usuarioRepository.findById(usuarioId)
+				.orElseThrow(() -> new UsuarioNoEncontradoException(usuarioId));
+		if (usuario.getPasswordHash() != null) {
+			throw new PasswordYaDefinidaException();
+		}
+		IdentidadGoogle identidad = verificadorGoogle.verificar(request.credential());
+		if (!identidad.sub().equals(usuario.getGoogleSub())) {
+			throw new CredencialGoogleInvalidaException(
+					"Esa no es la cuenta de Google vinculada a tu cuenta. Confirma con " + usuario.getEmail() + ".");
+		}
+		if (identidad.emitidoEn() == null
+				|| identidad.emitidoEn().isBefore(Instant.now().minus(CONFIRMACION_GOOGLE_RECIENTE))) {
+			throw new CredencialGoogleInvalidaException("La confirmación con Google ya no es reciente. Vuelve a confirmar.");
+		}
+		usuario.setPasswordHash(passwordEncoder.encode(request.passwordNueva()));
+		auditoriaService.registrar(
+				"USUARIO_PASSWORD_DEFINIDA", Map.of("usuarioId", usuario.getId(), "trasReseteo", false, "conGoogle", true));
 	}
 
 	/**
@@ -119,6 +216,9 @@ public class AuthService {
 	public void cambiarPassword(Long usuarioId, CambiarPasswordRequest request) {
 		Usuario usuario = usuarioRepository.findById(usuarioId)
 				.orElseThrow(() -> new UsuarioNoEncontradoException(usuarioId));
+		if (usuario.getPasswordHash() == null) {
+			throw new CuentaSinPasswordException();
+		}
 		if (!passwordEncoder.matches(request.passwordActual(), usuario.getPasswordHash())) {
 			throw new ContrasenaActualIncorrectaException();
 		}
@@ -141,6 +241,61 @@ public class AuthService {
 		// no alcanza, y monitorear la mitad de una secuencia tampoco (ISO/IEC 27001 A.8.16).
 		auditoriaService.registrar(
 				"USUARIO_PASSWORD_DEFINIDA", Map.of("usuarioId", usuario.getId(), "trasReseteo", veniaDeUnReseteo));
+	}
+
+	private IdentidadGoogle verificarGoogle(String credencial) {
+		IdentidadGoogle identidad = verificadorGoogle.verificar(credencial);
+		if (!googleProperties.dominioPermitido(identidad.email())) {
+			throw new DominioNoPermitidoException(identidad.email());
+		}
+		return identidad;
+	}
+
+	/** La cuenta de SAD-UCB de esta identidad de Google, vinculándola si hace falta y se puede. */
+	private Optional<Usuario> cuentaDe(IdentidadGoogle identidad) {
+		Optional<Usuario> porGoogle = usuarioRepository.findByGoogleSub(identidad.sub());
+		if (porGoogle.isPresent()) {
+			return porGoogle.map(AuthService::exigirActiva);
+		}
+		Optional<Usuario> porEmail = usuarioRepository.findByEmail(identidad.email());
+		if (porEmail.isEmpty()) {
+			return Optional.empty();
+		}
+		Usuario usuario = exigirActiva(porEmail.get());
+		if (usuario.getGoogleSub() != null) {
+			// El correo es el mismo pero la cuenta de Google es otra: típicamente, una cuenta de Google borrada y vuelta a
+			// crear. No se pisa la vinculación sin que alguien lo decida.
+			throw new CuentaGoogleEnConflictoException(
+					"Tu cuenta de SAD-UCB está vinculada a otra cuenta de Google. Entra con tu contraseña o habla con un "
+							+ "administrador.");
+		}
+		if (!identidad.correoAutoritativo()) {
+			throw new CuentaGoogleEnConflictoException(
+					"Ya hay una cuenta con " + identidad.email() + ". Entra con tu contraseña: este correo no es de Google, "
+							+ "y por seguridad no se vincula solo.");
+		}
+		usuario.setGoogleSub(identidad.sub());
+		auditoriaService.registrarComo(
+				usuario.getId(),
+				"USUARIO_GOOGLE_VINCULADO",
+				Map.of("usuarioId", usuario.getId(), "email", usuario.getEmail()));
+		return Optional.of(usuario);
+	}
+
+	/** Mismo resultado que el login con contraseña: una cuenta desactivada no entra por ningún camino. */
+	private static Usuario exigirActiva(Usuario usuario) {
+		if (!usuario.isActivo()) {
+			throw new CredencialesInvalidasException("Tu cuenta está desactivada. Habla con un administrador.");
+		}
+		return usuario;
+	}
+
+	private static String nombreParaLaCuenta(String elegido, IdentidadGoogle identidad) {
+		String nombre = elegido != null && !elegido.isBlank() ? elegido.strip() : identidad.nombre();
+		if (nombre == null || nombre.isBlank()) {
+			nombre = identidad.email().substring(0, identidad.email().indexOf('@'));
+		}
+		return nombre.length() > 150 ? nombre.substring(0, 150) : nombre;
 	}
 
 	/**

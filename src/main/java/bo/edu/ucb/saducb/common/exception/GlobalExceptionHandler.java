@@ -36,7 +36,7 @@ public class GlobalExceptionHandler {
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
 	// El UNIQUE original sobre el texto exacto y el índice sobre lower(email) de V18.
-	private static final Set<String> CONSTRAINTS_DE_EMAIL = Set.of("usuario_email_key", "usuario_email_lower_key");
+	private static final Set<String> CONSTRAINTS_DE_EMAIL = Set.of("usuario_email_key", "usuario_email_lower_key", "uq_usuario_google_sub");
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ProblemDetail manejarValidacion(MethodArgumentNotValidException ex) {
@@ -68,6 +68,45 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(UsuarioNoEncontradoException.class)
 	public ProblemDetail manejarUsuarioNoEncontrado(UsuarioNoEncontradoException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Usuario no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(GoogleNoDisponibleException.class)
+	public ProblemDetail manejarGoogleNoDisponible(GoogleNoDisponibleException ex) {
+		return problema(HttpStatus.SERVICE_UNAVAILABLE, "Google no disponible", ex.getMessage());
+	}
+
+	@ExceptionHandler(CredencialGoogleInvalidaException.class)
+	public ProblemDetail manejarCredencialGoogleInvalida(CredencialGoogleInvalidaException ex) {
+		return problema(HttpStatus.UNAUTHORIZED, "Credencial de Google inválida", ex.getMessage());
+	}
+
+	// Lleva el correo y el nombre que dio Google: el frontend los usa para preguntar si crear la cuenta.
+	@ExceptionHandler(CuentaGoogleNoRegistradaException.class)
+	public ProblemDetail manejarCuentaGoogleNoRegistrada(CuentaGoogleNoRegistradaException ex) {
+		ProblemDetail problema = problema(HttpStatus.NOT_FOUND, "Cuenta no registrada", ex.getMessage());
+		problema.setProperty("email", ex.getEmail());
+		problema.setProperty("nombre", ex.getNombre());
+		return problema;
+	}
+
+	@ExceptionHandler(CuentaGoogleEnConflictoException.class)
+	public ProblemDetail manejarCuentaGoogleEnConflicto(CuentaGoogleEnConflictoException ex) {
+		return problema(HttpStatus.CONFLICT, "Cuenta existente", ex.getMessage());
+	}
+
+	@ExceptionHandler(DominioNoPermitidoException.class)
+	public ProblemDetail manejarDominioNoPermitido(DominioNoPermitidoException ex) {
+		return problema(HttpStatus.FORBIDDEN, "Dominio no permitido", ex.getMessage());
+	}
+
+	@ExceptionHandler(CuentaSinPasswordException.class)
+	public ProblemDetail manejarCuentaSinPassword(CuentaSinPasswordException ex) {
+		return problema(HttpStatus.CONFLICT, "Cuenta sin contraseña", ex.getMessage());
+	}
+
+	@ExceptionHandler(PasswordYaDefinidaException.class)
+	public ProblemDetail manejarPasswordYaDefinida(PasswordYaDefinidaException ex) {
+		return problema(HttpStatus.CONFLICT, "Contraseña ya definida", ex.getMessage());
 	}
 
 	@ExceptionHandler(EmailYaRegistradoException.class)
@@ -124,6 +163,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(TransicionInvalidaException.class)
 	public ProblemDetail manejarTransicionInvalida(TransicionInvalidaException ex) {
 		return problema(HttpStatus.CONFLICT, "Transición inválida", ex.getMessage());
+	}
+
+	@ExceptionHandler(VersionEvidenciaException.class)
+	public ProblemDetail manejarVersionEvidencia(VersionEvidenciaException ex) {
+		return problema(HttpStatus.CONFLICT, "Versión no disponible", ex.getMessage());
 	}
 
 	@ExceptionHandler(MpaBloqueadoException.class)
@@ -202,6 +246,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Sin riesgos evaluados", ex.getMessage());
 	}
 
+	@ExceptionHandler(ConsultaIaEnCursoException.class)
+	public ProblemDetail manejarConsultaIaEnCurso(ConsultaIaEnCursoException ex) {
+		return problema(HttpStatus.CONFLICT, "Consulta en curso", ex.getMessage());
+	}
+
 	@ExceptionHandler(BaseConocimientoVaciaException.class)
 	public ProblemDetail manejarBaseConocimientoVacia(BaseConocimientoVaciaException ex) {
 		return problema(HttpStatus.CONFLICT, "Base de conocimientos vacía", ex.getMessage());
@@ -220,6 +269,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(MuestreoNoEncontradoException.class)
 	public ProblemDetail manejarMuestreoNoEncontrado(MuestreoNoEncontradoException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Muestreo no encontrado", ex.getMessage());
+	}
+
+	@ExceptionHandler(SinSorteoException.class)
+	public ProblemDetail manejarSinSorteo(SinSorteoException ex) {
+		return problema(HttpStatus.CONFLICT, "Sin sorteo", ex.getMessage());
 	}
 
 	@ExceptionHandler(MuestreoConfiguracionInvalidaException.class)

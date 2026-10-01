@@ -61,6 +61,18 @@ public class Evidencia {
 	@Column(name = "eliminado_por")
 	private Long eliminadoPor;
 
+	/** 1 para el archivo original; cada versión nueva suma uno (V38). */
+	@Column(name = "version", nullable = false)
+	private short version = 1;
+
+	/** La versión que esta reemplaza; {@code null} en la original. */
+	@Column(name = "anterior_id")
+	private Long anteriorId;
+
+	/** No nulo: hay una versión más nueva. Deja de listarse, pero se descarga desde el historial. */
+	@Column(name = "reemplazada_en")
+	private OffsetDateTime reemplazadaEn;
+
 	@PrePersist
 	void alCrear() {
 		subidoEn = OffsetDateTime.now();

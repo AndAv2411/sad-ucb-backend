@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import java.util.List;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
@@ -29,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * El programa de auditoría de 5.1 (Figura 35): un CRUD de procedimientos, con los vínculos a 4.3, a los ciclos y a
+ * El programa de auditoría de 5.3, Planificación detallada (Figura 35; era la 5.1 hasta V36): un CRUD de procedimientos, con los vínculos a 4.3, a los ciclos y a
  * los miembros <b>restringidos al mismo proyecto</b>, y la justificación obligatoria al aceptar una sugerencia de IA.
  */
 @Import(TestcontainersConfiguration.class)
@@ -68,18 +69,22 @@ class ProcedimientoControllerTest {
 
 		crear(e, """
 				{"procedimiento":"  Confirmación externa de saldos a la fecha de corte  ","riesgoId":%d,"cicloId":%d,\
-				"asercion":"EXISTENCIA","responsableId":%d,"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505"}"""
-				.formatted(riesgoId, cicloId, e.usuarioId()))
+				"aserciones":["VALORACION","EXISTENCIA","EXISTENCIA"],"responsable":" Luis Quispe · Auditor junior ","referenciaPapelTrabajo":"C-1",\
+				"referenciaNia":"NIA 505"}"""
+				.formatted(riesgoId, cicloId))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.procedimiento").value("Confirmación externa de saldos a la fecha de corte"))
 				.andExpect(jsonPath("$.riesgoDescripcion").value("Ventas registradas sin documento de respaldo"))
 				.andExpect(jsonPath("$.cicloNombre").value("Ventas y cuentas por cobrar"))
-				.andExpect(jsonPath("$.responsableNombre").value("Usuario Programa"))
-				.andExpect(jsonPath("$.asercion").value("EXISTENCIA"))
+				.andExpect(jsonPath("$.responsable").value("Luis Quispe · Auditor junior"))
+				// Varias aserciones (V35): en el orden del enum y sin repetir.
+				.andExpect(jsonPath("$.aserciones.length()").value(2))
+				.andExpect(jsonPath("$.aserciones[0]").value("EXISTENCIA"))
+				.andExpect(jsonPath("$.aserciones[1]").value("VALORACION"))
 				.andExpect(jsonPath("$.referenciaPapelTrabajo").value("C-1"))
 				.andExpect(jsonPath("$.sugeridoPorIa").value(false));
 
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", bearer(e)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1));
 	}
@@ -106,21 +111,38 @@ class ProcedimientoControllerTest {
 		crear(e, "{\"procedimiento\":\"x x x\",\"cicloId\":%d}".formatted(cicloAjeno))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("cicloId:")));
-		crear(e, "{\"procedimiento\":\"x x x\",\"responsableId\":%d}".formatted(otro.usuarioId()))
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("responsableId:")));
 	}
 
+	// El responsable es texto desde V34: normalmente alguien del equipo de 2.1, que puede no tener cuenta en el
+	// sistema. No se valida contra los miembros; solo el largo de la columna.
 	@Test
-	void soloExisteEnLaSubFase51() throws Exception {
+	void elResponsableEsTextoLibreConTope() throws Exception {
 		Escenario e = armar();
-		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/procedimientos")
-						.header("Authorization", bearer(e))
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"procedimiento\":\"Algo\"}"))
-				.andExpect(status().isBadRequest());
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("4.3") + "/procedimientos").header("Authorization", bearer(e)))
-				.andExpect(status().isBadRequest());
+		crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"Ana Pérez · Auditora externa\"}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.responsable").value("Ana Pérez · Auditora externa"));
+		crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"   \"}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.responsable").value(Matchers.nullValue()));
+		crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"%s\"}".formatted("x".repeat(261)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("responsable:")));
+	}
+
+	// Desde V36 (2026-09-30) el programa es la 5.3, Planificación detallada: la 5.1 es ahora «Asuntos clave de
+	// auditoría» y tampoco lo tiene.
+	@Test
+	void soloExisteEnLaSubFase53() throws Exception {
+		Escenario e = armar();
+		for (String otra : List.of("4.3", "5.1")) {
+			mockMvc.perform(post("/api/v1/fases/" + e.fase(otra) + "/procedimientos")
+							.header("Authorization", bearer(e))
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"procedimiento\":\"Algo\"}"))
+					.andExpect(status().isBadRequest());
+			mockMvc.perform(get("/api/v1/fases/" + e.fase(otra) + "/procedimientos").header("Authorization", bearer(e)))
+					.andExpect(status().isBadRequest());
+		}
 	}
 
 	// Aceptar una sugerencia de la IA exige justificarla; la marca y la justificación quedan al editar.
@@ -160,7 +182,7 @@ class ProcedimientoControllerTest {
 				.andExpect(status().isOk());
 		editar(e, id, "{\"procedimiento\":\"Pisaría la primera\",\"version\":\"%s\"}".formatted(version))
 				.andExpect(status().isConflict());
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", bearer(e)))
 				.andExpect(jsonPath("$[0].procedimiento").value("Primera edición"));
 	}
 
@@ -173,7 +195,7 @@ class ProcedimientoControllerTest {
 				.andExpect(status().isCreated());
 		mockMvc.perform(delete("/api/v1/riesgos/" + riesgoId).header("Authorization", bearer(e)))
 				.andExpect(status().isNoContent());
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", bearer(e)))
 				.andExpect(jsonPath("$[0].procedimiento").value("Sigue en el programa"))
 				.andExpect(jsonPath("$[0].riesgoId").value(Matchers.nullValue()));
 	}
@@ -185,7 +207,7 @@ class ProcedimientoControllerTest {
 		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
 		mockMvc.perform(delete("/api/v1/procedimientos/" + id).header("Authorization", bearer(e)))
 				.andExpect(status().isNoContent());
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", bearer(e)))
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", bearer(e)))
 				.andExpect(jsonPath("$.length()").value(0));
 	}
 
@@ -196,7 +218,7 @@ class ProcedimientoControllerTest {
 		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
 		String ajeno = "Bearer " + token(crearUsuario().getEmail());
 
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", ajeno))
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", ajeno))
 				.andExpect(status().isForbidden());
 		mockMvc.perform(put("/api/v1/procedimientos/" + id)
 						.header("Authorization", ajeno)
@@ -213,7 +235,7 @@ class ProcedimientoControllerTest {
 	// ------------------------------------------------------------------------------------------------------------
 
 	private ResultActions crear(Escenario e, String json) throws Exception {
-		return mockMvc.perform(post("/api/v1/fases/" + e.fase("5.1") + "/procedimientos")
+		return mockMvc.perform(post("/api/v1/fases/" + e.fase("5.3") + "/procedimientos")
 				.header("Authorization", bearer(e))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(json));

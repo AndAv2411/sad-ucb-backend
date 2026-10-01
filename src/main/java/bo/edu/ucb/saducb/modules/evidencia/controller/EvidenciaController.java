@@ -82,6 +82,34 @@ public class EvidenciaController {
 				.body(descarga.contenido());
 	}
 
+	@PostMapping(value = "/api/v1/evidencias/{id}/versiones", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication)")
+	@Operation(
+			summary = "Subir una versión nueva de una evidencia",
+			description = "V38 (auditoría, 2026-09-30). Cualquier miembro del proyecto, aunque el archivo lo haya subido "
+					+ "otro. Multipart: archivo + descripcion opcional (sin ella se conserva la de la versión anterior). "
+					+ "La nueva hereda sub-fase, contexto y ciclo, y reemplaza a la vigente, que sale del listado pero "
+					+ "queda en GET /evidencias/{id}/versiones. 409 «Versión no disponible» si la evidencia ya fue "
+					+ "reemplazada o no admite versiones (población del muestreo, MPA); 409 si la fase está revisada o "
+					+ "aprobada. Avisa a quien subió la anterior y queda en la bitácora (EVIDENCIA_NUEVA_VERSION).")
+	public EvidenciaResponse subirNuevaVersion(
+			@PathVariable Long id,
+			@RequestParam("archivo") MultipartFile archivo,
+			@RequestParam(required = false) String descripcion,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return evidenciaService.subirNuevaVersion(id, archivo, descripcion, principal.getUsuario().getId());
+	}
+
+	@GetMapping("/api/v1/evidencias/{id}/versiones")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication)")
+	@Operation(
+			summary = "Historial de versiones de una evidencia",
+			description = "De la vigente a la original, sin las borradas. Cada una se descarga con su propio id.")
+	public List<EvidenciaResponse> versiones(@PathVariable Long id) {
+		return evidenciaService.versiones(id);
+	}
+
 	@DeleteMapping("/api/v1/evidencias/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize("@proyectoSecurity.esMiembroDeEvidencia(#id, authentication) "
@@ -90,7 +118,8 @@ public class EvidenciaController {
 			summary = "Borrar una evidencia",
 			description = "Solo quien la subió puede borrarla — 403 para cualquier otro miembro del proyecto, "
 					+ "incluido un revisor. Es borrado lógico: la fila y el archivo original se conservan, la "
-					+ "evidencia solo deja de aparecer en el listado y de poder descargarse.")
+					+ "evidencia solo deja de aparecer en el listado y de poder descargarse. Con versiones (V38) se "
+					+ "borra la vigente y la anterior vuelve a serlo; borrar una ya reemplazada da 409.")
 	public void eliminar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		// El 204 no lleva cuerpo: se descarta a propósito lo que devuelve el servicio (EvidenciaResponse), que
 		// existe solo para que @Auditable pueda registrar el proyectoId — ver el javadoc de eliminar().

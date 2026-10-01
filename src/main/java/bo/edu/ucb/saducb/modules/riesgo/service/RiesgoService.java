@@ -1,5 +1,8 @@
 package bo.edu.ucb.saducb.modules.riesgo.service;
 
+import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
+import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
+import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.common.exception.RiesgoNoEncontradoException;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import bo.edu.ucb.saducb.modules.riesgo.dto.CeldaMapaCalor;
@@ -24,13 +27,21 @@ public class RiesgoService {
 
 	private final RiesgoRepository riesgoRepository;
 	private final FaseService faseService;
+	private final FaseRepository faseRepository;
+	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 
 	@PersistenceContext
 	private EntityManager entityManager;
 
-	public RiesgoService(RiesgoRepository riesgoRepository, FaseService faseService) {
+	public RiesgoService(
+			RiesgoRepository riesgoRepository,
+			FaseService faseService,
+			FaseRepository faseRepository,
+			CicloAuditoriaRepository cicloAuditoriaRepository) {
 		this.riesgoRepository = riesgoRepository;
 		this.faseService = faseService;
+		this.faseRepository = faseRepository;
+		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 	}
 
 	@Transactional(readOnly = true)
@@ -42,7 +53,8 @@ public class RiesgoService {
 
 	@Transactional
 	public RiesgoResponse crear(Long faseId, RiesgoRequest request) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
+		validarCiclo(faseId, request.cicloId());
 		Riesgo r = new Riesgo();
 		r.setFaseId(faseId);
 		// Solo al crear: al editar, copiarCampos no la toca y el riesgo conserva su procedencia.
@@ -60,11 +72,12 @@ public class RiesgoService {
 	@Transactional
 	public RiesgoResponse actualizar(Long riesgoId, RiesgoRequest request) {
 		Riesgo r = obtenerRiesgo(riesgoId);
-		faseService.validarNoAprobada(r.getFaseId());
+		faseService.registrarEdicion(r.getFaseId());
 		if (request.version() != null && !Objects.equals(request.version(), r.getActualizadoEn())) {
 			throw new OptimisticLockingFailureException(
 					"La versión enviada para el riesgo " + riesgoId + " no coincide con la actual.");
 		}
+		validarCiclo(r.getFaseId(), request.cicloId());
 		r.setJustificacionAceptacion(JustificacionAceptacion.alEditar(
 				r.isSugeridoPorIa(), r.getJustificacionAceptacion(), request.justificacionAceptacion()));
 		copiarCampos(r, request);
@@ -76,14 +89,20 @@ public class RiesgoService {
 	@Transactional
 	public void eliminar(Long riesgoId) {
 		Riesgo r = obtenerRiesgo(riesgoId);
-		faseService.validarNoAprobada(r.getFaseId());
+		faseService.registrarEdicion(r.getFaseId());
 		riesgoRepository.delete(r);
 	}
 
 	@Transactional(readOnly = true)
 	public List<CeldaMapaCalor> mapaCalor(Long faseId) {
+		return mapaCalor(faseId, null);
+	}
+
+	/** @param cicloId solo los riesgos de ese ciclo; null, todos */
+	@Transactional(readOnly = true)
+	public List<CeldaMapaCalor> mapaCalor(Long faseId, Long cicloId) {
 		Map<String, Long> conteos = new HashMap<>();
-		for (ConteoCelda c : riesgoRepository.contarPorCelda(faseId)) {
+		for (ConteoCelda c : riesgoRepository.contarPorCelda(faseId, cicloId)) {
 			conteos.put(c.impacto() + "-" + c.probabilidad(), c.cantidad());
 		}
 		List<CeldaMapaCalor> grilla = new java.util.ArrayList<>();
@@ -98,7 +117,7 @@ public class RiesgoService {
 
 	private void copiarCampos(Riesgo r, RiesgoRequest request) {
 		r.setDescripcion(request.descripcion());
-		r.setCategoria(request.categoria());
+		r.setCicloId(request.cicloId());
 		r.setManejoRiesgo(request.manejoRiesgo());
 		r.setImpacto(request.impacto());
 		r.setProbabilidad(request.probabilidad());
@@ -107,6 +126,20 @@ public class RiesgoService {
 		r.setReferenciaNia(request.referenciaNia());
 		r.setRiesgoControl(request.riesgoControl());
 		r.setRiesgoDeteccion(request.riesgoDeteccion());
+	}
+
+	/** El ciclo tiene que ser del proyecto de la sub-fase: si no, se podría leer el nombre de un ciclo ajeno. */
+	private void validarCiclo(Long faseId, Long cicloId) {
+		if (cicloId == null) {
+			return;
+		}
+		Long proyectoId = faseRepository.findById(faseId).map(f -> f.getProyectoId()).orElse(null);
+		boolean delProyecto = cicloAuditoriaRepository.findById(cicloId)
+				.map(c -> c.getProyectoId().equals(proyectoId))
+				.orElse(false);
+		if (!delProyecto) {
+			throw new CampoInvalidoException("cicloId", "no es un ciclo de este proyecto");
+		}
 	}
 
 	private Riesgo obtenerRiesgo(Long id) {

@@ -235,7 +235,16 @@ class ConocimientoControllerTest {
 		String tokenRevisor = token(revisor.getEmail());
 
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor));
+		// V37: el revisor revisa y el socio aprueba.
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/revisar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+		Usuario socio = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + token(socio.getEmail())))
+				.andExpect(status().isOk());
 
 		String body = """
 				{"actividadPrincipal":"x","estructuraPropiedad":"y","principalesClientes":"z"}""";

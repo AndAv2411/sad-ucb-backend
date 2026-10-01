@@ -4,7 +4,7 @@ import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 
 /**
  * Por qué se aceptó una sugerencia de la IA (pedido del usuario, 2026-09-28). La misma regla para los riesgos de 4.3
- * y los procedimientos de 5.1:
+ * y los procedimientos de 5.3:
  *
  * <ul>
  *   <li>Al <b>crear</b> con {@code sugeridoPorIa = true} es obligatoria: aceptar no es un clic, es un juicio escrito

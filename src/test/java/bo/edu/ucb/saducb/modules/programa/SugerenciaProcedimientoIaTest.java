@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * Sugerencias de procedimientos con IA (5.1) contra el servicio de IA falso. Lo que se fija: qué riesgos se consultan
+ * Sugerencias de procedimientos con IA (5.3) contra el servicio de IA falso. Lo que se fija: qué riesgos se consultan
  * y en qué orden, que salen enmascarados y vuelven restituidos, que una sugerencia para un riesgo no enviado se
  * descarta, y que nada se guarda.
  */
@@ -121,8 +121,8 @@ class SugerenciaProcedimientoIaTest {
 				.andExpect(jsonPath("$.sugerencias[0].procedimiento").value("Confirmar saldos de clientes de " + RAZON_SOCIAL))
 				.andExpect(jsonPath("$.sugerencias[0].justificacion").value(RAZON_SOCIAL + " no confirma saldos."))
 				.andExpect(jsonPath("$.sugerencias[0].riesgoDescripcion").value("Ventas de Distribuidora Illimani sin respaldo"))
-				.andExpect(jsonPath("$.sugerencias[0].asercion").value("EXISTENCIA"))
-				.andExpect(jsonPath("$.sugerencias[1].asercion").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.sugerencias[0].aserciones[0]").value("EXISTENCIA"))
+				.andExpect(jsonPath("$.sugerencias[1].aserciones").isEmpty())
 				.andExpect(jsonPath("$.riesgosConsultados.length()").value(4))
 				.andExpect(jsonPath("$.riesgosSinConsultar").value(1));
 
@@ -137,7 +137,7 @@ class SugerenciaProcedimientoIaTest {
 		assertThat(registro).hasSize(1);
 		assertThat(registro.getFirst().getTipoConsulta()).isEqualTo("SUGERENCIA_PROCEDIMIENTO");
 
-		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.1") + "/procedimientos").header("Authorization", "Bearer " + e.token()))
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.length()").value(1));
 	}
 
@@ -175,12 +175,16 @@ class SugerenciaProcedimientoIaTest {
 		assertThat(IA.peticiones()).isEmpty();
 	}
 
+	// El 503 también libera la sub-fase (ConsultasIaEnCurso): la consulta siguiente no recibe "Consulta en curso".
 	@Test
-	void servicioCaidoDevuelve503() throws Exception {
+	void servicioCaidoDevuelve503YLiberaLaSubFase() throws Exception {
 		Escenario e = armar();
 		crearRiesgo(e, "Un riesgo", 3, 3);
 		IA.responder(RUTA, 500, "{}");
 		sugerir(e).andExpect(status().isServiceUnavailable());
+		IA.responder(RUTA, 200, """
+				{"sugerencias": [], "fragmentos": [], "modelo": "m", "prompt_usado": "p", "respuesta_modelo": {}}""");
+		sugerir(e).andExpect(status().isOk());
 	}
 
 	@Test
@@ -195,7 +199,7 @@ class SugerenciaProcedimientoIaTest {
 	// ------------------------------------------------------------------------------------------------------------
 
 	private ResultActions sugerir(Escenario e) throws Exception {
-		return mockMvc.perform(post("/api/v1/fases/" + e.fase("5.1") + "/procedimientos/sugerencias-ia")
+		return mockMvc.perform(post("/api/v1/fases/" + e.fase("5.3") + "/procedimientos/sugerencias-ia")
 				.header("Authorization", "Bearer " + e.token()));
 	}
 
@@ -211,7 +215,7 @@ class SugerenciaProcedimientoIaTest {
 	}
 
 	private void crearProcedimiento(Escenario e, String texto, Long riesgoId) throws Exception {
-		mockMvc.perform(post("/api/v1/fases/" + e.fase("5.1") + "/procedimientos")
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("5.3") + "/procedimientos")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"procedimiento\":\"%s\",\"riesgoId\":%d}".formatted(texto, riesgoId)))

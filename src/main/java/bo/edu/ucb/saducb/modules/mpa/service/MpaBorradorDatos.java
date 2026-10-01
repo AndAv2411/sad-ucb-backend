@@ -27,7 +27,7 @@ public record MpaBorradorDatos(
 		Materialidad materialidad,
 		List<MaterialidadEspecifica> cuentasMateriales,
 		List<Riesgo> riesgos,
-		/** El programa de auditoría de 5.1 (2026-09-29), con los nombres ya resueltos. */
+		/** El programa de auditoría de 5.3 (2026-09-29), con los nombres ya resueltos. */
 		List<ProcedimientoResponse> procedimientos,
 		long cantidadCuestionarios,
 		List<FlujogramaAnexo> flujogramas,

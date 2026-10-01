@@ -61,6 +61,14 @@ public class AuditoriaService {
 	}
 
 	/** Detalle de un solo par, que es el caso más común. */
+	/**
+	 * Para lo que pasa antes de que haya sesión —entrar con Google—, donde el contexto de seguridad todavía no tiene a
+	 * nadie: el autor se indica a mano.
+	 */
+	public void registrarComo(Long usuarioId, String accion, Map<String, Object> detalle) {
+		auditoriaLogRepository.save(new AuditoriaLog(usuarioId, null, accion, aJson(detalle)));
+	}
+
 	public void registrar(String accion, String clave, Object valor) {
 		Map<String, Object> detalle = new LinkedHashMap<>();
 		detalle.put(clave, valor);

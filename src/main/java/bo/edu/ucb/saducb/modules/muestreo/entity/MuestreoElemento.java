@@ -31,8 +31,16 @@ public class MuestreoElemento {
 	@Column(name = "tipo", length = 20, nullable = false)
 	private TipoMuestreoElemento tipo;
 
+	/** El número de registro de IDEA: la posición en la población (V39). */
+	@Column(name = "posicion")
+	private Integer posicion;
+
+	/** El n.º que traía el Excel, para ubicarlo en el archivo. */
 	@Column(name = "numero_registro")
 	private Integer numeroRegistro;
+
+	@Column(name = "codigo", length = 50)
+	private String codigo;
 
 	@Column(name = "cliente", length = 200)
 	private String cliente;
@@ -40,11 +48,14 @@ public class MuestreoElemento {
 	@Column(name = "saldo", precision = 16, scale = 2)
 	private BigDecimal saldo;
 
-	public MuestreoElemento(Long muestreoId, TipoMuestreoElemento tipo, Integer numeroRegistro, String cliente, BigDecimal saldo) {
+	/** Copia el registro tal como está en la población: la muestra no cambia si después se reimporta otra. */
+	public MuestreoElemento(Long muestreoId, TipoMuestreoElemento tipo, PoblacionElemento registro) {
 		this.muestreoId = muestreoId;
 		this.tipo = tipo;
-		this.numeroRegistro = numeroRegistro;
-		this.cliente = cliente;
-		this.saldo = saldo;
+		this.posicion = registro.getPosicion();
+		this.numeroRegistro = registro.getNumeroFila();
+		this.codigo = registro.getCodigo();
+		this.cliente = registro.getCliente();
+		this.saldo = registro.getSaldo();
 	}
 }

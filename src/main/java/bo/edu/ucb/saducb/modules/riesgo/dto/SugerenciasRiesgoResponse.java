@@ -25,7 +25,9 @@ public record SugerenciasRiesgoResponse(
 	/** Los mismos campos que el alta de un riesgo, más la justificación, que se muestra y no se guarda. */
 	public record Sugerencia(
 			String descripcion,
-			String categoria,
+			/** El ciclo del proyecto que eligió la IA; null si no eligió ninguno o el proyecto no tiene ciclos. */
+			Long cicloId,
+			String cicloNombre,
 			Short impacto,
 			Short probabilidad,
 			String referenciaNia,

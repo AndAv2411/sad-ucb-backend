@@ -117,6 +117,7 @@ class HttpIaClient implements IaClient {
 		cuerpo.put("maximo", solicitud.maximo());
 		cuerpo.put("top_k", solicitud.topK());
 		cuerpo.put("contexto", solicitud.contexto());
+		cuerpo.put("ciclos", solicitud.ciclos());
 
 		Map<?, ?> respuesta = consultar("/ia/sugerir-riesgos", cuerpo);
 		try {

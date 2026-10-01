@@ -2,40 +2,48 @@ package bo.edu.ucb.saducb.modules.muestreo.controller;
 
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionResponse;
-import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoElementoResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoCrearRequest;
+import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoResumenResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.ObservacionesResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PartidasEspecificasRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionPaginadaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
-import bo.edu.ucb.saducb.modules.muestreo.dto.RevisionPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.ResultadoMuestreoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.service.MuestreoService;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * Sub-fase 4.2 (V39): muestreo aleatorio simple de registros, reproducible por semilla, como el "Random Record Sampling"
+ * de IDEA. Varios muestreos por sub-fase, uno por población.
+ */
 @RestController
-@RequestMapping("/api/v1/fases/{id}/muestreo")
-@Tag(name = "Muestreo", description = "Fase 4.2: muestreo de auditoría")
+@Tag(name = "Muestreo", description = "Muestreo aleatorio simple de registros por semilla (sub-fase 4.2), uno por población")
 @SecurityRequirement(name = "bearerAuth")
-@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
 public class MuestreoController {
 
 	private final MuestreoService muestreoService;
@@ -44,115 +52,169 @@ public class MuestreoController {
 		this.muestreoService = muestreoService;
 	}
 
-	@PostMapping(value = "/poblacion/vista-previa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-	@Operation(
-			summary = "Vista previa cruda del Excel de población",
-			description = "Una tanda de 30 filas, todas las columnas, sin persistir nada. Para que el usuario elija fila de encabezado y "
-					+ "columnas. desdeFila (opcional, 1-based) es la primera de la tanda: sirve para seguir buscando el encabezado en una "
-					+ "planilla con carátula. La respuesta acota la tanda con desdeFila/hastaFila/totalFilas. Trae además las hojas visibles "
-					+ "del libro (hojas: [{indice, nombre}]) y la previsualizada (hoja). hoja es opcional: sin ella se usa la primera "
-					+ "visible; una que no existe o está oculta da 400. Se aceptan .xlsx y .xlsm, comprobados por su contenido y no por el "
-					+ "tipo MIME que declare el cliente.")
-	public PoblacionVistaPreviaResponse vistaPrevia(
-			@PathVariable Long id,
-			@RequestParam MultipartFile archivo,
-			@RequestParam(required = false) Integer hoja,
-			@RequestParam(required = false) Integer desdeFila) {
-		return muestreoService.subirPoblacionVistaPrevia(archivo, hoja, desdeFila);
+	// --- Por sub-fase -------------------------------------------------------------------------------
+
+	@GetMapping("/api/v1/fases/{id}/muestreos")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(summary = "Los muestreos de la sub-fase", description = "En el orden en que se crearon. Vacía si no hay ninguno.")
+	public List<MuestreoResumenResponse> listar(@PathVariable Long id) {
+		return muestreoService.listar(id);
 	}
 
-	@PostMapping(value = "/poblacion", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@PostMapping("/api/v1/fases/{id}/muestreos")
 	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(summary = "Crear un muestreo", description = "Solo con el nombre (\"Cuentas por cobrar\"). 409 con la fase revisada o aprobada.")
+	public MuestreoConfiguracionResponse crear(@PathVariable Long id, @Valid @RequestBody MuestreoCrearRequest request) {
+		return muestreoService.crear(id, request.nombre());
+	}
+
+	@PostMapping(value = "/api/v1/fases/{id}/muestreos/vista-previa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(
+			summary = "Vista previa cruda del Excel de población",
+			description = "No guarda nada: devuelve las hojas visibles y hasta 30 filas desde `desdeFila` (1-based), para "
+					+ "elegir la fila del encabezado y las columnas antes de importar.")
+	public PoblacionVistaPreviaResponse vistaPrevia(
+			@PathVariable Long id,
+			@RequestParam("archivo") MultipartFile archivo,
+			@RequestParam(required = false) Integer hoja,
+			@RequestParam(required = false) Integer desdeFila) {
+		return muestreoService.vistaPrevia(archivo, hoja, desdeFila);
+	}
+
+	// --- Por muestreo -------------------------------------------------------------------------------
+
+	@GetMapping("/api/v1/muestreos/{id}")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(summary = "Ver un muestreo: población, ficha, parámetros del sorteo y si hay un sorteo vigente")
+	public MuestreoConfiguracionResponse obtener(@PathVariable Long id) {
+		return muestreoService.obtenerConfiguracion(id);
+	}
+
+	@PutMapping("/api/v1/muestreos/{id}")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(
+			summary = "Guardar nombre, ficha y parámetros del sorteo",
+			description = "Parámetros de IDEA: `tamanoMuestra`, `semilla` (null = se genera al sortear), `registroDesde`/"
+					+ "`registroHasta` (null = toda la población) y `permitirDuplicados`. Cambiar un parámetro deja sin efecto "
+					+ "el sorteo vigente; cambiar la ficha, no. 409 si `version` no coincide.")
+	public MuestreoConfiguracionResponse actualizar(@PathVariable Long id, @Valid @RequestBody MuestreoConfiguracionRequest request) {
+		return muestreoService.actualizarConfiguracion(id, request);
+	}
+
+	@DeleteMapping("/api/v1/muestreos/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(summary = "Borrar un muestreo", description = "Con su población y su muestra. El Excel importado queda en las evidencias.")
+	public void eliminar(@PathVariable Long id) {
+		muestreoService.eliminar(id);
+	}
+
+	@PostMapping(value = "/api/v1/muestreos/{id}/poblacion", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
 	@Operation(
 			summary = "Importar la población",
-			description = "Reemplazo completo. También guarda el archivo original como evidencia. hoja (opcional) es el indice que "
-					+ "devolvió la vista previa: sin ella se usa la primera hoja visible, igual que en la vista previa. colSaldo es "
-					+ "obligatoria; colNumeroFila, colCodigo y colCliente son opcionales (sin colNumeroFila se usa el número de fila "
-					+ "del Excel). Se omiten, y se informan en la respuesta, los clientes sin saldo y las filas que no identifican a "
-					+ "nadie (totales). Los saldos escritos como texto aceptan 2.181,61 y 2,181.61; un guion o paréntesis es negativo. "
-					+ "Se aceptan .xlsx y .xlsm, comprobados por su contenido y no por el tipo MIME que declare el cliente.")
-	public PoblacionResumenResponse subirPoblacion(
+			description = "Reemplazo completo: borra la población anterior, las partidas específicas y el sorteo. Las cuatro "
+					+ "columnas son opcionales, el saldo también (un registro sin saldo se importa y puede salir sorteado), "
+					+ "pero hace falta al menos una. Los registros se numeran 1..N en el orden del archivo: ese es el "
+					+ "número de registro del sorteo.")
+	public PoblacionResumenResponse importarPoblacion(
 			@PathVariable Long id,
-			@RequestParam MultipartFile archivo,
+			@RequestParam("archivo") MultipartFile archivo,
 			@RequestParam(required = false) String nombrePoblacion,
 			@RequestParam(required = false) Integer hoja,
 			@RequestParam int filaHeader,
 			@RequestParam(required = false) Integer colNumeroFila,
 			@RequestParam(required = false) Integer colCodigo,
 			@RequestParam(required = false) Integer colCliente,
-			@RequestParam int colSaldo,
+			@RequestParam(required = false) Integer colSaldo,
 			@AuthenticationPrincipal CustomUserDetails principal) {
-		return muestreoService.subirPoblacion(
-				id, archivo, nombrePoblacion, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo, principal.getUsuario().getId());
+		return muestreoService.importarPoblacion(
+				id, archivo, nombrePoblacion, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo,
+				principal.getUsuario().getId());
 	}
 
-	@GetMapping("/poblacion")
-	@Operation(summary = "Vista previa paginada de la población importada, con totales")
+	@GetMapping("/api/v1/muestreos/{id}/poblacion")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(summary = "La población importada, paginada por número de registro")
 	public PoblacionPaginadaResponse obtenerPoblacion(@PathVariable Long id, Pageable pageable) {
 		return muestreoService.obtenerPoblacion(id, pageable);
 	}
 
-	@PostMapping("/partidas-especificas")
+	@PostMapping("/api/v1/muestreos/{id}/partidas-especificas")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@Operation(summary = "Marcar partidas específicas", description = "Reemplazo completo del conjunto seleccionado, identificación manual del auditor.")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(
+			summary = "Marcar partidas específicas",
+			description = "Reemplazo completo del conjunto. Se examinan enteras y no entran al sorteo; deja sin efecto el sorteo vigente.")
 	public void actualizarPartidasEspecificas(@PathVariable Long id, @Valid @RequestBody PartidasEspecificasRequest request) {
 		muestreoService.actualizarPartidasEspecificas(id, request);
 	}
 
-	@GetMapping
+	@GetMapping("/api/v1/muestreos/{id}/observaciones")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
 	@Operation(
-			summary = "Ver el cuestionario de configuración del muestreo",
-			description = "Trae la población importada, lo que contestó el auditor, el cálculo derivado (calculo: riesgo de "
-					+ "aceptación incorrecta, factor de confiabilidad, factor de expansión, intervalo y tamaño) y la corrida ya "
-					+ "ejecutada (ejecucion), si la hay. calculo es null mientras falte materialidad o riesgo.")
-	public MuestreoConfiguracionResponse obtenerConfiguracion(@PathVariable Long id) {
-		return muestreoService.obtenerConfiguracion(id);
+			summary = "Resumen de las observaciones sobre la población",
+			description = "Cuántos registros cumple cada regla: saldo sobre la materialidad de ejecución de 4.1, sin saldo, "
+					+ "negativo, en cero y código repetido. El detalle está en `/observaciones.txt`.")
+	public ObservacionesResponse observaciones(@PathVariable Long id) {
+		return muestreoService.observaciones(id);
 	}
 
-	@PutMapping
-	@Operation(
-			summary = "Guardar el cuestionario de configuración del muestreo",
-			description = "Cuatro decisiones del auditor: materialidad de ejecución, incorrección esperada, riesgo de "
-					+ "incorrección material y si hay otros procedimientos sustantivos. El factor de confiabilidad ya no se "
-					+ "teclea: se deriva del riesgo (NIA 530). Guardar invalida la muestra ya ejecutada.")
-	public MuestreoConfiguracionResponse actualizarConfiguracion(
-			@PathVariable Long id, @Valid @RequestBody MuestreoConfiguracionRequest request) {
-		return muestreoService.actualizarConfiguracion(id, request);
+	// Sin `produces`, a propósito, igual que el .xlsx de abajo: el tipo lo fija la respuesta. Con `produces`, una petición
+	// con `Accept: application/json` —la que manda el cliente HTTP del frontend— no encontraba el endpoint y terminaba en
+	// 500: la descarga andaba con curl y en el ensayo, pero no desde el botón (encontrado el 2026-09-30).
+	@GetMapping("/api/v1/muestreos/{id}/observaciones.txt")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(summary = "Observaciones registro por registro, para descargar (.txt)")
+	public ResponseEntity<byte[]> observacionesTexto(@PathVariable Long id) {
+		byte[] contenido = muestreoService.observacionesTexto(id).getBytes(StandardCharsets.UTF_8);
+		return ResponseEntity.ok()
+				.contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+				.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+						.filename("observaciones-muestreo-" + id + ".txt", StandardCharsets.UTF_8)
+						.build()
+						.toString())
+				.body(contenido);
 	}
 
-	@PostMapping("/ejecutar")
+	@PostMapping("/api/v1/muestreos/{id}/ejecutar")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
 	@Operation(
-			summary = "Calcular intervalo/tamaño y correr la selección sistemática",
-			description = "Calcula sobre la población sujeta a muestreo —los saldos positivos que no son partida "
-					+ "específica— y selecciona con arranque aleatorio recorriendo un intervalo monetario. 400 si falta la "
-					+ "materialidad, falta el riesgo o no hay población importada.")
-	public List<MuestreoElementoResponse> ejecutar(@PathVariable Long id) {
+			summary = "Sortear",
+			description = "Muestreo aleatorio simple sobre los registros del rango que no son partida específica. Sin "
+					+ "semilla, se genera una y queda guardada. Con la misma población, partidas, tamaño, rango y semilla, "
+					+ "sale siempre la misma selección. 400 si falta la población o el tamaño, o si sin duplicados se piden "
+					+ "más registros de los que hay.")
+	public ResultadoMuestreoResponse ejecutar(@PathVariable Long id) {
 		return muestreoService.ejecutar(id);
 	}
 
-	@GetMapping("/revision")
+	@GetMapping("/api/v1/muestreos/{id}/resultado.xlsx")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
 	@Operation(
-			summary = "Qué conviene revisar de la población antes de sortear",
-			description = "Seis reglas ARITMÉTICAS, no IA: saldo sobre el intervalo de muestreo, saldo sobre la "
-					+ "materialidad de ejecución, negativos, ceros, códigos repetidos e importes sin centavos en una "
-					+ "población que sí los tiene. Se calcula al vuelo y no se guarda. Las dos reglas con umbral lo "
-					+ "toman del modelo (intervalo, materialidad) y, si el cuestionario está incompleto, no se "
-					+ "aplican — `intervalo` y `materialidadEjecucion` vienen en null para que la pantalla lo diga. "
-					+ "SEÑALA, no marca: marcar una partida como específica sigue siendo POST /partidas-especificas. "
-					+ "No tiene relación con `candidato_ia`, que es de la IA.")
-	public RevisionPoblacionDto revisarPoblacion(@PathVariable Long id) {
-		return muestreoService.revisarPoblacion(id);
+			summary = "El resultado del sorteo vigente, para descargar (.xlsx)",
+			description = "Papel de trabajo en Excel con tres hojas: «Muestra» (parámetros que reproducen el sorteo, "
+					+ "firmas de la sub-fase 4.2, registros y total), «Ficha de la prueba» y «Población» (todos los registros, "
+					+ "con los de la muestra marcados). Los saldos van como números; la semilla, como texto, para no perder "
+					+ "cifras. Se genera al vuelo. 409 «Sin sorteo» si todavía no se sorteó.")
+	public ResponseEntity<byte[]> resultadoExcel(@PathVariable Long id) {
+		MuestreoService.ArchivoGenerado archivo = muestreoService.resultadoExcel(id);
+		return ResponseEntity.ok()
+				.contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+				.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+						.filename(archivo.nombre(), StandardCharsets.UTF_8)
+						.build()
+						.toString())
+				.body(archivo.contenido());
 	}
 
-	@GetMapping("/resultado")
-	@Operation(summary = "Ver el resultado del muestreo ejecutado")
-	public List<MuestreoElementoResponse> obtenerResultado(@PathVariable Long id) {
-		return muestreoService.obtenerResultado(id);
-	}
-
-	@PostMapping("/confirmar")
-	@Operation(summary = "Confirmar el muestreo", description = "Solo valida que ya se ejecutó; no cambia el estado de la fase.")
-	public List<MuestreoElementoResponse> confirmar(@PathVariable Long id) {
-		return muestreoService.confirmar(id);
+	@GetMapping("/api/v1/muestreos/{id}/resultado")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(summary = "El sorteo vigente, con los parámetros que lo reproducen", description = "`elementos` vacío si no hay sorteo vigente.")
+	public ResultadoMuestreoResponse resultado(@PathVariable Long id) {
+		return muestreoService.resultado(id);
 	}
 }

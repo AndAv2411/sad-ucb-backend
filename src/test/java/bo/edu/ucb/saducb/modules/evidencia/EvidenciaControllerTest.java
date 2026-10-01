@@ -567,4 +567,119 @@ class EvidenciaControllerTest {
 				});
 	}
 
+
+	// --- Versiones (V38, pedido de auditoría del 2026-09-30) -------------------------------------------------------
+
+	private Long subirOtro(Escenario e, String nombre, String contenido, String descripcion) throws Exception {
+		var peticion = multipart("/api/v1/evidencias")
+				.file(new MockMultipartFile("archivo", nombre, "application/pdf", contenido.getBytes(StandardCharsets.UTF_8)))
+				.param("faseId", e.faseId().toString())
+				.param("contexto", "OTRO")
+				.header("Authorization", "Bearer " + e.token());
+		if (descripcion != null) {
+			peticion.param("descripcion", descripcion);
+		}
+		String cuerpo = mockMvc.perform(peticion).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+	}
+
+	private org.springframework.test.web.servlet.ResultActions nuevaVersion(Long id, String nombre, String contenido, String token)
+			throws Exception {
+		return mockMvc.perform(multipart("/api/v1/evidencias/" + id + "/versiones")
+				.file(new MockMultipartFile("archivo", nombre, "application/pdf", contenido.getBytes(StandardCharsets.UTF_8)))
+				.header("Authorization", "Bearer " + token));
+	}
+
+	private String agregarMiembro(Escenario e) throws Exception {
+		Usuario otro = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SENIOR\"}".formatted(otro.getId())));
+		return token(otro.getEmail());
+	}
+
+	// Otro miembro sube una versión nueva del archivo de otro: el listado muestra solo la vigente, con su número y la
+	// descripción heredada; la anterior sigue en el historial y se sigue pudiendo descargar tal cual era.
+	@Test
+	void otroMiembroSubeUnaVersionNuevaYLaAnteriorQuedaEnElHistorial() throws Exception {
+		Escenario e = armarEscenario();
+		Long v1 = subirOtro(e, "acta.pdf", "acta original", "Acta de inicio");
+		String tokenOtro = agregarMiembro(e);
+
+		String cuerpo = nuevaVersion(v1, "acta-corregida.pdf", "acta corregida", tokenOtro)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.version").value(2))
+				.andExpect(jsonPath("$.anteriorId").value(v1))
+				.andExpect(jsonPath("$.descripcion").value("Acta de inicio"))
+				.andReturn().getResponse().getContentAsString();
+		Long v2 = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].id").value(v2))
+				.andExpect(jsonPath("$[0].nombreArchivo").value("acta-corregida.pdf"));
+
+		mockMvc.perform(get("/api/v1/evidencias/" + v2 + "/versiones").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].version").value(2))
+				.andExpect(jsonPath("$[1].version").value(1))
+				.andExpect(jsonPath("$[1].reemplazadaEn").isNotEmpty());
+		// Pedido desde la vieja, el historial es el mismo.
+		mockMvc.perform(get("/api/v1/evidencias/" + v1 + "/versiones").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$[0].id").value(v2));
+
+		byte[] vieja = mockMvc.perform(get("/api/v1/evidencias/" + v1 + "/download").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+		assertThat(new String(vieja, StandardCharsets.UTF_8)).isEqualTo("acta original");
+
+		// Queda registrado: en la bitácora, y con un aviso a quien subió la versión anterior.
+		assertThat(auditoriaLogRepository.findByAccion("EVIDENCIA_NUEVA_VERSION"))
+				.anySatisfy(log -> assertThat(log.getProyectoId()).isEqualTo(e.proyectoId()));
+		String avisos = mockMvc.perform(get("/api/v1/notificaciones?size=50").header("Authorization", "Bearer " + e.token()))
+				.andReturn().getResponse().getContentAsString();
+		assertThat(avisos).contains("versión nueva (v2) de tu archivo «acta.pdf»");
+	}
+
+	// Sobre una versión ya reemplazada no se sube otra: partiría el historial en dos ramas.
+	@Test
+	void noSeSubeUnaVersionSobreUnaYaReemplazada() throws Exception {
+		Escenario e = armarEscenario();
+		Long v1 = subirOtro(e, "a.pdf", "uno", null);
+		nuevaVersion(v1, "a.pdf", "dos", e.token()).andExpect(status().isCreated());
+		nuevaVersion(v1, "a.pdf", "tres", e.token())
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Versión no disponible"));
+	}
+
+	// Borrar sigue siendo de quien subió, y ahora de la versión vigente: la anterior vuelve a quedar vigente, así nadie
+	// pierde lo que subió otro. Una versión vieja no se borra.
+	@Test
+	void borrarLaVersionVigenteDevuelveLaAnterior() throws Exception {
+		Escenario e = armarEscenario();
+		Long v1 = subirOtro(e, "a.pdf", "uno", null);
+		String tokenOtro = agregarMiembro(e);
+		String cuerpo = nuevaVersion(v1, "b.pdf", "dos", tokenOtro).andReturn().getResponse().getContentAsString();
+		Long v2 = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + v2).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/evidencias/" + v1).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isConflict());
+
+		mockMvc.perform(delete("/api/v1/evidencias/" + v2).header("Authorization", "Bearer " + tokenOtro))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].id").value(v1))
+				.andExpect(jsonPath("$[0].reemplazadaEn").value(org.hamcrest.Matchers.nullValue()));
+	}
+
+	// Alguien ajeno al proyecto no sube versiones.
+	@Test
+	void unAjenoNoSubeVersiones() throws Exception {
+		Escenario e = armarEscenario();
+		Long v1 = subirOtro(e, "a.pdf", "uno", null);
+		nuevaVersion(v1, "a.pdf", "dos", token(crearUsuario().getEmail())).andExpect(status().isForbidden());
+	}
 }

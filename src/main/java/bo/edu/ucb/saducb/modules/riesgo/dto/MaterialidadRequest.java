@@ -20,6 +20,9 @@ import java.util.List;
  * </ul>
  * El frontend ya acota lo mismo (0 a 100 %, sin negativos) en {@code schemas/materialidad.ts}.
  *
+ * <p>{@code resultadoNormalizado} y {@code resultadoNormalizadoDesempeno} (V35): un dato que escribe el auditor
+ * junto a cada materialidad. Puede ser negativo (una pérdida) y no entra en ningún cálculo.
+ *
  * <p>{@code version}: la que devolvió el último GET/PUT. Si no coincide con la actual → 409 "Conflicto de edición" sin
  * escribir nada. {@code null} no compara (primer guardado, o cliente que no la conoce).
  */
@@ -37,6 +40,8 @@ public record MaterialidadRequest(
 		@DecimalMin("0") @DecimalMax("100") BigDecimal rangoDesempenoMax,
 		@DecimalMin("0") @DecimalMax("1") BigDecimal porcentajeDesempeno,
 		@DecimalMin("0") @DecimalMax(MAX_MONTO) BigDecimal valorDesempenoRedondeado,
+		@DecimalMin("-" + MAX_MONTO) @DecimalMax(MAX_MONTO) BigDecimal resultadoNormalizado,
+		@DecimalMin("-" + MAX_MONTO) @DecimalMax(MAX_MONTO) BigDecimal resultadoNormalizadoDesempeno,
 		OffsetDateTime version) {
 
 	/** Máximo de {@code NUMERIC(14,2)}. Va como constante para que las tres columnas de monto digan lo mismo. */

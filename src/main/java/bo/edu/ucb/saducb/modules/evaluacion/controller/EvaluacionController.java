@@ -33,7 +33,7 @@ public class EvaluacionController {
 	}
 
 	@GetMapping
-	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esDireccion(#id, authentication)")
 	@Operation(
 			summary = "Listar las evaluaciones del proyecto",
 			description = "Solo un revisor (GERENTE/SUPERVISOR) — son notas del equipo, no algo que un miembro deba ver de sus compañeros.")
@@ -43,7 +43,7 @@ public class EvaluacionController {
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("@proyectoSecurity.esRevisor(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esDireccion(#id, authentication)")
 	@Operation(
 			summary = "Calificar a un miembro del proyecto",
 			description = "Solo un revisor (GERENTE/SUPERVISOR). Volver a calificar al mismo usuario actualiza la nota existente (upsert por proyecto+usuario).")

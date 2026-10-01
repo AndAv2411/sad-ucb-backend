@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.security;
 
+import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
+import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
@@ -43,6 +45,7 @@ public class ProyectoSecurity {
 	private final HallazgoRepository hallazgoRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final InvitacionProyectoRepository invitacionProyectoRepository;
+	private final MuestreoRepository muestreoRepository;
 
 	public ProyectoSecurity(
 			ProyectoMembresiaCache proyectoMembresiaCache,
@@ -52,7 +55,8 @@ public class ProyectoSecurity {
 			ProcedimientoAuditoriaRepository procedimientoAuditoriaRepository,
 			HallazgoRepository hallazgoRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
-			InvitacionProyectoRepository invitacionProyectoRepository) {
+			InvitacionProyectoRepository invitacionProyectoRepository,
+			MuestreoRepository muestreoRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
@@ -61,14 +65,28 @@ public class ProyectoSecurity {
 		this.hallazgoRepository = hallazgoRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.invitacionProyectoRepository = invitacionProyectoRepository;
+		this.muestreoRepository = muestreoRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
 		return bypassDeLectura(authentication) || rolDe(proyectoId, authentication).isPresent();
 	}
 
-	public boolean esRevisor(Long proyectoId, Authentication authentication) {
-		return bypassDeLectura(authentication) || rolDe(proyectoId, authentication).map(RolProyecto::esRevisor).orElse(false);
+	/** Gerente, supervisor o socio: revisan y deshacen la revisión (el socio, desde el 2026-09-30). */
+	public boolean puedeRevisar(Long proyectoId, Authentication authentication) {
+		return bypassDeLectura(authentication)
+				|| rolDe(proyectoId, authentication).map(RolProyecto::puedeRevisar).orElse(false);
+	}
+
+	/** El SOCIO del proyecto (V37): aprueba lo revisado. */
+	public boolean esSocio(Long proyectoId, Authentication authentication) {
+		return bypassDeLectura(authentication) || rolDe(proyectoId, authentication).map(RolProyecto::esSocio).orElse(false);
+	}
+
+	/** Revisores o socio (V37): observan, recuerdan pendientes, evalúan, cambian roles, borran el proyecto. */
+	public boolean esDireccion(Long proyectoId, Authentication authentication) {
+		return bypassDeLectura(authentication)
+				|| rolDe(proyectoId, authentication).map(RolProyecto::esDireccion).orElse(false);
 	}
 
 	public boolean esOperativo(Long proyectoId, Authentication authentication) {
@@ -80,8 +98,17 @@ public class ProyectoSecurity {
 		return proyectoIdDeFase(faseId).map(proyectoId -> esMiembro(proyectoId, authentication)).orElse(false);
 	}
 
-	public boolean esRevisorDeFase(Long faseId, Authentication authentication) {
-		return proyectoIdDeFase(faseId).map(proyectoId -> esRevisor(proyectoId, authentication)).orElse(false);
+	/** Revisar o deshacer una revisión: gerente, supervisor o socio de la fase. */
+	public boolean puedeRevisarFase(Long faseId, Authentication authentication) {
+		return proyectoIdDeFase(faseId).map(proyectoId -> puedeRevisar(proyectoId, authentication)).orElse(false);
+	}
+
+	public boolean esSocioDeFase(Long faseId, Authentication authentication) {
+		return proyectoIdDeFase(faseId).map(proyectoId -> esSocio(proyectoId, authentication)).orElse(false);
+	}
+
+	public boolean esDireccionDeFase(Long faseId, Authentication authentication) {
+		return proyectoIdDeFase(faseId).map(proyectoId -> esDireccion(proyectoId, authentication)).orElse(false);
 	}
 
 	public boolean esOperativoDeFase(Long faseId, Authentication authentication) {
@@ -115,6 +142,16 @@ public class ProyectoSecurity {
 	}
 
 	/** Como esMiembroDeRiesgo: un procedimiento inexistente da false (403), igual que uno ajeno. */
+	/** Como esMiembroDeProcedimiento: un muestreo inexistente da false (403), igual que uno ajeno (V39). */
+	public boolean esMiembroDeMuestreo(Long muestreoId, Authentication authentication) {
+		return muestreoRepository
+				.findById(muestreoId)
+				.map(Muestreo::getFaseId)
+				.flatMap(this::proyectoIdDeFase)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
+	}
+
 	public boolean esMiembroDeProcedimiento(Long procedimientoId, Authentication authentication) {
 		return procedimientoAuditoriaRepository
 				.findById(procedimientoId)

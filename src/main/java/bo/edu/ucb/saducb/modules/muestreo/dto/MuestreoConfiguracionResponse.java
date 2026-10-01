@@ -1,31 +1,25 @@
 package bo.edu.ucb.saducb.modules.muestreo.dto;
 
-import bo.edu.ucb.saducb.modules.muestreo.entity.RiesgoIncorreccionMaterial;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 /**
- * La pantalla de configuracion entera, en tres bloques: la poblacion que se importo, lo que contesto el auditor, y
- * lo que sale de ahi.
+ * Un muestreo entero, en tres bloques: la población importada, la ficha y los parámetros del auditor, y el sorteo
+ * vigente.
  *
- * @param valorPartidasEspecificas suma de los saldos positivos marcados como partida especifica. Se examinan al
- *     100 %, no son muestreo y sus resultados no se proyectan.
- * @param valorPoblacionSujetaAMuestreo el resto de los saldos positivos: la poblacion que si se muestrea. Sobre
- *     este valor se calcula el tamano. Los saldos negativos y en cero quedan afuera de los dos.
- * @param calculo como sale el tamano de la muestra. {@code null} mientras el cuestionario este incompleto.
- * @param ejecucion la corrida ya ejecutada. {@code null} si no se ejecuto ninguna todavia.
- * @param version para el bloqueo optimista: se devuelve tal cual en el proximo PUT. {@code null} sin fila todavia.
+ * @param partidasEspecificas cuántos registros marcó el auditor: se examinan enteros y no entran al sorteo
+ * @param registrosElegibles cuántos registros pueden salir con el rango actual, sin las partidas específicas
+ * @param ejecutadoEn no nulo si hay un sorteo vigente para estos datos y estos parámetros
+ * @param elementosSorteados cuántos salieron en ese sorteo (con duplicados, un registro repetido cuenta cada vez)
  */
 public record MuestreoConfiguracionResponse(
+		Long id,
+		Long faseId,
+		String nombre,
 		String poblacionNombre,
 		Integer totalRegistrosPoblacion,
 		BigDecimal totalMontoPoblacion,
-		BigDecimal valorPartidasEspecificas,
-		BigDecimal valorPoblacionSujetaAMuestreo,
-		BigDecimal materialidadEjecucion,
-		BigDecimal incorreccionEsperada,
-		RiesgoIncorreccionMaterial riesgoIncorreccionMaterial,
-		boolean otrosProcedimientosSustantivos,
+		int partidasEspecificas,
 		String finalidadPrueba,
 		String cuentaExaminada,
 		String objetivoPrueba,
@@ -34,14 +28,13 @@ public record MuestreoConfiguracionResponse(
 		String procedimiento,
 		String definicionError,
 		String justificacion,
-		CalculoMuestreoDto calculo,
-		EjecucionMuestreoDto ejecucion,
+		Integer tamanoMuestra,
+		Long semilla,
+		Integer registroDesde,
+		Integer registroHasta,
+		boolean permitirDuplicados,
+		int registrosElegibles,
+		OffsetDateTime ejecutadoEn,
+		int elementosSorteados,
 		OffsetDateTime version) {
-
-	public static MuestreoConfiguracionResponse vacio() {
-		return new MuestreoConfiguracionResponse(
-				null, null, null, null, null, null, null, null, false,
-				null, null, null, null, null, null, null,
-				null, null, null, null);
-	}
 }

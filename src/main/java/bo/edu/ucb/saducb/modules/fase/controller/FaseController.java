@@ -46,42 +46,66 @@ public class FaseController {
 	}
 
 	@PostMapping("/{id}/preparar")
-	@PreAuthorize("@proyectoSecurity.esOperativoDeFase(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
 	@Operation(
-			summary = "Preparar una fase",
-			description = "Transición NULL/OBSERVADO → PREPARADO. Solo operativo (SENIOR/JUNIOR). No requiere que "
-					+ "fases anteriores estén aprobadas.")
+			summary = "Preparar (elaborar) una fase",
+			description = "Transición NULL/OBSERVADO → PREPARADO. Cualquier miembro del proyecto (desde V37; antes solo "
+					+ "SENIOR/JUNIOR). No requiere que fases anteriores estén aprobadas. Avisa a los revisores.")
 	public FaseResponse preparar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		return faseService.preparar(id, principal.getUsuario().getId());
 	}
 
 	@PostMapping("/{id}/retirar")
-	@PreAuthorize("@proyectoSecurity.esOperativoDeFase(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
 	@Operation(
 			summary = "Retirar una fase de revisión",
 			description = "Transición PREPARADO → estado previo: OBSERVADO si venía de una observación (el "
-					+ "comentario sigue a la vista), NULL si no. Solo operativo (SENIOR/JUNIOR), para deshacer un "
+					+ "comentario sigue a la vista), NULL si no. Cualquier miembro (desde V37), para deshacer un "
 					+ "\"preparar\" por error. 409 desde cualquier otro estado, incluido APROBADO. Queda en el "
 					+ "historial con retirada=true y avisa a los revisores.")
 	public FaseResponse retirar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		return faseService.retirar(id, principal.getUsuario().getId());
 	}
 
+	@PostMapping("/{id}/revisar")
+	@PreAuthorize("@proyectoSecurity.puedeRevisarFase(#id, authentication)")
+	@Operation(
+			summary = "Revisar una fase",
+			description = "Transición PREPARADO → REVISADO (V37). GERENTE, SUPERVISOR o SOCIO (el socio, desde el "
+					+ "2026-09-30); puede ser quien la elaboró, y el socio que la revisa puede también aprobarla: cada firma "
+					+ "queda con su nombre. Con la fase revisada el contenido queda bloqueado (409) hasta que el socio la "
+					+ "apruebe, alguien la observe o se deshaga la revisión. Avisa al socio.")
+	public FaseResponse revisar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.revisar(id, principal.getUsuario().getId());
+	}
+
+	@PostMapping("/{id}/deshacer-revision")
+	@PreAuthorize("@proyectoSecurity.puedeRevisarFase(#id, authentication)")
+	@Operation(
+			summary = "Deshacer la revisión de una fase",
+			description = "Transición REVISADO → PREPARADO (V37). Quien puede revisar (gerente, supervisor o socio), para "
+					+ "deshacer un \"revisar\" por error. "
+					+ "409 desde cualquier otro estado, incluido APROBADO. Queda en el historial con retirada=true.")
+	public FaseResponse deshacerRevision(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		return faseService.deshacerRevision(id, principal.getUsuario().getId());
+	}
+
 	@PostMapping("/{id}/aprobar")
-	@PreAuthorize("@proyectoSecurity.esRevisorDeFase(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esSocioDeFase(#id, authentication)")
 	@Operation(
 			summary = "Aprobar una fase",
-			description = "Transición PREPARADO → APROBADO. Solo revisor (GERENTE/SUPERVISOR). Estado terminal: no "
-					+ "existe endpoint para desaprobar.")
+			description = "Transición REVISADO → APROBADO. Solo SOCIO (desde V37; antes aprobaba el revisor desde "
+					+ "PREPARADO). Estado terminal: no existe endpoint para desaprobar.")
 	public FaseResponse aprobar(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
 		return faseService.aprobar(id, principal.getUsuario().getId());
 	}
 
 	@PostMapping("/{id}/observar")
-	@PreAuthorize("@proyectoSecurity.esRevisorDeFase(#id, authentication)")
+	@PreAuthorize("@proyectoSecurity.esDireccionDeFase(#id, authentication)")
 	@Operation(
 			summary = "Observar una fase",
-			description = "Transición PREPARADO → OBSERVADO. Solo revisor. El comentario es obligatorio.")
+			description = "Transición PREPARADO/REVISADO → OBSERVADO. Revisores (GERENTE/SUPERVISOR) o SOCIO. El "
+					+ "comentario es obligatorio. Avisa a quien la elaboró y al equipo operativo.")
 	public FaseResponse observar(
 			@PathVariable Long id,
 			@Valid @RequestBody ObservarRequest request,

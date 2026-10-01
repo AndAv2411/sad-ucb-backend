@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.programa.dto;
 
 import bo.edu.ucb.saducb.modules.programa.entity.Asercion;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
  * Un procedimiento con los nombres ya resueltos: la tabla muestra el riesgo, el ciclo y el responsable por su nombre,
@@ -16,9 +17,10 @@ public record ProcedimientoResponse(
 		Long cicloId,
 		String cicloNombre,
 		String procedimiento,
-		Asercion asercion,
-		Long responsableId,
-		String responsableNombre,
+		/** En el orden del enum; vacía si no se indicó ninguna. */
+		List<Asercion> aserciones,
+		/** Texto, tal como se eligió ("Nombre · Cargo"); null sin asignar. */
+		String responsable,
 		String referenciaPapelTrabajo,
 		String referenciaNia,
 		boolean sugeridoPorIa,

@@ -15,11 +15,14 @@ public interface EvidenciaRepository extends JpaRepository<Evidencia, Long> {
 			+ "AND (:contexto IS NULL OR e.contexto = :contexto) "
 			+ "AND (:cicloId IS NULL OR e.cicloId = :cicloId) "
 			+ "AND (:faseId IS NULL OR e.faseId = :faseId) "
-			+ "AND e.eliminadoEn IS NULL "
+			+ "AND e.eliminadoEn IS NULL AND e.reemplazadaEn IS NULL "
 			+ "ORDER BY e.subidoEn DESC")
 	List<Evidencia> buscar(Long proyectoId, ContextoEvidencia contexto, Long cicloId, Long faseId);
 
 	/** Descargar o borrar una evidencia ya borrada lógicamente da 404, igual que una que nunca existió: ver
 	 * {@code EvidenciaService.obtenerEvidencia}. */
 	Optional<Evidencia> findByIdAndEliminadoEnIsNull(Long id);
+
+	/** La sucesora vigente de una versión, si la hay (V38). */
+	Optional<Evidencia> findByAnteriorIdAndEliminadoEnIsNull(Long anteriorId);
 }

@@ -8,10 +8,17 @@
 
 ## Estado actual
 
-**Última actualización:** 22 de septiembre de 2026
+**Última actualización:** 30 de septiembre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** los últimos commits del backend son `dad2c04` y `b1a8951` (borrado lógico de evidencias, solo por su autor, y en la bitácora), sobre `4234004`, con el árbol de trabajo **limpio**. Los números de migración y de tests están unas líneas más abajo, en la suite completa — este párrafo los repetía y se desincronizaba.
+**Ojo:** el último commit del backend es `fc399ed`; **todo lo del 30 de septiembre (V35–V41) está sin commitear**. Los números de migración y de tests están unas líneas más abajo, en la suite completa.
+
+**Hecho el 30 de septiembre — las observaciones de auditoría tras la presentación**, en seis lotes (detalle en las
+notas del final): recordatorio del revisor; riesgo por ciclo, varias aserciones y resultado normalizado (`V35`); fase
+5 reordenada en 5.1 Asuntos clave / 5.2 MPA / 5.3 Planificación detallada, con mapas de calor por ciclo en el borrador
+(`V36`); rol `SOCIO` y tres firmas (`V37`); versiones de las evidencias (`V38`); y el muestreo aleatorio simple con
+semilla, como IDEA, en lugar de la MUS de la NIA 530 (`V39`). **Pendiente de auditoría:** qué lleva la 5.1. Además,
+**Continuar con Google** (`V40`), sin límite de dominio, y el estado **`EN_PROCESO`** de las sub-fases (`V41`).
 
 **Hecho el 22 de septiembre — cuatro pedidos del usuario, en la misma sesión:**
 
@@ -36,7 +43,7 @@
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 430 tests, 0 fallos.** La migración más alta aplicada es **V32**; la próxima libre es **V33**.
+**Suite completa: 492 tests, 0 fallos** (2026-09-30). La migración más alta aplicada es **V41**; la próxima libre es **V42**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -2226,3 +2233,259 @@ de la auditoría (las cinco fases que terminan en el MPA). Todo lo que es **ejec
 ¶12-15: proyectar incorrecciones, límite superior contra la materialidad de ejecución) **no se implementa**; 4.2
 termina en diseñar la prueba y elegir la muestra. Mismo criterio para cualquier propuesta futura de registrar
 resultados de pruebas, papeles de trabajo de ejecución o conclusiones de auditoría.
+
+### 2026-09-29 — Una consulta a la IA a la vez por sub-fase
+
+`shared/ia/ConsultasIaEnCurso`: los dos servicios de sugerencias toman la sub-fase antes de consultar y la sueltan en
+un `finally`. Una segunda consulta para la misma sub-fase mientras la primera sigue (otra pestaña, un compañero,
+alguien que volvió a la pantalla) recibe **409 «Consulta en curso»** en vez de quedar en cola detrás de ella en el
+modelo, que atiende de a una, para dar las mismas sugerencias el doble de tarde o pasar el tope de espera.
+
+- Se toma después de las validaciones (sub-fase correcta, no aprobada, hay riesgos, hay normas), así que esos errores
+  no bloquean nada.
+- Una consulta que falla también libera la sub-fase (test `unaConsultaQueFallaLiberaLaSubFase`). Mutación: sin el
+  `soltar` fallan 2 tests; sin la comprobación, 1.
+- **Vive en memoria**: vale para una instancia. Con varias instancias en Cloud Run, dos consultas a la misma sub-fase
+  podrían caer en instancias distintas. Un bloqueo en la base obligaría a tener una conexión tomada durante el minuto
+  de la consulta, que es lo que los servicios evitan. Para la demostración (una instancia) alcanza; revisar al
+  desplegar.
+
+Suite: **475 tests, 0 fallas**. Del lado del frontend, el resultado de la consulta además sobrevive a salir de la
+sub-fase y volver (ver su NEXT_STEPS).
+
+### 2026-09-29 — El responsable de un procedimiento es texto (V34)
+
+`V34__procedimiento_responsable_texto.sql`: `procedimiento_auditoria.responsable VARCHAR(260)` reemplaza a
+`responsable_id` (se copió el nombre del usuario y se borró la columna). Motivo: el responsable suele ser alguien del
+equipo del encargo de 2.1, que puede no tener cuenta en el sistema. `ProcedimientoRequest.responsable` con
+`@Size(max = 260)`, sin validación contra los miembros; la pantalla ofrece el equipo de 2.1 y los miembros. El
+borrador del MPA lo imprime tal cual. Test nuevo `elResponsableEsTextoLibreConTope`.
+
+Suite completa: **476 tests, 0 fallas**.
+
+### 2026-09-30 — Recordatorio del revisor (primera observación de auditoría tras la presentación)
+
+`POST /proyectos/{id}/recordatorio`, solo revisor: `FaseService.recordarPendientes` notifica a los operativos las
+sub-fases por iniciar y observadas (las que están en revisión no: ahí debe el revisor). Devuelve
+`{proyectoId, fasesPendientes, avisados}`; sin pendientes no avisa a nadie. Queda en la bitácora como
+`RECORDATORIO_ENVIADO`. La notificación va sin `faseId`. Tests: `elRecordatorioAvisaALosOperativosLasSubFasesSinPreparar`,
+`elRecordatorioEsSoloDelRevisor`.
+
+El resto de las observaciones (rol Socio y tres firmas, fase 5 reordenada, muestreo aleatorio simple, riesgos por
+ciclo, varias aserciones, versiones de adjuntos) está planificado en el `NEXT_STEPS.md` del frontend, entrada del mismo día.
+
+### 2026-09-30 — V35: riesgo por ciclo, varias aserciones, resultado normalizado (auditoría, lote 2)
+
+`V35__riesgo_ciclo_aserciones_resultado_normalizado.sql`:
+
+- `riesgo.ciclo_id` (FK a `ciclo_auditoria`, ON DELETE SET NULL) reemplaza a `riesgo.categoria`. La migración convierte
+  cada categoría escrita en un ciclo del proyecto (reusa el que coincide sin mirar mayúsculas) y borra la columna.
+  `RiesgoRequest.cicloId` se valida contra el proyecto (400 `cicloId: …`); `RiesgoResponse` trae `cicloId` y
+  `cicloNombre`. `Riesgo.ciclo` es una asociación EAGER de solo lectura para el nombre (MPA e IA leen la entidad).
+- `GET /fases/{id}/riesgos/mapa-calor?cicloId=` cuenta solo ese ciclo.
+- Sugerencias de riesgo: `SolicitudSugerenciasRiesgo.ciclos` (nombres, sin enmascarar) va al servicio de IA como
+  `ciclos`; la respuesta trae `cicloId`/`cicloNombre`, resueltos por nombre, o `null`.
+- `procedimiento_asercion` (tabla, `@ElementCollection` EAGER) reemplaza a `procedimiento_auditoria.asercion`:
+  `aserciones` es una lista en el pedido y en la respuesta (orden del enum, sin repetir). La sugerencia de
+  procedimiento trae `aserciones` (la única que da la IA, o vacía) y `cicloId` (el del riesgo).
+- `materialidad.resultado_normalizado`, `.resultado_normalizado_desempeno` y `materialidad_especifica.resultado_normalizado`:
+  datos del auditor, admiten negativos, no entran en ningún cálculo. Salen en el borrador del MPA.
+- Borrador del MPA: columna «Ciclo» en la tabla de riesgos y «Aserciones» en el programa.
+
+Suite: **484 tests, 0 fallas**. Pendiente: mapas de calor por ciclo dentro del borrador del MPA.
+
+### 2026-09-30 — V36: fase 5 reordenada; mapas de calor dibujados en el borrador del MPA (auditoría, lote 3)
+
+- `V36__fase_5_reordenada.sql`: la 5.1 (programa) pasa a **5.3 Planificación detallada**, orden 12; la 5.2 se llama
+  **Memorando de Planificación de Auditoría General (MPA)**; se inserta **5.1 Asuntos clave de auditoría** (orden 10)
+  en todos los proyectos; los TERMINADO pasan a EN_PROCESO. `FaseCatalogo` tiene 12 sub-fases.
+- `ProcedimientoService.CODIGO_FASE = "5.3"`; el borrador lo lee por esa constante. Los endpoints del MPA no miran el
+  código, así que no cambiaron. La advertencia del MPA sigue listando las anteriores por orden (la 5.1 nueva entra).
+- Borrador: sección 7 «Planificación detallada: programa de auditoría». La sección 6 dibuja los mapas de calor como
+  tablas 5×5 coloreadas por banda del inherente: general, uno por ciclo y «Sin ciclo asignado» si hay mezcla. El
+  anexo de imágenes subidas se imprime solo si hay alguna.
+- Tests nuevos: `unProyectoNuevoTieneLasDoceSubFasesConLaFase5Reordenada`, `soloExisteEnLaSubFase53` (antes 51),
+  `elBorradorDibujaUnMapaDeCalorPorCiclo`.
+
+Suite completa en verde.
+
+### 2026-09-30 — V37: rol SOCIO y tres firmas (auditoría, lote 4)
+
+- `V37__socio_y_tres_firmas.sql`: `SOCIO` en `proyecto_miembro.rol`; `REVISADO` en `fase.estado`; columnas
+  `aprobado_por/en` y `observado_por/en`. Lo ya aprobado queda con `aprobado_por = revisado_por`; lo observado mueve
+  quién observó a `observado_*`.
+- `FaseService` reescrito: preparar (cualquier miembro), `revisar` (PREPARADO → REVISADO, revisor),
+  `deshacerRevision` (REVISADO → PREPARADO, revisor, historial `retirada`), aprobar (REVISADO → APROBADO, socio),
+  observar (PREPARADO/REVISADO, revisor o socio), retirar (cualquier miembro). Notificaciones al que tiene que actuar,
+  nunca al que hizo la acción. `validarNoAprobada` bloquea también REVISADO.
+- `FaseResponse` trae las cuatro firmas con nombre; `FaseHistorialResponse` trae `usuarioNombre`.
+- `RolProyecto.esSocio()` y `esDireccion()` (revisores + socio); `ProyectoSecurity.esSocio*`, `esDireccion*`.
+  Dirección: observar, recordatorio, evaluaciones, cambiar rol, borrar el proyecto.
+- `ProyectoListItemResponse.faltaSocio/faltaRevisor` (listado y panel).
+- `validarBalanceMinimo` ya no exige un operativo (cualquiera elabora); sí un revisor.
+- Tests nuevos: `cadaFirmaEsDeSuRol`, `aprobarSinRevisarDevuelve409`, `quienElaboroPuedeRevisar…`,
+  `deshacerLaRevisionLaDevuelveAPreparado`, `elSocioObservaUnaFaseRevisada`, `revisarAvisaAlSocio`,
+  `elListadoAvisaSiFaltaElSocioOElRevisor`, y en riesgos, que revisada ya bloquea.
+
+Suite: **493 tests, 0 fallas**.
+
+### 2026-09-30 — V38: versiones de las evidencias (auditoría, lote 5)
+
+- `V38__evidencia_versiones.sql`: `evidencia.version`, `anterior_id`, `reemplazada_en`, e índice único parcial
+  `uq_evidencia_sucesora` (una sola sucesora vigente por versión: dos subidas simultáneas no parten el historial).
+- `POST /evidencias/{id}/versiones` (cualquier miembro): la nueva hereda fase, contexto, ciclo y descripción (salvo
+  que se mande otra) y reemplaza a la vigente. Avisa a quien subió la anterior; `@Auditable EVIDENCIA_NUEVA_VERSION`.
+  409 `VersionEvidenciaException` («Versión no disponible») si ya estaba reemplazada, si el contexto no admite
+  versiones (`POBLACION_MUESTREO`, `MPA_BORRADOR`, `MPA_FINAL`) o si choca con otra subida simultánea.
+- `GET /evidencias/{id}/versiones`: de la vigente a la original.
+- `buscar` lista solo las vigentes (también para los anexos del MPA y los cuestionarios que lee la IA).
+- Borrar: la vigente; si tenía anterior, la anterior vuelve a ser vigente. Una reemplazada no se borra (409).
+- Tests: `otroMiembroSubeUnaVersionNuevaYLaAnteriorQuedaEnElHistorial`, `noSeSubeUnaVersionSobreUnaYaReemplazada`,
+  `borrarLaVersionVigenteDevuelveLaAnterior`, `unAjenoNoSubeVersiones`.
+
+Suite: **497 tests, 0 fallas**.
+
+### 2026-09-30 — V39: muestreo aleatorio simple con semilla, como IDEA (auditoría, lote 6)
+
+**Por qué.** Auditoría mandó los pasos de CaseWare IDEA para repetir un *Random Record Sampling* (mismo número de
+registros, misma semilla, registro inicial y final por defecto, sin duplicados) y confirmó: *«No hay cálculos por
+detrás. Es selección randómica. El haber insertado la selección previa de "ítems específicos" es ideal, siempre que
+esos mismos "ítems" no vuelvan a ser tomados en cuenta en la muestra.»* Se **reemplazó la MUS de la NIA 530** de
+`V26`/`V27` por un muestreo aleatorio simple de registros. También pidieron varios muestreos (uno por población),
+importar sin saldo obligatorio y las observaciones como documento descargable.
+
+`V39__muestreo_aleatorio_simple.sql`:
+
+- **Varios muestreos por fase**: se suelta `muestreo_fase_id_key`, índice `idx_muestreo_fase`, `nombre NOT NULL`
+  (rellenado desde la cuenta examinada, la población o «Muestreo 1») y `creado_en`.
+- **Fuera la MUS**: `materialidad_ejecucion`, `incorreccion_esperada`, `riesgo_incorreccion_material`,
+  `otros_procedimientos_sustantivos`, `arranque_aleatorio`.
+- **Los parámetros del sorteo**: `tamano_muestra` (>0), `semilla` (≥0), `registro_desde`/`registro_hasta` (>0),
+  `permitir_duplicados` (false), `ejecutado_en`.
+- `poblacion_elemento.posicion`: el número de registro 1..N en el orden del Excel (rellenado con `row_number()` por
+  `numero_fila, id`), único por muestreo. `muestreo_elemento` gana `posicion` y `codigo`.
+- `DELETE FROM muestreo_elemento`: las muestras MUS no se pueden reproducir con el algoritmo nuevo. **Las poblaciones
+  y las partidas específicas marcadas se conservan.**
+
+Código:
+
+- `SorteoAleatorio`: `java.util.Random(semilla)` —algoritmo fijado por la especificación de Java, el mismo en
+  cualquier JVM—, Fisher–Yates parcial sin duplicados y extracciones independientes con duplicados; resultado ordenado
+  por número de registro. `nuevaSemilla()` entre 1 y 2.147.483.647. Un test fija la secuencia exacta
+  (`sortear(5, 12345, false) == [12, 52, 56, 96, 98]` sobre 100 registros): si alguien cambiara el algoritmo, las
+  muestras ya documentadas en papeles de trabajo dejarían de reproducirse, y ese test lo avisa.
+- **La semilla reproduce dentro de SAD-UCB, no en IDEA** (otro generador). Lo que se pidió —misma población, misma
+  semilla, misma muestra— se cumple.
+- `MuestreoService.ejecutar`: elegibles = registros del rango que **no** son partida específica. Sin semilla, se
+  genera una y se guarda. 400 «Configuración de muestreo inválida» sin población, sin tamaño, con el rango pasado del
+  último registro, o pidiendo más registros de los que pueden salir sin duplicados.
+- **Qué deja sin efecto el sorteo** (`olvidarSorteo`, que conserva la semilla): cambiar un parámetro, las partidas
+  específicas o la población (que además limpia el rango). Editar la ficha o el nombre, no.
+- `PoblacionExcelParser`: `colSaldo` opcional; un saldo vacío se importa como `null` en vez de omitir la fila. Hace
+  falta al menos una columna.
+- `ObservacionesPoblacion` reemplaza a `RevisionAritmeticaPoblacion`: saldo ≥ materialidad de desempeño de 4.1
+  (redondeada o calculada), sin saldo, negativos, en cero, códigos repetidos; importes sin centavos como recuento.
+  `comoTexto` arma el `.txt` con cada registro listado, en Bs o US$ según el proyecto.
+- Endpoints nuevos (contrato completo en `GUIA_FRONTEND.md` del frontend, sub-fase 4.2): `GET/POST
+  /fases/{id}/muestreos`, `POST /fases/{id}/muestreos/vista-previa`, `GET/PUT/DELETE /muestreos/{id}`, `POST/GET
+  /muestreos/{id}/poblacion`, `POST /muestreos/{id}/partidas-especificas`, `GET /muestreos/{id}/observaciones` y
+  `/observaciones.txt`, `POST /muestreos/{id}/ejecutar`, `GET /muestreos/{id}/resultado`. Permiso:
+  `ProyectoSecurity.esMiembroDeMuestreo`. Ya no existen `/fases/{id}/muestreo/*`, `/revision` ni `/confirmar`.
+- Borrados: `ModeloMuestreoMum`, `RevisionAritmeticaPoblacion`, `RiesgoIncorreccionMaterial`, `CalculoMuestreoDto`,
+  `EjecucionMuestreoDto`, `CandidatoRevisionDto`, `RevisionPoblacionDto`, `FilaOmitidaDto` y sus tests.
+- IA: `ContextoDelProyecto` manda la lista `muestreos` (el servicio de IA la une en «MUESTREOS YA DISEÑADOS (4.2)»).
+- **Alcance**: solo planificación. Evaluar los resultados de la muestra (NIA 530 §14–15) es ejecución y queda fuera.
+
+Tests: `MuestreoControllerTest` reescrito (misma semilla → misma muestra, partidas específicas fuera del sorteo,
+rango, duplicados, qué invalida el sorteo, varios muestreos, `.txt`, 403, 409 por versión), `SorteoAleatorioTest` y
+`ObservacionesPoblacionTest` nuevos.
+
+Suite: **455 tests, 0 fallas** (bajan de 497: se fueron `ModeloMuestreoMumTest` y `RevisionAritmeticaPoblacionTest`
+con sus casos parametrizados, y los de la MUS en `MuestreoControllerTest`). Servicio de IA: 105. Ensayo del frontend
+contra este backend: 135/135.
+
+### 2026-09-30 — V40: Continuar con Google (OpenID Connect)
+
+Pedido del autor. Decisiones: **sin límite de dominio** (se quiere ofrecer el sistema fuera de la UCB; configurable con
+`SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS`) y **preguntar antes de crear una cuenta**.
+
+- `V40__login_con_google.sql`: `usuario.google_sub` (único), `password_hash` opcional, y
+  `chk_usuario_forma_de_entrar` (contraseña o Google: la base no admite una cuenta sin forma de entrar).
+- Dependencia `spring-security-oauth2-jose`, solo para verificar el ID token: `VerificadorGoogle` usa un
+  `NimbusJwtDecoder` sobre el JWKS de Google (con caché y timeouts) y valida emisor (`accounts.google.com`, con o sin
+  `https://`), **audiencia = Client ID**, vencimiento y `email_verified`. Token malo → 401; no poder bajar las claves →
+  503. Se crea al primer uso: sin Client ID no hay red ni nada que configurar.
+- `AuthService`: `loginConGoogle` (por `sub`; si no, por correo y vinculando solo si `IdentidadGoogle.correoAutoritativo()`
+  —Gmail o claim `hd`—; si no hay cuenta, `CuentaGoogleNoRegistradaException` → 404 con `email` y `nombre`),
+  `registrarConGoogle` (idempotente: si la cuenta ya está, entra), `definirPassword` (confirmación de Google de la misma
+  cuenta y de menos de 10 minutos; no sube `tokenGeneracion`). `login` trata la cuenta sin contraseña como contraseña
+  equivocada; `cambiarPassword` responde 409 «Cuenta sin contraseña».
+- `UsuarioResponse` suma `tienePassword` y `vinculadoConGoogle`. `AuditoriaService.registrarComo` para registrar sin
+  sesión: `USUARIO_GOOGLE_VINCULADO`. `uq_usuario_google_sub` se responde como el email duplicado (409).
+- Configuración: `sad-ucb.google.client-id` (`SAD_UCB_GOOGLE_CLIENT_ID`; vacío → 503; en `dev`, el del proyecto
+  `sad-ucb`, que es público), `dominios-permitidos`, `jwks-uri` (solo para los tests). El JSON de credenciales de la
+  consola, con el *client secret* que no se usa, está fuera del repo y `.gitignore` lo ignora.
+- Tests: `GoogleAuthTest` (19) contra `GoogleFalso`, un servidor que publica un JWKS propio y firma ID tokens: cuenta
+  nueva → 404 sin crear nada; registro, idempotencia y nombre por defecto; vinculación con Gmail y con Workspace; 409 con
+  un correo que no es de Google y con otra cuenta de Google; 401 por audiencia ajena, firma ajena, vencido, emisor ajeno,
+  correo sin verificar y basura; cuenta desactivada; sin contraseña no entra con contraseña; definir contraseña (y sus
+  401/409); el `CHECK` de la base. Más `GooglePropertiesTest` (3) y el 503 sin Client ID en `AuthControllerTest`.
+
+Suite: **478 tests, 0 fallas**. Contra el backend de desarrollo: V40 aplicada, `/auth/google` responde, ensayo del
+frontend 135/135. **Falta probar el ingreso real con una cuenta de Google** (el proyecto de Google está en público
+Interno: solo cuentas de ucb.edu.bo hasta pasarlo a Externo).
+
+### 2026-09-30 — V41: estado EN_PROCESO de las sub-fases
+
+Pedido del autor: guardar sin marcar «Preparado» dejaba la sub-fase en «Por iniciar».
+
+- `V41__fase_en_proceso.sql`: `EN_PROCESO` en `fase_estado_check`; las sub-fases `NULL` con contenido (una fila en
+  cualquiera de las tablas de contenido, o un archivo vigente) pasan a `EN_PROCESO`, sin historial (no se sabe quién),
+  y los proyectos `POR_INICIAR` con alguna sub-fase empezada pasan a `EN_PROCESO`. En la base de desarrollo: 100.
+- `FaseService.registrarEdicion(faseId)`: valida como `validarNoAprobada` y, si la sub-fase estaba en `NULL`, la pasa a
+  `EN_PROCESO`, escribe en el historial quién la empezó (lo saca de la sesión) y recalcula el estado del proyecto. Va en
+  la transacción del guardado: si el guardado falla, no cambia nada. **Reemplaza a `validarNoAprobada` en las 21
+  escrituras de contenido** (formularios, riesgos, muestreos, procedimientos, evidencias); las dos sugerencias de IA
+  siguen con `validarNoAprobada`, porque no guardan nada. `OBSERVADO` no cambia al guardar.
+- Transiciones: se prepara desde `NULL`, `EN_PROCESO` u `OBSERVADO`; `retirar` sin observación vuelve a `EN_PROCESO`
+  (antes a `NULL`). El recordatorio cuenta `EN_PROCESO`. `MpaService` se bloquea solo desde `PREPARADO` (con la regla
+  vieja, «distinto de NULL y de OBSERVADO», `EN_PROCESO` lo habría bloqueado).
+- Tests (`FaseControllerTest`): el primer guardado la pasa a `EN_PROCESO` con historial y el proyecto también; guardar
+  otra vez no repite la entrada; desde `EN_PROCESO` se prepara; una observada sigue observada; un guardado rechazado
+  (fechas de 2.2 al revés) no la deja en proceso; el recordatorio la cuenta. Los dos de `retirar` se actualizaron.
+
+Suite: **483 tests, 0 fallas**. Contra el backend de desarrollo: V41 aplicada; ensayo del frontend 136/136.
+
+### 2026-09-30 — El SOCIO también revisa
+
+Pedido del autor. Sin migración.
+
+- `RolProyecto.puedeRevisar()` = revisor o socio; `ProyectoSecurity.puedeRevisarFase` reemplaza a `esRevisorDeFase` en
+  `revisar` y `deshacer-revision` (y `puedeRevisar` a `esRevisor`, que quedó sin uso).
+- «Espera tu revisión» (al preparar y al retirar): a los revisores de oficio; **si el proyecto no tiene ninguno, al
+  socio**, que es entonces quien revisa (`FaseService.quienesRevisan`).
+- `validarBalanceMinimo`: protege al último que **puede revisar** (gerente, supervisor o socio). Con un socio, el único
+  gerente se puede ir; el socio queda protegido si es el único. Mensaje: «…sin ningún miembro con rol gerente,
+  supervisor o socio».
+- El socio puede revisar y aprobar la misma sub-fase: las dos firmas quedan a su nombre (mismo criterio que elaborar y
+  revisar, decisión del autor).
+- Tests: `elSocioRevisaYPuedeAprobarLoQueReviso`, `sinGerenteNiSupervisorElAvisoDeRevisionLeLlegaAlSocio`,
+  `elSocioCuentaParaQueSiempreHayaQuienRevise`; `cadaFirmaEsDeSuRol` ya no exige el 403 del socio.
+
+Suite: **486 tests, 0 fallas**. Ensayo del frontend 138/138.
+
+### 2026-09-30 — `GET /muestreos/{id}/resultado.xlsx`, y el `produces` que rompía las descargas
+
+- `ResultadoMuestreoExcel` (Apache POI): tres hojas —**Muestra**, **Ficha de la prueba**, **Población**— con la identidad
+  visual de la U.C.B. del borrador del MPA. Saldos numéricos con formato `#,##0.00`; totales como `SUM` con el valor ya
+  calculado (`evaluateFormulaCell`, para los visores que no recalculan); semilla como texto (Excel guarda 15 cifras y la
+  semilla puede tener 16); fechas en hora de La Paz; filas de la muestra resaltadas en la hoja de población; filtros,
+  paneles inmovilizados e impresión horizontal a una página de ancho. `MuestreoService.resultadoExcel` le pasa el proyecto
+  y las firmas de la 4.2 (`FaseService.obtener`). 409 `SinSorteoException` («Sin sorteo») sin sorteo vigente.
+- **El endpoint de `/observaciones.txt` tenía `produces = "text/plain"`**: con `Accept: application/json` —el que manda el
+  cliente del frontend— respondía **500**. Se quitó (el tipo ya lo fija el `ResponseEntity`) y el `.xlsx` nace sin él.
+- Tests: `ResultadoMuestreoExcelTest` (semilla de 16 cifras como texto, duplicados «Sorteado (2 veces)», saldo vacío y
+  total, encabezado con proyecto y firmas) y en `MuestreoControllerTest` la descarga real abierta con POI, el 409 y las
+  observaciones pedidas con `Accept: application/json`.
+
+Suite: **492 tests, 0 fallas**. Ensayo 139/139.

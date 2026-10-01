@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.programa.service;
 
 import bo.edu.ucb.saducb.common.exception.BaseConocimientoVaciaException;
+import bo.edu.ucb.saducb.common.exception.ConsultaIaEnCursoException;
 import bo.edu.ucb.saducb.common.exception.SinRiesgosEvaluadosException;
 import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
 import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
@@ -21,6 +22,7 @@ import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import bo.edu.ucb.saducb.modules.riesgo.service.ContextoDelProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.service.EnmascaradoDelProyecto;
 import bo.edu.ucb.saducb.modules.riesgo.service.ModeloRiesgoAuditoria;
+import bo.edu.ucb.saducb.shared.ia.ConsultasIaEnCurso;
 import bo.edu.ucb.saducb.shared.ia.Enmascarador;
 import bo.edu.ucb.saducb.shared.ia.IaClient;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
@@ -36,7 +38,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /**
- * Punto 2 del candado pedagógico: la IA propone procedimientos del programa de auditoría (5.1) para responder a los
+ * Punto 2 del candado pedagógico: la IA propone procedimientos del programa de auditoría (5.3) para responder a los
  * riesgos evaluados en 4.3, con su referencia a las NIA (sobre todo la 330). Mismo candado que el punto 1: no guarda
  * nada, enmascara lo que sale y registra la consulta.
  *
@@ -66,6 +68,7 @@ public class SugerenciaProcedimientoService {
 	private final ContextoDelProyecto contextoDelProyecto;
 	private final IaClient iaClient;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
+	private final ConsultasIaEnCurso consultasEnCurso;
 
 	public SugerenciaProcedimientoService(
 			ProcedimientoService procedimientoService,
@@ -78,6 +81,7 @@ public class SugerenciaProcedimientoService {
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
 			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
+			ConsultasIaEnCurso consultasEnCurso,
 			RagConsultaLogRepository ragConsultaLogRepository) {
 		this.procedimientoService = procedimientoService;
 		this.procedimientoRepository = procedimientoRepository;
@@ -89,6 +93,7 @@ public class SugerenciaProcedimientoService {
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.iaClient = iaClient;
+		this.consultasEnCurso = consultasEnCurso;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
 	}
 
@@ -106,55 +111,64 @@ public class SugerenciaProcedimientoService {
 		if (!diccionarioDocumentoRepository.existsByEstadoIa(EstadoIndexacionIa.INDEXADO)) {
 			throw new BaseConocimientoVaciaException();
 		}
+		// Una consulta a la vez por sub-fase: la segunda quedaría en cola detrás de la primera en el modelo, que atiende
+		// de a una, para dar las mismas sugerencias el doble de tarde (ver ConsultasIaEnCurso).
+		if (!consultasEnCurso.tomar(faseId)) {
+			throw new ConsultaIaEnCursoException();
+		}
+		try {
+			List<ProcedimientoAuditoria> existentes = procedimientoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
+			List<Riesgo> elegidos = priorizar(riesgos, existentes).stream().limit(MAXIMO_RIESGOS).toList();
 
-		List<ProcedimientoAuditoria> existentes = procedimientoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
-		List<Riesgo> elegidos = priorizar(riesgos, existentes).stream().limit(MAXIMO_RIESGOS).toList();
+			Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
+			Enmascarador enmascarador = enmascaradoDelProyecto.para(proyecto, faseIdPorCodigo);
+			List<SolicitudSugerenciasProcedimiento.Riesgo> paraIa = elegidos.stream()
+					.map(r -> new SolicitudSugerenciasProcedimiento.Riesgo(
+							r.getId(),
+							enmascarador.enmascarar(r.getDescripcion()),
+							enmascarador.enmascarar(r.getCicloNombre()),
+							nivelDe(r),
+							r.getRiesgoDeteccion() == null ? null : r.getRiesgoDeteccion().name(),
+							enmascarador.enmascarar(r.getEstrategiaControl()),
+							enmascarador.enmascarar(r.getComentarios())))
+					.toList();
+			ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, true);
+			List<String> procedimientosExistentes = existentes.stream()
+					.map(ProcedimientoAuditoria::getProcedimiento)
+					.map(enmascarador::enmascarar)
+					.toList();
 
-		Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
-		Enmascarador enmascarador = enmascaradoDelProyecto.para(proyecto, faseIdPorCodigo);
-		List<SolicitudSugerenciasProcedimiento.Riesgo> paraIa = elegidos.stream()
-				.map(r -> new SolicitudSugerenciasProcedimiento.Riesgo(
-						r.getId(),
-						enmascarador.enmascarar(r.getDescripcion()),
-						enmascarador.enmascarar(r.getCategoria()),
-						nivelDe(r),
-						r.getRiesgoDeteccion() == null ? null : r.getRiesgoDeteccion().name(),
-						enmascarador.enmascarar(r.getEstrategiaControl()),
-						enmascarador.enmascarar(r.getComentarios())))
-				.toList();
-		ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, true);
-		List<String> procedimientosExistentes = existentes.stream()
-				.map(ProcedimientoAuditoria::getProcedimiento)
-				.map(enmascarador::enmascarar)
-				.toList();
+			RespuestaSugerenciasProcedimiento respuesta = iaClient.sugerirProcedimientos(new SolicitudSugerenciasProcedimiento(
+					proyectoId, paraIa, procedimientosExistentes, MAXIMO_SUGERENCIAS, POR_RIESGO, FRAGMENTOS_NORMATIVOS,
+					adicional.datos()));
 
-		RespuestaSugerenciasProcedimiento respuesta = iaClient.sugerirProcedimientos(new SolicitudSugerenciasProcedimiento(
-				proyectoId, paraIa, procedimientosExistentes, MAXIMO_SUGERENCIAS, POR_RIESGO, FRAGMENTOS_NORMATIVOS,
-				adicional.datos()));
+			ragConsultaLogRepository.save(new RagConsultaLog(usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_PROCEDIMIENTO,
+					respuesta.promptUsado(), respuesta.respuestaModelo()));
 
-		ragConsultaLogRepository.save(new RagConsultaLog(usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_PROCEDIMIENTO,
-				respuesta.promptUsado(), respuesta.respuestaModelo()));
-
-		Map<Long, Riesgo> porId = elegidos.stream().collect(Collectors.toMap(Riesgo::getId, Function.identity()));
-		List<Sugerencia> sugerencias = respuesta.sugerencias().stream()
-				// Defensa: el servicio ya descarta lo que no responde a un riesgo enviado, pero un id ajeno acá
-				// dejaría colgar un procedimiento de cualquier riesgo.
-				.filter(s -> porId.containsKey(s.riesgoId()))
-				.map(s -> new Sugerencia(
-						s.riesgoId(),
-						porId.get(s.riesgoId()).getDescripcion(),
-						enmascarador.restituir(s.procedimiento()),
-						asercion(s.asercion()),
-						s.referenciaNia(),
-						enmascarador.restituir(s.justificacion())))
-				.toList();
-		return new SugerenciasProcedimientoResponse(
-				sugerencias,
-				elegidos.stream().map(r -> new RiesgoConsultado(r.getId(), r.getDescripcion())).toList(),
-				riesgos.size() - elegidos.size(),
-				respuesta.normasConsultadas().stream().distinct().toList(),
-				adicional.fuentes(),
-				respuesta.modelo());
+			Map<Long, Riesgo> porId = elegidos.stream().collect(Collectors.toMap(Riesgo::getId, Function.identity()));
+			List<Sugerencia> sugerencias = respuesta.sugerencias().stream()
+					// Defensa: el servicio ya descarta lo que no responde a un riesgo enviado, pero un id ajeno acá
+					// dejaría colgar un procedimiento de cualquier riesgo.
+					.filter(s -> porId.containsKey(s.riesgoId()))
+					.map(s -> new Sugerencia(
+							s.riesgoId(),
+							porId.get(s.riesgoId()).getDescripcion(),
+							porId.get(s.riesgoId()).getCicloId(),
+							enmascarador.restituir(s.procedimiento()),
+							asercion(s.asercion()) == null ? List.<Asercion>of() : List.of(asercion(s.asercion())),
+							s.referenciaNia(),
+							enmascarador.restituir(s.justificacion())))
+					.toList();
+			return new SugerenciasProcedimientoResponse(
+					sugerencias,
+					elegidos.stream().map(r -> new RiesgoConsultado(r.getId(), r.getDescripcion())).toList(),
+					riesgos.size() - elegidos.size(),
+					respuesta.normasConsultadas().stream().distinct().toList(),
+					adicional.fuentes(),
+					respuesta.modelo());
+		} finally {
+			consultasEnCurso.soltar(faseId);
+		}
 	}
 
 	/** Primero los que tienen menos procedimientos; a igualdad, los de mayor puntuación (sin valorar, al final). */

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 /**
  * El enmascarador de un proyecto, con todo lo que el sistema sabe que es un nombre: la razón social de la entidad y de
  * sus competidores (1.1), el equipo del encargo (2.1) y los miembros del proyecto. Lo usan los dos puntos de la IA
- * —riesgos en 4.3 y procedimientos en 5.1—, así que enmascaran exactamente lo mismo.
+ * —riesgos en 4.3 y procedimientos en 5.3—, así que enmascaran exactamente lo mismo.
  *
  * <p>Los cuestionarios suelen firmarlos personas del equipo o de la entidad, y "Juan Pérez, contador" es justo lo que no
  * tiene que llegarle al proveedor del modelo.

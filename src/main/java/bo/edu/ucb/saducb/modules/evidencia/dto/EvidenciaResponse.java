@@ -18,7 +18,13 @@ public record EvidenciaResponse(
 		String tipoMime,
 		Long tamanoBytes,
 		Long subidoPor,
-		OffsetDateTime subidoEn)
+		OffsetDateTime subidoEn,
+		/** 1 en el archivo original; cada versión nueva suma uno (V38). */
+		short version,
+		/** La versión que esta reemplaza, o null. */
+		Long anteriorId,
+		/** No nulo en una versión que ya fue reemplazada (solo aparece en el historial). */
+		OffsetDateTime reemplazadaEn)
 		implements TieneProyectoId {
 
 	@Override
@@ -38,6 +44,9 @@ public record EvidenciaResponse(
 				evidencia.getTipoMime(),
 				evidencia.getTamanoBytes(),
 				evidencia.getSubidoPor(),
-				evidencia.getSubidoEn());
+				evidencia.getSubidoEn(),
+				evidencia.getVersion(),
+				evidencia.getAnteriorId(),
+				evidencia.getReemplazadaEn());
 	}
 }

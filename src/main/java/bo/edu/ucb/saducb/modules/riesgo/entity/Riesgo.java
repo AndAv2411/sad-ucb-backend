@@ -1,16 +1,21 @@
 package bo.edu.ucb.saducb.modules.riesgo.entity;
 
+import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.OffsetDateTime;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Generated;
@@ -32,8 +37,15 @@ public class Riesgo {
 	@Column(name = "descripcion", nullable = false)
 	private String descripcion;
 
-	@Column(name = "categoria", length = 60)
-	private String categoria;
+	/** El ciclo de auditoría del proyecto al que pertenece (V35; antes era una categoría de texto libre). */
+	@Column(name = "ciclo_id")
+	private Long cicloId;
+
+	/** Solo para leer el nombre: lo que se escribe es {@link #cicloId}. */
+	@ManyToOne(fetch = FetchType.EAGER)
+	@JoinColumn(name = "ciclo_id", insertable = false, updatable = false)
+	@Setter(AccessLevel.NONE)
+	private CicloAuditoria ciclo;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "manejo_riesgo", length = 30)
@@ -84,6 +96,11 @@ public class Riesgo {
 	@Version
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;
+
+	/** El nombre del ciclo, o null sin ciclo. */
+	public String getCicloNombre() {
+		return ciclo == null ? null : ciclo.getNombre();
+	}
 
 	@PrePersist
 	void alCrear() {

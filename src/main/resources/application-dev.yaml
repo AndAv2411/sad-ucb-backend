@@ -11,6 +11,10 @@ sad-ucb:
     nombre: ${BOOTSTRAP_ADMIN_NOMBRE:Administrador SAD-UCB}
     email: ${BOOTSTRAP_ADMIN_EMAIL:admin@ucb.edu.bo}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
+  # Client ID de Google del proyecto "sad-ucb" (solo orígenes localhost). Es público —viaja en el HTML de cualquier
+  # página con el botón de Google—, así que puede vivir acá; el client secret no se usa y no va en ningún repo.
+  google:
+    client-id: ${SAD_UCB_GOOGLE_CLIENT_ID:856279888168-9evs8j76rdrv42ca3nojb8bt0mmuabrv.apps.googleusercontent.com}
 
 # Swagger UI (http://localhost:8080/swagger-ui.html) y el OpenAPI crudo (/v3/api-docs) solo en desarrollo.
 # Fuera de dev están apagados — ver el comentario en application.yaml.

@@ -4,7 +4,7 @@ import bo.edu.ucb.saducb.modules.programa.entity.Asercion;
 import java.util.List;
 
 /**
- * Sugerencias de procedimientos de la IA para el programa de 5.1. <b>No se guardó nada</b>: cada una se acepta —con su
+ * Sugerencias de procedimientos de la IA para el programa de 5.3. <b>No se guardó nada</b>: cada una se acepta —con su
  * justificación—, se edita o se descarta, y la aceptada entra por el alta normal con {@code sugeridoPorIa = true}.
  *
  * @param riesgosConsultados los riesgos de 4.3 para los que se pidieron procedimientos, en orden de prioridad
@@ -24,8 +24,10 @@ public record SugerenciasProcedimientoResponse(
 	public record Sugerencia(
 			Long riesgoId,
 			String riesgoDescripcion,
+			/** El ciclo del riesgo (V35): el procedimiento aceptado cae en el mismo grupo del programa. */
+			Long cicloId,
 			String procedimiento,
-			Asercion asercion,
+			List<Asercion> aserciones,
 			String referenciaNia,
 			String justificacion) {
 	}

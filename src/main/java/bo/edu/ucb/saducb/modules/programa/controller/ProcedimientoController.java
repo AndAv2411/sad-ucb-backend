@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@Tag(name = "Programa de auditoría", description = "Fase 5.1: procedimientos que responden a los riesgos de 4.3")
+@Tag(name = "Programa de auditoría", description = "Fase 5.3: procedimientos que responden a los riesgos de 4.3")
 @SecurityRequirement(name = "bearerAuth")
 public class ProcedimientoController {
 
@@ -39,7 +39,7 @@ public class ProcedimientoController {
 
 	@GetMapping("/api/v1/fases/{id}/procedimientos")
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
-	@Operation(summary = "Listar el programa de auditoría (solo 5.1)")
+	@Operation(summary = "Listar el programa de auditoría (solo 5.3)")
 	public List<ProcedimientoResponse> listar(@PathVariable Long id) {
 		return procedimientoService.listar(id);
 	}
@@ -49,7 +49,7 @@ public class ProcedimientoController {
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
 	@Operation(
 			summary = "Agregar un procedimiento",
-			description = "riesgoId, cicloId y responsableId tienen que ser del mismo proyecto (400 si no). Con "
+			description = "riesgoId y cicloId tienen que ser del mismo proyecto (400 si no); responsable es texto (equipo de 2.1 o miembro). Con "
 					+ "sugeridoPorIa=true, justificacionAceptacion es obligatoria (al menos 10 caracteres).")
 	public ProcedimientoResponse crear(@PathVariable Long id, @Valid @RequestBody ProcedimientoRequest request) {
 		return procedimientoService.crear(id, request);
@@ -58,7 +58,7 @@ public class ProcedimientoController {
 	@PostMapping("/api/v1/fases/{id}/procedimientos/sugerencias-ia")
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
 	@Operation(
-			summary = "Sugerencias de procedimientos con IA (solo 5.1)",
+			summary = "Sugerencias de procedimientos con IA (solo 5.3)",
 			description = "Punto 2 del candado pedagógico. Propone procedimientos para los riesgos de 4.3 —primero los "
 					+ "que no tienen procedimientos, luego por puntuación— SIN GUARDAR NADA. 409 si la matriz de 4.3 "
 					+ "está vacía o no hay normas en la base de conocimientos; 503 si la IA no está disponible.")

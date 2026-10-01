@@ -170,6 +170,8 @@ Todas tienen un default razonable para desarrollo local — solo hace falta sete
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | Conexión a la base, fuera del perfil `dev` (que ya trae `localhost:5432` hardcodeado) | — |
 | `SAD_UCB_IA_URL` | URL del servicio de IA (Python). Vacía, los endpoints de IA responden 503 y el resto sigue igual | vacía |
 | `SAD_UCB_IA_TIMEOUT_RESPUESTA` | Tope para esperar al servicio de IA | `5m` |
+| `SAD_UCB_GOOGLE_CLIENT_ID` | Client ID de Google para «Continuar con Google» (público; el *client secret* no se usa). Vacío, los endpoints `/auth/google*` responden 503 | vacío (en el perfil `dev`, el del proyecto `sad-ucb`) |
+| `SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS` | Dominios de correo admitidos al entrar con Google, separados por coma. Vacío = cualquier cuenta de Google | vacío |
 | `SPRINGDOC_API_DOCS_ENABLED` / `SPRINGDOC_SWAGGER_UI_ENABLED` | Encender a propósito la documentación de la API fuera de `dev` | `false` (`true` en `dev`) |
 | `SAD_UCB_TOKENS_PURGA_CRON` | Cuándo se purgan las revocaciones de tokens vencidas | `0 30 3 * * *` (3:30, todos los días) |
 

@@ -12,11 +12,8 @@ import bo.edu.ucb.saducb.modules.programa.dto.ProcedimientoRequest;
 import bo.edu.ucb.saducb.modules.programa.dto.ProcedimientoResponse;
 import bo.edu.ucb.saducb.modules.programa.entity.ProcedimientoAuditoria;
 import bo.edu.ucb.saducb.modules.programa.repository.ProcedimientoAuditoriaRepository;
-import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
-import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
-import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import bo.edu.ucb.saducb.shared.ia.JustificacionAceptacion;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -31,13 +28,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * El programa de auditoría de la sub-fase 5.1 (Figura 35): un CRUD de procedimientos, como la matriz de 4.3. Cada
+ * El programa de auditoría de la sub-fase 5.3 (Figura 35): un CRUD de procedimientos, como la matriz de 4.3. Cada
  * procedimiento responde, normalmente, a un riesgo evaluado en 4.3 (NIA 330).
  */
 @Service
 public class ProcedimientoService {
 
-	public static final String CODIGO_FASE = "5.1";
+	public static final String CODIGO_FASE = "5.3";
 	private static final String CODIGO_MATRIZ = "4.3";
 
 	private final ProcedimientoAuditoriaRepository repository;
@@ -45,8 +42,6 @@ public class ProcedimientoService {
 	private final FaseService faseService;
 	private final RiesgoRepository riesgoRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
-	private final ProyectoMiembroRepository proyectoMiembroRepository;
-	private final UsuarioRepository usuarioRepository;
 
 	@PersistenceContext
 	private EntityManager entityManager;
@@ -56,16 +51,12 @@ public class ProcedimientoService {
 			FaseRepository faseRepository,
 			FaseService faseService,
 			RiesgoRepository riesgoRepository,
-			CicloAuditoriaRepository cicloAuditoriaRepository,
-			ProyectoMiembroRepository proyectoMiembroRepository,
-			UsuarioRepository usuarioRepository) {
+			CicloAuditoriaRepository cicloAuditoriaRepository) {
 		this.repository = repository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.riesgoRepository = riesgoRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
-		this.proyectoMiembroRepository = proyectoMiembroRepository;
-		this.usuarioRepository = usuarioRepository;
 	}
 
 	@Transactional(readOnly = true)
@@ -77,7 +68,7 @@ public class ProcedimientoService {
 	@Transactional
 	public ProcedimientoResponse crear(Long faseId, ProcedimientoRequest request) {
 		Fase fase = faseDelPrograma(faseId);
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 		validarVinculos(fase.getProyectoId(), request);
 		ProcedimientoAuditoria p = new ProcedimientoAuditoria();
 		p.setFaseId(faseId);
@@ -95,7 +86,7 @@ public class ProcedimientoService {
 	@Transactional
 	public ProcedimientoResponse actualizar(Long id, ProcedimientoRequest request) {
 		ProcedimientoAuditoria p = obtener(id);
-		faseService.validarNoAprobada(p.getFaseId());
+		faseService.registrarEdicion(p.getFaseId());
 		if (request.version() != null && !Objects.equals(request.version(), p.getActualizadoEn())) {
 			throw new OptimisticLockingFailureException(
 					"La versión enviada para el procedimiento " + id + " no coincide con la actual.");
@@ -112,21 +103,21 @@ public class ProcedimientoService {
 	@Transactional
 	public void eliminar(Long id) {
 		ProcedimientoAuditoria p = obtener(id);
-		faseService.validarNoAprobada(p.getFaseId());
+		faseService.registrarEdicion(p.getFaseId());
 		repository.delete(p);
 	}
 
-	/** La fase, si es la 5.1. Cualquier otra sub-fase no tiene programa: 400. */
+	/** La fase, si es la 5.3. Cualquier otra sub-fase no tiene programa: 400. */
 	Fase faseDelPrograma(Long faseId) {
 		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
 		if (!CODIGO_FASE.equals(fase.getCodigo())) {
-			throw new CampoInvalidoException("faseId", "el programa de auditoría es de la sub-fase 5.1");
+			throw new CampoInvalidoException("faseId", "el programa de auditoría es de la sub-fase 5.3");
 		}
 		return fase;
 	}
 
 	/**
-	 * Los tres vínculos tienen que ser del mismo proyecto. Sin esto, cualquiera que adivine un id podría colgar un
+	 * El riesgo y el ciclo tienen que ser del mismo proyecto (el responsable es texto desde V34). Sin esto, cualquiera que adivine un id podría colgar un
 	 * procedimiento de un riesgo ajeno y leer su descripción en la respuesta.
 	 */
 	private void validarVinculos(Long proyectoId, ProcedimientoRequest request) {
@@ -147,30 +138,27 @@ public class ProcedimientoService {
 				throw new CampoInvalidoException("cicloId", "no es un ciclo de este proyecto");
 			}
 		}
-		if (request.responsableId() != null
-				&& !proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(proyectoId, request.responsableId())) {
-			throw new CampoInvalidoException("responsableId", "no es miembro de este proyecto");
-		}
 	}
 
 	private static void copiarCampos(ProcedimientoAuditoria p, ProcedimientoRequest request) {
 		p.setProcedimiento(request.procedimiento().strip());
 		p.setRiesgoId(request.riesgoId());
 		p.setCicloId(request.cicloId());
-		p.setAsercion(request.asercion());
-		p.setResponsableId(request.responsableId());
+		p.getAserciones().clear();
+		if (request.aserciones() != null) {
+			request.aserciones().stream().filter(Objects::nonNull).forEach(p.getAserciones()::add);
+		}
+		p.setResponsable(vacioANull(request.responsable()));
 		p.setReferenciaPapelTrabajo(vacioANull(request.referenciaPapelTrabajo()));
 		p.setReferenciaNia(vacioANull(request.referenciaNia()));
 	}
 
-	/** Resuelve los nombres de una tanda con tres consultas, no tres por fila. */
+	/** Resuelve los nombres de una tanda con dos consultas, no dos por fila. */
 	private List<ProcedimientoResponse> responder(List<ProcedimientoAuditoria> procedimientos) {
 		Map<Long, String> riesgos = porId(riesgoRepository.findAllById(ids(procedimientos, ProcedimientoAuditoria::getRiesgoId)),
 				Riesgo::getId, Riesgo::getDescripcion);
 		Map<Long, String> ciclos = porId(cicloAuditoriaRepository.findAllById(ids(procedimientos, ProcedimientoAuditoria::getCicloId)),
 				CicloAuditoria::getId, CicloAuditoria::getNombre);
-		Map<Long, String> usuarios = porId(usuarioRepository.findAllById(ids(procedimientos, ProcedimientoAuditoria::getResponsableId)),
-				Usuario::getId, Usuario::getNombre);
 		return procedimientos.stream()
 				.map(p -> new ProcedimientoResponse(
 						p.getId(),
@@ -180,9 +168,8 @@ public class ProcedimientoService {
 						p.getCicloId(),
 						ciclos.get(p.getCicloId()),
 						p.getProcedimiento(),
-						p.getAsercion(),
-						p.getResponsableId(),
-						usuarios.get(p.getResponsableId()),
+						p.getAserciones().stream().sorted().toList(),
+						p.getResponsable(),
 						p.getReferenciaPapelTrabajo(),
 						p.getReferenciaNia(),
 						p.isSugeridoPorIa(),

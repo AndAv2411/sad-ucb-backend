@@ -25,6 +25,14 @@ public class PoblacionElemento {
 	@Column(name = "muestreo_id", nullable = false)
 	private Long muestreoId;
 
+	/**
+	 * El número de registro de IDEA (V39): la posición en el orden en que se importó, de 1 a N. Es lo que fija el
+	 * rango del sorteo y lo que lo hace reproducible.
+	 */
+	@Column(name = "posicion", nullable = false)
+	private Integer posicion;
+
+	/** El n.º que traía el Excel (su columna de número, o la fila de la hoja): para ubicar el registro en el archivo. */
 	@Column(name = "numero_fila", nullable = false)
 	private Integer numeroFila;
 
@@ -34,17 +42,21 @@ public class PoblacionElemento {
 	@Column(name = "cliente", length = 200)
 	private String cliente;
 
+	/** Opcional desde V39: no todos los registros de una población tienen saldo. */
 	@Column(name = "saldo", precision = 16, scale = 2)
 	private BigDecimal saldo;
 
 	@Column(name = "candidato_ia", nullable = false)
 	private boolean candidatoIa = false;
 
+	/** Partida específica: la eligió el auditor, se examina entera y no entra al sorteo. */
 	@Column(name = "seleccionado", nullable = false)
 	private boolean seleccionado = false;
 
-	public PoblacionElemento(Long muestreoId, Integer numeroFila, String codigo, String cliente, BigDecimal saldo) {
+	public PoblacionElemento(
+			Long muestreoId, Integer posicion, Integer numeroFila, String codigo, String cliente, BigDecimal saldo) {
 		this.muestreoId = muestreoId;
+		this.posicion = posicion;
 		this.numeroFila = numeroFila;
 		this.codigo = codigo;
 		this.cliente = cliente;

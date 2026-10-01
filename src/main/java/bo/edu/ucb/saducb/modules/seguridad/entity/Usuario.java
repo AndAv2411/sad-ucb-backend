@@ -31,8 +31,16 @@ public class Usuario {
 	@Column(name = "email", nullable = false, unique = true, length = 150)
 	private String email;
 
-	@Column(name = "password_hash", nullable = false, length = 255)
+	/** {@code null} en las cuentas que solo entran con Google (V40). Toda cuenta tiene esto o {@link #googleSub}. */
+	@Column(name = "password_hash", length = 255)
 	private String passwordHash;
+
+	/**
+	 * El {@code sub} de la cuenta de Google vinculada, o {@code null}. Es lo que reconoce a la persona al entrar con
+	 * Google —no el email, que puede cambiar en cualquiera de los dos lados—. Ver AuthService.loginConGoogle.
+	 */
+	@Column(name = "google_sub", unique = true, length = 255)
+	private String googleSub;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "rol_sistema", nullable = false, length = 20)

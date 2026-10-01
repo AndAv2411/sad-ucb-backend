@@ -129,9 +129,16 @@ El proceso de planificación de auditoría se divide en 5 fases padre con sub-fa
 | 3.2 | Flujogramas | **Solo subida de archivos** |
 | **4** | Análisis de riesgos y materialidad | (fase padre) |
 | 4.1 | Cálculo de materialidad | Formulario + cálculo + subida de EEFF |
-| 4.2 | Muestreo de auditoría | 3 sub-pasos (carga población → configuración → resultado) |
+| 4.2 | Muestreo de auditoría | Varios muestreos por sub-fase, cada uno en 3 pasos (población → sorteo → resultado). **[ACTUALIZACIÓN 2026-09-30, V39]** aleatorio simple de registros con semilla, como IDEA |
 | 4.3 | Evaluación de riesgos | Matriz de riesgos + sugerencias IA + mapa de calor + modelo de riesgo de auditoría (RI × RC → RIM → RD) |
 | **5** | Elaboración del MPA | Descarga de borrador + subida de final + programas de auditoría |
+
+> **[ACTUALIZACIÓN 2026-09-30] La fase 5 tiene tres sub-fases y el proyecto 12 (V36)**, a pedido de auditoría tras
+> la presentación: **5.1 Asuntos clave de auditoría** (nueva; todavía sin formulario, será parecida a los hallazgos),
+> **5.2 Memorando de Planificación de Auditoría General (MPA)** (la 5.2 de siempre, renombrada) y **5.3 Planificación
+> detallada** (el programa de auditoría, que era la 5.1). Donde este documento dice "5.1" hablando del programa o del
+> punto 2 de la IA, hoy es la 5.3. Los proyectos que existían recibieron la 5.1 nueva en «Por iniciar», y los que
+> estaban TERMINADO pasaron a EN_PROCESO.
 
 ### 🔑 Seeding de fases al crear un proyecto
 
@@ -201,6 +208,30 @@ El bean `proyectoSecurity` consulta `proyecto_miembro` para el usuario autentica
 ---
 
 ## 6. Máquina de estados de fase (LA regla de negocio más importante)
+
+> **[ACTUALIZACIÓN 2026-09-30] Tres firmas y rol SOCIO (V37)**, a pedido de auditoría. Estados: `NULL`/`OBSERVADO`
+> → `PREPARADO` (elaborado; **cualquier miembro**) → `REVISADO` (GERENTE/SUPERVISOR; bloquea el contenido) →
+> `APROBADO` (**SOCIO**; terminal). Vueltas atrás: `retirar` (PREPARADO → previo, cualquier miembro),
+> `deshacer-revision` (REVISADO → PREPARADO, revisor) y `observar` (PREPARADO/REVISADO → OBSERVADO, revisor o socio).
+> Quien elaboró puede revisar: la separación la sostiene el registro de quién firmó cada paso (columnas
+> `preparado_*`, `revisado_*`, `aprobado_*`, `observado_*`, y el historial con el nombre). Lo aprobado antes de V37
+> quedó con `aprobado_por = revisado_por`. Dirección del encargo (revisores + socio): observar, recordatorio,
+> evaluaciones, cambiar roles, borrar el proyecto. Ya no se exige conservar un operativo en el equipo; sí un revisor.
+> Lo de abajo describe el modelo anterior.
+>
+> **[ACTUALIZACIÓN 2026-09-30] Estado `EN_PROCESO` (V41)**, pedido del autor. `NULL` sigue siendo "Por iniciar"; el
+> primer guardado de contenido la pasa a `EN_PROCESO` (`FaseService.registrarEdicion`, que reemplaza a
+> `validarNoAprobada` en todas las escrituras de contenido y escribe en el historial quién la empezó; en la misma
+> transacción que el guardado). `OBSERVADO` no cambia al guardar. Se prepara desde `NULL`, `EN_PROCESO` u `OBSERVADO`;
+> `retirar` sin observación vuelve a `EN_PROCESO`. El recordatorio cuenta `EN_PROCESO`; el MPA se bloquea solo desde
+> `PREPARADO`. Las sugerencias de IA siguen usando `validarNoAprobada` (no guardan nada). V41 pasó a `EN_PROCESO` las
+> sub-fases `NULL` que ya tenían contenido.
+>
+> **[ACTUALIZACIÓN 2026-09-30] El SOCIO también revisa** (pedido del autor). `revisar` y `deshacer-revision` piden
+> `ProyectoSecurity.puedeRevisarFase` (gerente, supervisor o socio; `RolProyecto.puedeRevisar`). «Espera tu revisión»
+> va a los revisores de oficio y, si el proyecto no tiene, al socio. `validarBalanceMinimo` protege al último que puede
+> revisar (gerente, supervisor o socio), no al último gerente o supervisor. El socio que revisa puede aprobar la misma
+> sub-fase: las dos firmas quedan a su nombre, a la vista, igual que quien elabora y revisa.
 
 ### Los 3 estados
 
@@ -288,7 +319,7 @@ La IA devuelve riesgos sugeridos, que se insertan en la tabla `riesgo` con `suge
 
 > **[ACTUALIZACIÓN 2026-09-24] El punto 2 se mudó de 4.2 a 5.1.** Antes decía: *"Tras subir el Excel de población, la IA analiza los registros y sugiere candidatos a partidas específicas (`poblacion_elemento.candidato_ia`)"*. Se cambió por decisión del autor, porque en el muestreo la IA no aportaba nada que una regla aritmética no hiciera mejor —saldo sobre el intervalo o la materialidad, negativos, ceros, códigos repetidos—, y el RAG, que es el énfasis de la tesis, rinde más en el programa de auditoría. **Siguen siendo exactamente dos puntos**: cambió cuál es el segundo, no cuántos son.
 >
-> - En **4.2**, la asistencia es aritmética y determinista: `GET /fases/{id}/muestreo/revision` (`RevisionAritmeticaPoblacion`). No usa IA ni la columna `candidato_ia`, que queda en el esquema **sin uso**.
+> - En **4.2**, la asistencia es aritmética y determinista: `GET /fases/{id}/muestreo/revision` (`RevisionAritmeticaPoblacion`). No usa IA ni la columna `candidato_ia`, que queda en el esquema **sin uso**. **[ACTUALIZACIÓN 2026-09-30, V39]** Ahora es `GET /muestreos/{id}/observaciones` (`ObservacionesPoblacion`), con el umbral en la materialidad de desempeño de 4.1 y descarga en `.txt`; sigue sin IA.
 > - En **5.1**, la IA recupera de la base de conocimientos los procedimientos que las NIA asocian a cada tipo de riesgo y los propone contra los riesgos ya evaluados en 4.3, con su referencia normativa. Mismo candado que el punto 1. Necesita primero el formulario del programa de auditoría, que todavía no existe.
 
 > **[ACTUALIZACIÓN 2026-09-29] Implementado, con el formulario de 5.1.** Tabla `procedimiento_auditoria` (V33): procedimiento, `riesgo_id` (de la 4.3 del mismo proyecto), `ciclo_id`, `asercion` (las de la NIA 315), `responsable_id` (miembro), `referencia_papel_trabajo`, `referencia_nia`, `sugerido_por_ia`, `justificacion_aceptacion`; los tres vínculos con ON DELETE SET NULL. CRUD en `/fases/{id}/procedimientos` y `/procedimientos/{id}`, con bloqueo optimista. `POST /fases/{id}/procedimientos/sugerencias-ia` no guarda nada; consulta hasta 4 riesgos por vez —primero los sin procedimientos, luego por puntuación— y pide hasta 4 sugerencias (con 6 llegó a 170 s). 409 «Sin riesgos evaluados» con la matriz vacía. El enmascarado es el mismo del punto 1 (`EnmascaradoDelProyecto`) y el registro va a `rag_consulta_log` como `SUGERENCIA_PROCEDIMIENTO` (V33 amplió el CHECK). En el servicio de IA, los riesgos se nombran R1, R2… en el prompt y la aserción se restringe en el propio esquema JSON.
@@ -441,7 +472,22 @@ Derivado de los 32 mockups aprobados. Prefijo sugerido: `/api/v1`.
 | POST | `/auth/logout` | (revoca el par completo → `token_revocado`; ver nota del 2026-09-21) |
 | POST | `/auth/refresh` | — |
 | POST | `/auth/cambiar-password` | **[2026-09-07]** Cambio de la propia contraseña — ver nota abajo |
+| POST | `/auth/google`, `/auth/google/registro` | **[2026-09-30, V40]** Continuar con Google — ver nota abajo |
+| POST | `/auth/definir-password` | **[2026-09-30, V40]** Contraseña para una cuenta creada con Google |
 | GET | `/auth/me` | Perfil (navbar) |
+
+**[ACTUALIZACIÓN — 2026-09-30, V40] Continuar con Google (OpenID Connect).** El navegador obtiene un ID token con Google
+Identity Services y el backend lo verifica (`VerificadorGoogle`, con `spring-security-oauth2-jose`: firma contra el JWKS
+de Google, emisor, **audiencia = Client ID**, vencimiento, `email_verified`) y emite el mismo par de tokens propio que
+`/auth/login`. No es un cliente OAuth2 ni un servidor de recursos: Google solo dice quién es la persona, y el *client
+secret* no se usa. La cuenta se reconoce por `usuario.google_sub`; una cuenta existente con ese correo se vincula sola
+solo si Google es dueño del correo (Gmail o Workspace, claim `hd`) — si no, 409. Sin cuenta: **404 «Cuenta no
+registrada»** con `email`/`nombre`, y el frontend pregunta antes de crearla (`/auth/google/registro`), por el riesgo de
+entrar con la cuenta de Google equivocada y no recibir las invitaciones. `password_hash` pasó a ser opcional, con un
+`CHECK` que exige contraseña o Google. Las cuentas sin contraseña la definen con `/auth/definir-password` confirmando con
+Google en el momento (token de la misma cuenta, de menos de 10 minutos). **Sin límite de dominio por decisión del autor
+(se quiere ofrecer fuera de la UCB)**; configurable con `SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS`. Sin
+`SAD_UCB_GOOGLE_CLIENT_ID`, 503. Detalle en `NEXT_STEPS.md`.
 
 **[ACTUALIZACIÓN — 2026-09-21] `POST /auth/logout` revoca el par completo.** Hasta acá revocaba **solo el access token**, y el refresh token seguía canjeable en `/auth/refresh` durante sus siete días de vida. Dicho sin rodeos: **cerrar sesión no cerraba la sesión** — bastaba un refresh para volver a entrar. Verificado con `curl` el 2026-09-16 (logout 204, `/me` 401, `/refresh` **200**) y anotado como la única deuda 🔴.
 
@@ -628,16 +674,25 @@ Las listas hijas (competidores, equipo, sucursales, entregables) conviene maneja
 | GET | `/fases/{id}/riesgos/mapa-calor` |
 
 ### Muestreo (fase 4.2) — el flujo más complejo
+
+**[ACTUALIZACIÓN 2026-09-30, V39] Contrato reemplazado.** Auditoría pidió reproducir el muestreo como CaseWare IDEA
+(*Random Record Sampling*): tamaño + semilla + rango de registros + duplicados sí/no, y con la misma población el
+sorteo da los mismos registros. Las partidas específicas no entran al sorteo. Se retiró la MUS de la NIA 530 (V26/V27:
+intervalo, factor de confiabilidad, arranque aleatorio) y `/confirmar`. Hay **varios muestreos por fase**, y cada uno
+se direcciona por su id. Detalle y motivos en `NEXT_STEPS.md` (2026-09-30, V39); contrato en `GUIA_FRONTEND.md` del
+frontend.
+
 | Método | Endpoint | Paso |
 |---|---|---|
-| POST | `/fases/{id}/muestreo/poblacion` | 4.2.1 — sube Excel, parsea, persiste `poblacion_elemento` |
-| GET | `/fases/{id}/muestreo/poblacion` | 4.2.1 — vista previa paginada + totales |
-| POST | `/fases/{id}/muestreo/candidatos-ia` | 4.2.1 — IA marca candidatos |
-| POST | `/fases/{id}/muestreo/partidas-especificas` | 4.2.1 — usuario confirma |
-| GET / PUT | `/fases/{id}/muestreo` | 4.2.2 — configuración |
-| POST | `/fases/{id}/muestreo/ejecutar` | 4.2.2 — muestreo aleatorio |
-| GET | `/fases/{id}/muestreo/resultado` | 4.2.3 |
-| POST | `/fases/{id}/muestreo/confirmar` | 4.2.3 |
+| GET / POST | `/fases/{id}/muestreos` | lista / crea un muestreo (con nombre) |
+| POST | `/fases/{id}/muestreos/vista-previa` | 1 — vista previa cruda del Excel, sin persistir |
+| GET / PUT / DELETE | `/muestreos/{id}` | 2 — parámetros del sorteo y ficha de la prueba |
+| POST / GET | `/muestreos/{id}/poblacion` | 1 — importa (saldo opcional, registros numerados 1..N) / lista paginada |
+| POST | `/muestreos/{id}/partidas-especificas` | 1 — reemplazo completo del conjunto |
+| GET | `/muestreos/{id}/observaciones`, `/observaciones.txt` | 1 — reglas fijas sobre la población, y su detalle descargable |
+| POST | `/muestreos/{id}/ejecutar` | 2 — el sorteo (`java.util.Random(semilla)`; sin semilla, se genera y se guarda) |
+| GET | `/muestreos/{id}/resultado` | 3 — parámetros que lo reproducen + registros |
+| GET | `/muestreos/{id}/resultado.xlsx` | 3 — el mismo resultado como papel de trabajo en Excel (muestra, ficha, población) |
 
 ### MPA (fase 5.2 — 5.1 "Programas de auditoría" sube directo por `/evidencias`, ver adenda de la fase 5 en `NEXT_STEPS.md`)
 | Método | Endpoint |
@@ -789,7 +844,7 @@ Spring 6+ trae `ProblemDetail` (RFC 7807) integrado. Úsalo desde el inicio con 
 
 Ninguno bloquea el arranque del desarrollo, pero conviene resolverlos antes de llegar al sprint correspondiente:
 
-1. ~~**Fórmula exacta del muestreo (Sprint 6).**~~ **Resuelto el 2026-09-22.** Se implementó el modelo de la NIA 530 completo: el intervalo es `(materialidad de ejecución − incorrección esperada × factor de expansión) / factor de confiabilidad`, y el factor de confiabilidad se **deriva** del riesgo valorado en 4.3 en vez de teclearse (`-ln(riesgo de aceptación incorrecta)`, la tabla del AICPA). El tamaño sigue siendo el del mockup, con la población sujeta a muestreo calculada a partir de los datos importados en vez de tecleada. Ver `ModeloMuestreoMum` y la migración `V26__muestreo_nia_530.sql`. Queda **pendiente de validar con el Dr. Mendoza** el mapeo de niveles de riesgo a porcentajes (alto 100 %, moderado 60 %, bajo 30 %) y el 50 % que se asigna a otros procedimientos sustantivos: son los valores habituales de la literatura, pero es criterio profesional y está en un solo lugar del código por si hay que moverlo.
+1. ~~**Fórmula exacta del muestreo (Sprint 6).**~~ **Resuelto el 2026-09-22.** Se implementó el modelo de la NIA 530 completo: el intervalo es `(materialidad de ejecución − incorrección esperada × factor de expansión) / factor de confiabilidad`, y el factor de confiabilidad se **deriva** del riesgo valorado en 4.3 en vez de teclearse (`-ln(riesgo de aceptación incorrecta)`, la tabla del AICPA). El tamaño sigue siendo el del mockup, con la población sujeta a muestreo calculada a partir de los datos importados en vez de tecleada. Ver `ModeloMuestreoMum` y la migración `V26__muestreo_nia_530.sql`. Queda **pendiente de validar con el Dr. Mendoza** el mapeo de niveles de riesgo a porcentajes (alto 100 %, moderado 60 %, bajo 30 %) y el 50 % que se asigna a otros procedimientos sustantivos: son los valores habituales de la literatura, pero es criterio profesional y está en un solo lugar del código por si hay que moverlo. **[ACTUALIZACIÓN 2026-09-30] Superado:** auditoría pidió un muestreo aleatorio simple con semilla, como IDEA, y la MUS se retiró (`V39`). Sin fórmula de tamaño: el tamaño lo decide el auditor. Ya no queda nada que validar sobre el mapeo de riesgos a porcentajes.
 
 2. **Regla de redondeo de la materialidad (Sprint 5).** El mockup muestra un valor calculado de 14.813 redondeado a 15.000. ¿Redondeo al millar más cercano? ¿Hacia arriba siempre? ¿Configurable?
 

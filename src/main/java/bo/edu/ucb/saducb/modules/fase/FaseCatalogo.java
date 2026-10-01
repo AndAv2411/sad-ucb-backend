@@ -3,7 +3,10 @@ package bo.edu.ucb.saducb.modules.fase;
 import java.util.List;
 import java.util.Map;
 
-/** Catálogo fijo de las 5 fases padre y sus 11 sub-fases, definido en HANDOFF.md §4. */
+/**
+ * Catálogo fijo de las 5 fases padre y sus 12 sub-fases, definido en HANDOFF.md §4. La fase 5 se reordenó el 2026-09-30
+ * a pedido de auditoría (V36): el programa de auditoría pasó de 5.1 a 5.3 y la 5.1 es la sub-fase nueva.
+ */
 public final class FaseCatalogo {
 
 	public record Definicion(String codigo, String nombre, short fasePadre, short orden) {
@@ -19,8 +22,9 @@ public final class FaseCatalogo {
 			new Definicion("4.1", "Cálculo de materialidad", (short) 4, (short) 7),
 			new Definicion("4.2", "Muestreo de auditoría", (short) 4, (short) 8),
 			new Definicion("4.3", "Evaluación de riesgos", (short) 4, (short) 9),
-			new Definicion("5.1", "Programas de auditoría", (short) 5, (short) 10),
-			new Definicion("5.2", "Elaboración del MPA", (short) 5, (short) 11));
+			new Definicion("5.1", "Asuntos clave de auditoría", (short) 5, (short) 10),
+			new Definicion("5.2", "Memorando de Planificación de Auditoría General (MPA)", (short) 5, (short) 11),
+			new Definicion("5.3", "Planificación detallada", (short) 5, (short) 12));
 
 	public static final Map<Short, String> NOMBRES_FASE_PADRE = Map.of(
 			(short) 1, "Conocimiento y comprensión de la entidad",

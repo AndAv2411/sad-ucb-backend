@@ -135,7 +135,7 @@ public class MpaBorradorService {
 		List<bo.edu.ucb.saducb.modules.riesgo.entity.Riesgo> riesgos =
 				fase43 == null ? List.of() : riesgoRepository.findByFaseIdOrderByCreadoEnDesc(fase43);
 
-		Long fase51 = faseIdPorCodigo.get("5.1");
+		Long fasePrograma = faseIdPorCodigo.get(ProcedimientoService.CODIGO_FASE);
 
 		long cantidadCuestionarios =
 				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null, null).size();
@@ -166,7 +166,7 @@ public class MpaBorradorService {
 				materialidad,
 				materialidad == null ? List.of() : materialidadEspecificaRepository.findByMaterialidadIdOrderByOrden(materialidad.getId()),
 				riesgos,
-				fase51 == null ? List.of() : procedimientoService.listar(fase51),
+				fasePrograma == null ? List.of() : procedimientoService.listar(fasePrograma),
 				cantidadCuestionarios,
 				flujogramas,
 				mapasCalorAnexo);

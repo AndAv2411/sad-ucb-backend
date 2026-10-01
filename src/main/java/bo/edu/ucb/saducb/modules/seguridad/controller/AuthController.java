@@ -2,6 +2,9 @@ package bo.edu.ucb.saducb.modules.seguridad.controller;
 
 import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
 import bo.edu.ucb.saducb.modules.seguridad.dto.CambiarPasswordRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.DefinirPasswordRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.GoogleLoginRequest;
+import bo.edu.ucb.saducb.modules.seguridad.dto.GoogleRegistroRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.LoginRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RefreshRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.RegisterRequest;
@@ -55,6 +58,35 @@ public class AuthController {
 		return authService.login(request);
 	}
 
+	@PostMapping("/google")
+	@Operation(
+			summary = "Iniciar sesión con Google",
+			description = "Recibe el ID token que Google Identity Services le entregó al navegador (`credential`), lo "
+					+ "verifica (firma, emisor, audiencia = nuestro Client ID, vencimiento, correo verificado) y devuelve el "
+					+ "mismo par de tokens que /auth/login.\n\n"
+					+ "- La cuenta se reconoce por la cuenta de Google. Si todavía no está vinculada pero hay una con ese "
+					+ "correo, se vincula sola **solo si el correo es de Google** (Gmail o Google Workspace); si no, **409** "
+					+ "«Cuenta existente».\n"
+					+ "- Si no hay cuenta: **404** «Cuenta no registrada», con `email` y `nombre` en la respuesta, para "
+					+ "preguntar antes de crearla con POST /auth/google/registro.\n"
+					+ "- **401** si el token no vale o la cuenta está desactivada; **403** si el dominio no está admitido "
+					+ "(sad-ucb.google.dominios-permitidos); **503** si el login con Google no está configurado o Google no "
+					+ "responde.")
+	public TokenResponse google(@Valid @RequestBody GoogleLoginRequest request) {
+		return authService.loginConGoogle(request.credential());
+	}
+
+	@PostMapping("/google/registro")
+	@ResponseStatus(HttpStatus.CREATED)
+	@Operation(
+			summary = "Crear la cuenta con Google",
+			description = "El paso de confirmación tras el 404 de POST /auth/google: crea la cuenta (rol USUARIO, sin "
+					+ "contraseña) con el correo verificado por Google y el nombre confirmado, y devuelve el par de tokens. "
+					+ "Se reenvía el mismo `credential` (dura una hora). Si la cuenta ya existe, entra a ella en vez de fallar.")
+	public TokenResponse googleRegistro(@Valid @RequestBody GoogleRegistroRequest request) {
+		return authService.registrarConGoogle(request);
+	}
+
 	@PostMapping("/refresh")
 	@Operation(
 			summary = "Renovar el access token",
@@ -98,6 +130,20 @@ public class AuthController {
 	public void cambiarPassword(
 			@AuthenticationPrincipal CustomUserDetails principal, @Valid @RequestBody CambiarPasswordRequest request) {
 		authService.cambiarPassword(principal.getUsuario().getId(), request);
+	}
+
+	@PostMapping("/definir-password")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@SecurityRequirement(name = "bearerAuth")
+	@Operation(
+			summary = "Definir una contraseña en una cuenta que solo entra con Google",
+			description = "En vez de la contraseña actual, que no existe, pide un `credential` de Google recién emitido (hasta "
+					+ "10 minutos) y de la misma cuenta de Google vinculada: estar logueado no alcanza. No cierra las demás "
+					+ "sesiones. **409** si la cuenta ya tiene contraseña (para eso está /auth/cambiar-password), **401** si "
+					+ "la confirmación no es de esa cuenta o no es reciente.")
+	public void definirPassword(
+			@AuthenticationPrincipal CustomUserDetails principal, @Valid @RequestBody DefinirPasswordRequest request) {
+		authService.definirPassword(principal.getUsuario().getId(), request);
 	}
 
 	@GetMapping("/me")

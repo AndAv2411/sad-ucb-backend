@@ -45,7 +45,7 @@ public class MaterialidadService {
 
 	@Transactional
 	public MaterialidadResponse actualizar(Long faseId, MaterialidadRequest request) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 		validarDentroDelRango(
 				"porcentajeSeleccionado", "% seleccionado", "rango PIE",
 				request.porcentajeSeleccionado(), request.rangoPieMin(), request.rangoPieMax());
@@ -75,6 +75,8 @@ public class MaterialidadService {
 		m.setRangoDesempenoMax(request.rangoDesempenoMax());
 		m.setPorcentajeDesempeno(request.porcentajeDesempeno());
 		m.setValorDesempenoRedondeado(request.valorDesempenoRedondeado());
+		m.setResultadoNormalizado(request.resultadoNormalizado());
+		m.setResultadoNormalizadoDesempeno(request.resultadoNormalizadoDesempeno());
 
 		// porcentajeSeleccionado/porcentajeDesempeno son fracciones (0.05 = 5%), pero rangoPieMin/Max
 		// están en puntos porcentuales (3.00 = 3%) tal cual aparecen en el Excel de referencia — por
@@ -163,7 +165,8 @@ public class MaterialidadService {
 		}
 		especificaRepository.deleteByMaterialidadId(materialidadId);
 		especificaRepository.saveAll(especificas.stream()
-				.map(e -> new MaterialidadEspecifica(materialidadId, e.cuenta(), e.saldo(), e.orden()))
+				.map(e -> new MaterialidadEspecifica(
+						materialidadId, e.cuenta(), e.saldo(), e.orden(), e.resultadoNormalizado()))
 				.toList());
 	}
 
@@ -196,7 +199,11 @@ public class MaterialidadService {
 		List<MaterialidadEspecificaDto> especificas =
 				especificaRepository.findByMaterialidadIdOrderByOrden(m.getId()).stream()
 						.map(e -> new MaterialidadEspecificaDto(
-								e.getCuenta(), e.getSaldo(), e.getOrden(), materialidadEspecifica(m, e.getSaldo())))
+								e.getCuenta(),
+								e.getSaldo(),
+								e.getOrden(),
+								e.getResultadoNormalizado(),
+								materialidadEspecifica(m, e.getSaldo())))
 						.toList();
 		return new MaterialidadResponse(
 				m.isEmpresaPie(),
@@ -216,6 +223,8 @@ public class MaterialidadService {
 				m.getPorcentajeDesempeno(),
 				m.getValorDesempenoCalculado(),
 				m.getValorDesempenoRedondeado(),
+				m.getResultadoNormalizado(),
+				m.getResultadoNormalizadoDesempeno(),
 				m.getActualizadoEn());
 	}
 }

@@ -40,3 +40,8 @@ build/
 # Documento de tesis: se guarda en la raíz para poder consultarlo, pero no se versiona.
 # El comodín cubre las tildes y las versiones siguientes (T2, T3...).
 /Avil*s_Camacho_Andr*s_*.pdf
+
+# Credenciales de Google OAuth descargadas de la consola: traen el client_secret.
+# Viven fuera del repo (Documentos/SAD-UCB-credenciales); el Client ID va en las variables de entorno.
+OAuth.json
+client_secret*.json

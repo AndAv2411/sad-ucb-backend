@@ -11,9 +11,11 @@ public record FaseHistorialResponse(
 		String comentario,
 		boolean retirada,
 		Long usuarioId,
+		/** Quién hizo el paso, para leerlo en el historial sin buscarlo (V37). */
+		String usuarioNombre,
 		OffsetDateTime creadoEn) {
 
-	public static FaseHistorialResponse desde(FaseHistorial historial) {
+	public static FaseHistorialResponse desde(FaseHistorial historial, String usuarioNombre) {
 		return new FaseHistorialResponse(
 				historial.getId(),
 				historial.getEstadoAnterior(),
@@ -21,6 +23,7 @@ public record FaseHistorialResponse(
 				historial.getComentario(),
 				historial.isRetirada(),
 				historial.getUsuarioId(),
+				usuarioNombre,
 				historial.getCreadoEn());
 	}
 }

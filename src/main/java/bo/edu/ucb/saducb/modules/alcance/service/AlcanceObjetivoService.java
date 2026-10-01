@@ -52,7 +52,7 @@ public class AlcanceObjetivoService {
 
 	@Transactional
 	public AlcanceObjetivoResponse actualizar(Long faseId, AlcanceObjetivoRequest request) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 
 		AlcanceObjetivo entidad = alcanceObjetivoRepository.findByFaseId(faseId).orElseGet(() -> {
 			AlcanceObjetivo nueva = new AlcanceObjetivo();

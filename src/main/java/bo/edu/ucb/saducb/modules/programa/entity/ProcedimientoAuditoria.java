@@ -1,20 +1,26 @@
 package bo.edu.ucb.saducb.modules.programa.entity;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.OffsetDateTime;
+import java.util.EnumSet;
+import java.util.Set;
 import lombok.Getter;
 import lombok.Setter;
 
-/** Un procedimiento del programa de auditoría (sub-fase 5.1, V33). Mismo patrón de versión que {@code Riesgo}. */
+/** Un procedimiento del programa de auditoría (sub-fase 5.3, V33). Mismo patrón de versión que {@code Riesgo}. */
 @Entity
 @Table(name = "procedimiento_auditoria")
 @Getter
@@ -38,12 +44,19 @@ public class ProcedimientoAuditoria {
 	@Column(name = "procedimiento", nullable = false)
 	private String procedimiento;
 
+	/** Las aserciones que prueba: un procedimiento puede cubrir más de una (V35). */
+	@ElementCollection(fetch = FetchType.EAGER, targetClass = Asercion.class)
+	@CollectionTable(name = "procedimiento_asercion", joinColumns = @JoinColumn(name = "procedimiento_id"))
 	@Enumerated(EnumType.STRING)
-	@Column(name = "asercion", length = 30)
-	private Asercion asercion;
+	@Column(name = "asercion", length = 30, nullable = false)
+	private Set<Asercion> aserciones = EnumSet.noneOf(Asercion.class);
 
-	@Column(name = "responsable_id")
-	private Long responsableId;
+	/**
+	 * Quién lo ejecuta, como texto ("Luis Quispe · Auditor junior"): normalmente alguien del equipo del encargo de 2.1,
+	 * que puede no tener cuenta en el sistema (V34).
+	 */
+	@Column(name = "responsable", length = 260)
+	private String responsable;
 
 	@Column(name = "referencia_papel_trabajo", length = 20)
 	private String referenciaPapelTrabajo;

@@ -16,7 +16,8 @@ public interface RiesgoRepository extends JpaRepository<Riesgo, Long> {
 			SELECT new bo.edu.ucb.saducb.modules.riesgo.dto.ConteoCelda(r.impacto, r.probabilidad, COUNT(r))
 			FROM Riesgo r
 			WHERE r.faseId = :faseId AND r.impacto IS NOT NULL AND r.probabilidad IS NOT NULL
+				AND (:cicloId IS NULL OR r.cicloId = :cicloId)
 			GROUP BY r.impacto, r.probabilidad
 			""")
-	List<ConteoCelda> contarPorCelda(@Param("faseId") Long faseId);
+	List<ConteoCelda> contarPorCelda(@Param("faseId") Long faseId, @Param("cicloId") Long cicloId);
 }

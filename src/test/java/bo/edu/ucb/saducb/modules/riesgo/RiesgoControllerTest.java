@@ -101,14 +101,14 @@ class RiesgoControllerTest {
 
 	private String crearRiesgoJson(int impacto, int probabilidad) {
 		return """
-				{"descripcion":"Riesgo de prueba","categoria":"Financiero","manejoRiesgo":"MITIGAR",\
+				{"descripcion":"Riesgo de prueba","manejoRiesgo":"MITIGAR",\
 				"impacto":%d,"probabilidad":%d,"estrategiaControl":"Revision periodica","comentarios":null,\
 				"referenciaNia":"NIA 315"}""".formatted(impacto, probabilidad);
 	}
 
 	private String crearRiesgoJson(int impacto, int probabilidad, String riesgoControl, String riesgoDeteccion) {
 		return """
-				{"descripcion":"Riesgo de prueba","categoria":"Financiero","manejoRiesgo":"MITIGAR",\
+				{"descripcion":"Riesgo de prueba","manejoRiesgo":"MITIGAR",\
 				"impacto":%d,"probabilidad":%d,"estrategiaControl":"Revision periodica","comentarios":null,\
 				"referenciaNia":"NIA 315","riesgoControl":"%s","riesgoDeteccion":%s}"""
 				.formatted(impacto, probabilidad, riesgoControl,
@@ -419,6 +419,81 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$[?(@.impacto==1 && @.probabilidad==1)].cantidadRiesgos").value(0));
 	}
 
+	// --- El riesgo se clasifica por ciclo del proyecto (V35, pedido de auditoría del 2026-09-30) -------------------
+
+	private String riesgoDeCicloJson(Long cicloId, int impacto, int probabilidad) {
+		return """
+				{"descripcion":"Riesgo de un ciclo","cicloId":%s,"impacto":%d,"probabilidad":%d}"""
+				.formatted(cicloId, impacto, probabilidad);
+	}
+
+	private Long crearCiclo(Escenario e, String nombre) throws Exception {
+		String cuerpo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"" + nombre + "\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+	}
+
+	@Test
+	void elRiesgoSeCuelgaDeUnCicloDelProyectoYDevuelveSuNombre() throws Exception {
+		Escenario e = armarEscenario();
+		Long cicloId = crearCiclo(e, "Ventas y cobranzas");
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(riesgoDeCicloJson(cicloId, 4, 3)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.cicloId").value(cicloId))
+				.andExpect(jsonPath("$.cicloNombre").value("Ventas y cobranzas"));
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/riesgos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$[0].cicloNombre").value("Ventas y cobranzas"));
+	}
+
+	// Sin esto, con adivinar un id se leería el nombre de un ciclo de otro proyecto en la respuesta.
+	@Test
+	void unCicloDeOtroProyectoDevuelve400() throws Exception {
+		Escenario e = armarEscenario();
+		Long cicloAjeno = crearCiclo(armarEscenario(), "Compras");
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(riesgoDeCicloJson(cicloAjeno, 4, 3)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith("cicloId")));
+	}
+
+	@Test
+	void elMapaDeCalorSePuedePedirPorCiclo() throws Exception {
+		Escenario e = armarEscenario();
+		Long ventas = crearCiclo(e, "Ventas");
+		Long compras = crearCiclo(e, "Compras");
+		for (String cuerpo : List.of(
+				riesgoDeCicloJson(ventas, 3, 3), riesgoDeCicloJson(ventas, 3, 3), riesgoDeCicloJson(compras, 3, 3),
+				riesgoDeCicloJson(null, 5, 5))) {
+			mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+							.header("Authorization", "Bearer " + e.token())
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(cuerpo))
+					.andExpect(status().isCreated());
+		}
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/riesgos/mapa-calor?cicloId=" + ventas)
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(25))
+				.andExpect(jsonPath("$[?(@.impacto==3 && @.probabilidad==3)].cantidadRiesgos").value(2))
+				.andExpect(jsonPath("$[?(@.impacto==5 && @.probabilidad==5)].cantidadRiesgos").value(0));
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/riesgos/mapa-calor")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$[?(@.impacto==3 && @.probabilidad==3)].cantidadRiesgos").value(3))
+				.andExpect(jsonPath("$[?(@.impacto==5 && @.probabilidad==5)].cantidadRiesgos").value(1));
+	}
+
 	// Con la fase 4.3 ya APROBADO, crear un riesgo nuevo queda bloqueado — 409, igual que el resto del contenido.
 	@Test
 	void postYPutSobreFaseAprobadaDevuelve409() throws Exception {
@@ -433,7 +508,22 @@ class RiesgoControllerTest {
 		String tokenRevisor = token(revisor.getEmail());
 
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/revisar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+		// V37: revisada ya no se edita, para que el socio apruebe lo mismo que el revisor revisó.
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(1, 1)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.detail").value("No se puede editar contenido de una fase en estado REVISADO"));
+		Usuario socio = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())));
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + token(socio.getEmail())))
+				.andExpect(status().isOk());
 
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
 						.header("Authorization", "Bearer " + e.token())

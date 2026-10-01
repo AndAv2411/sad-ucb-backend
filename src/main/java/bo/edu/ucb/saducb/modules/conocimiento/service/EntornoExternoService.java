@@ -54,7 +54,7 @@ public class EntornoExternoService {
 
 	@Transactional
 	public EntornoExternoResponse actualizar(Long faseId, EntornoExternoRequest request) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 
 		EntornoExterno entidad = entornoExternoRepository.findByFaseId(faseId).orElseGet(() -> {
 			EntornoExterno nueva = new EntornoExterno();

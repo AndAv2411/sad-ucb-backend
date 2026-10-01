@@ -147,7 +147,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(5))
 				.andExpect(jsonPath("$[0].fases.length()").value(2))
-				.andExpect(jsonPath("$[4].fases.length()").value(2))
+				.andExpect(jsonPath("$[4].fases.length()").value(3)) // 5.1, 5.2 y 5.3 desde V36
 				.andExpect(jsonPath("$[0].fases[0].estado").doesNotExist());
 
 		mockMvc.perform(
@@ -274,7 +274,15 @@ class ProyectoControllerTest {
 		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
 		// 1.1 aprobada, 1.2 preparada, el resto sin iniciar.
 		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/preparar").header("Authorization", "Bearer " + tokenOperativo));
-		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor))
+		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/revisar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+		Usuario socio = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + tokenOperativo)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/aprobar").header("Authorization", "Bearer " + token(socio.getEmail())))
 				.andExpect(status().isOk());
 		mockMvc.perform(post("/api/v1/fases/" + fases.get(1).getId() + "/preparar").header("Authorization", "Bearer " + tokenOperativo))
 				.andExpect(status().isOk());
@@ -282,7 +290,7 @@ class ProyectoControllerTest {
 		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + tokenOperativo))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.content[0].id").value(proyectoId))
-				.andExpect(jsonPath("$.content[0].fasesTotal").value(11))
+				.andExpect(jsonPath("$.content[0].fasesTotal").value(12))
 				.andExpect(jsonPath("$.content[0].fasesAprobadas").value(1))
 				.andExpect(jsonPath("$.content[0].fasesIniciadas").value(2));
 
@@ -290,6 +298,34 @@ class ProyectoControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.proyectosRecientes[0].fasesAprobadas").value(1))
 				.andExpect(jsonPath("$.proyectosRecientes[0].fasesIniciadas").value(2));
+	}
+
+	// V37 (auditoría, 2026-09-30): el listado avisa si al proyecto le falta el socio (nadie aprueba) o un gerente o
+	// supervisor (nadie revisa). Así el aviso amarillo de /proyectos no tiene que pedir el equipo de cada proyecto.
+	@Test
+	void elListadoAvisaSiFaltaElSocioOElRevisor() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "SENIOR", "[]");
+
+		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.content[0].id").value(proyectoId))
+				.andExpect(jsonPath("$.content[0].faltaSocio").value(true))
+				.andExpect(jsonPath("$.content[0].faltaRevisor").value(true));
+
+		for (String rol : List.of("SOCIO", "SUPERVISOR")) {
+			Usuario otro = crearUsuario(RolSistema.USUARIO);
+			mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+							.header("Authorization", "Bearer " + token)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(otro.getId(), rol)))
+					.andExpect(status().isCreated());
+		}
+		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.content[0].faltaSocio").value(false))
+				.andExpect(jsonPath("$.content[0].faltaRevisor").value(false));
+		mockMvc.perform(get("/api/v1/dashboard").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.proyectosRecientes[0].faltaSocio").value(false));
 	}
 
 	private Long crearProyectoConDatos(String token, String nombre, String razonSocial) throws Exception {
@@ -458,8 +494,8 @@ class ProyectoControllerTest {
 		assertThat(proyectoRepository.findById(proyectoId)).isEmpty();
 	}
 
-	// Si el proyecto ya tiene un revisor y un operativo, no se puede sacar al único operativo (quedaría
-	// sin nadie que pueda preparar fases) ni degradar al único revisor a un rol operativo.
+	// Si el proyecto ya tiene un revisor, no se puede degradar al único revisor (nadie podría revisar). Sacar al único
+	// operativo sí se puede desde V37: cualquier miembro elabora, así que la regla ya no protegía nada.
 	@Test
 	void noSePuedeRomperElBalanceMinimoDeRoles() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -472,10 +508,15 @@ class ProyectoControllerTest {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"usuarioId\":%d,\"rol\":\"SENIOR\"}".formatted(operativo.getId())));
 
-		// Sacar al único operativo (queda un revisor, pero cero operativos) — 409.
+		// Sacar al único operativo ya no rompe nada (V37): quien queda puede elaborar. Se lo vuelve a agregar.
 		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + operativo.getId())
 						.header("Authorization", "Bearer " + token))
-				.andExpect(status().isConflict());
+				.andExpect(status().isNoContent());
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"SENIOR\"}".formatted(operativo.getId())))
+				.andExpect(status().isCreated());
 
 		// Degradar al único revisor a un rol operativo (quedarían dos operativos, cero revisores) — 409.
 		//
@@ -500,6 +541,39 @@ class ProyectoControllerTest {
 		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
 						.header("Authorization", "Bearer " + token))
 				.andExpect(status().isNoContent());
+	}
+
+	// Desde que el socio revisa (2026-09-30), la regla protege al último que **puede revisar**: con un socio en el equipo
+	// se puede sacar al único gerente, y entonces el socio pasa a ser el último y ya no se lo puede sacar.
+	@Test
+	void elSocioCuentaParaQueSiempreHayaQuienRevise() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+		Usuario socio = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())))
+				.andExpect(status().isCreated());
+		Usuario junior = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"JUNIOR\"}".formatted(junior.getId())))
+				.andExpect(status().isCreated());
+
+		// El único gerente se puede ir: queda el socio, que revisa.
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + creador.getId())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+
+		// Ahora el socio es el único que puede revisar: no se lo puede degradar (nadie revisaría).
+		Long socioId = socio.getId();
+		Long juniorId = junior.getId();
+		assertThatThrownBy(() -> proyectoService.cambiarRolMiembro(proyectoId, socioId, RolProyecto.SENIOR, juniorId))
+				.isInstanceOf(BalanceMinimoRolException.class)
+				.hasMessageContaining("gerente, supervisor o socio");
 	}
 
 	// Un revisor no puede cambiarse su propio rol, aunque el cambio en sí no rompería el balance mínimo
@@ -1057,7 +1131,15 @@ class ProyectoControllerTest {
 		Long fase11Id = faseRepository.findByProyectoIdOrderByOrden(proyectoId).get(0).getId();
 		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/preparar").header("Authorization", "Bearer " + token))
 				.andExpect(status().isOk());
-		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/aprobar").header("Authorization", "Bearer " + tokenRevisor))
+		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/revisar").header("Authorization", "Bearer " + tokenRevisor))
+				.andExpect(status().isOk());
+		Usuario socio = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/api/v1/fases/" + fase11Id + "/aprobar").header("Authorization", "Bearer " + token(socio.getEmail())))
 				.andExpect(status().isOk());
 
 		// borrar requiere revisor — con el revisor real (no el operativo) para que el 409 venga del

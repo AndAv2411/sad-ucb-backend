@@ -3,10 +3,12 @@ package bo.edu.ucb.saducb.modules.muestreo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -99,7 +101,7 @@ class MuestreoControllerTest {
 	}
 
 	/** Crea proyecto + devuelve [token, faseId de la 4.2]. */
-	private record Escenario(String token, Long faseId, Long proyectoId) {
+	private record Escenario(String token, Long faseId, Long proyectoId, Long muestreoId) {
 	}
 
 	private Escenario armarEscenario() throws Exception {
@@ -120,7 +122,14 @@ class MuestreoControllerTest {
 		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
 		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
 		// orden 8 = codigo "4.2" (Muestreo de auditoría), índice 7 de la lista ordenada.
-		return new Escenario(token, fases.get(7).getId(), proyectoId);
+		Long faseId = fases.get(7).getId();
+		String creado = mockMvc.perform(post("/api/v1/fases/" + faseId + "/muestreos")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Cuentas por cobrar\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return new Escenario(token, faseId, proyectoId, ((Number) JsonPath.read(creado, "$.id")).longValue());
 	}
 
 	/**
@@ -182,7 +191,7 @@ class MuestreoControllerTest {
 	private void subirPoblacion(Escenario e, List<Object[]> filas) throws Exception {
 		byte[] excel = construirExcelPoblacion(filas);
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("filaHeader", "3")
 						.param("colNumeroFila", "1")
@@ -202,7 +211,7 @@ class MuestreoControllerTest {
 				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(archivo)
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
@@ -211,7 +220,8 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.hojas.length()").value(1))
 				.andExpect(jsonPath("$.hoja").value(0));
 
-		assertThat(muestreoRepository.findByFaseId(e.faseId())).isEmpty();
+		// Solo el muestreo del escenario, sin población.
+		assertThat(poblacionElementoRepository.countByMuestreoId(e.muestreoId())).isZero();
 	}
 
 	// Importar con el mapeo de columnas persiste poblacion_elemento con los valores correctos (layout no
@@ -226,7 +236,7 @@ class MuestreoControllerTest {
 				new Object[] {3, "C003", "Cliente Tres", new BigDecimal("3000.00")}));
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("nombrePoblacion", "Clientes 2026")
 						.param("filaHeader", "3")
@@ -240,7 +250,7 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.totalMontoPoblacion").value(6000.00))
 				.andExpect(jsonPath("$.poblacionNombre").value("Clientes 2026"));
 
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion").header("Authorization", "Bearer " + e.token()))
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.totalElementos").value(3))
 				.andExpect(jsonPath("$.elementos[0].codigo").value("C001"))
 				.andExpect(jsonPath("$.elementos[0].cliente").value("Cliente Uno"));
@@ -258,7 +268,7 @@ class MuestreoControllerTest {
 		byte[] excel = construirExcelPoblacionConSaldoInvalido();
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("filaHeader", "3")
 						.param("colNumeroFila", "1")
@@ -279,382 +289,31 @@ class MuestreoControllerTest {
 				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")},
 				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2000.00")},
 				new Object[] {3, "C003", "Cliente Tres", new BigDecimal("3000.00")}));
-		Muestreo muestreo = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
-		List<PoblacionElemento> elementos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
+		Muestreo muestreo = muestreoRepository.findById(e.muestreoId()).orElseThrow();
+		List<PoblacionElemento> elementos = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreo.getId());
 		Long id1 = elementos.get(0).getId();
 		Long id2 = elementos.get(1).getId();
 		Long id3 = elementos.get(2).getId();
 
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/partidas-especificas")
+		mockMvc.perform(post("/api/v1/muestreos/" + e.muestreoId() + "/partidas-especificas")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"poblacionElementoIds\":[%d]}".formatted(id1)))
 				.andExpect(status().isNoContent());
 
-		List<PoblacionElemento> despues1 = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
+		List<PoblacionElemento> despues1 = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreo.getId());
 		assertThat(despues1.stream().filter(PoblacionElemento::isSeleccionado).map(PoblacionElemento::getId).toList())
 				.containsExactly(id1);
 
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/partidas-especificas")
+		mockMvc.perform(post("/api/v1/muestreos/" + e.muestreoId() + "/partidas-especificas")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"poblacionElementoIds\":[%d,%d]}".formatted(id2, id3)))
 				.andExpect(status().isNoContent());
 
-		List<PoblacionElemento> despues2 = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
+		List<PoblacionElemento> despues2 = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreo.getId());
 		assertThat(despues2.stream().filter(PoblacionElemento::isSeleccionado).map(PoblacionElemento::getId).toList())
 				.containsExactlyInAnyOrder(id2, id3);
-	}
-
-	// Caso determinístico completo: intervalo/tamaño verificados a mano (intervalo=500, tamaño=20), la
-	// partida específica queda separada, y cada elemento del resto aparece UNA sola vez en el resultado
-	// aunque su saldo cubra varias de las 20 posiciones calculadas (dedupe correcto de MUM, no un bug).
-	@Test
-	void ejecutarCalculaIntervaloYTamanoYDeduplicaElementosQueAbarcanVariasPosiciones() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.of(
-				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")},
-				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2000.00")},
-				new Object[] {3, "C003", "Cliente Tres", new BigDecimal("3000.00")},
-				new Object[] {4, "C004", "Cliente Cuatro", new BigDecimal("4000.00")},
-				new Object[] {5, "C005", "Cliente Cinco especifica", new BigDecimal("5000.00")}));
-		Muestreo muestreo = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
-		List<PoblacionElemento> elementos = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId());
-		Long idEspecifica = elementos.get(4).getId();
-
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/partidas-especificas")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"poblacionElementoIds\":[%d]}".formatted(idEspecifica)));
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
-				.andExpect(status().isOk());
-
-		// Riesgo alto y sin otros procedimientos sustantivos: RAI = 5 %, factor = 3,00 (tabla del AICPA).
-		// intervalo = 1500/3,00 = 500; población sujeta a muestreo = 10000 (los 4 que no son partida
-		// específica); tamaño = ceil(10000/500) = 20.
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk());
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.valorPartidasEspecificas").value(5000.00))
-				.andExpect(jsonPath("$.valorPoblacionSujetaAMuestreo").value(10000.00))
-				.andExpect(jsonPath("$.calculo.riesgoAceptacionIncorrecta").value(0.05))
-				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(3.00))
-				.andExpect(jsonPath("$.calculo.intervalo").value(500.00))
-				.andExpect(jsonPath("$.calculo.tamanoMuestra").value(20))
-				.andExpect(jsonPath("$.ejecucion.elementosSeleccionados").value(4))
-				.andExpect(jsonPath("$.ejecucion.arranqueAleatorio").isNotEmpty());
-
-		List<MuestreoElemento> resultado = muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId());
-		assertThat(resultado.stream().filter(x -> x.getTipo() == TipoMuestreoElemento.PARTIDA_ESPECIFICA).toList()).hasSize(1);
-		// Los 4 elementos del resto (saldos 1000/2000/3000/4000, todos >= al intervalo de 500) caen seguro en
-		// al menos una posición cada uno; el dedupe por elemento asegura que cada uno aparezca UNA sola vez
-		// aunque su saldo cubra varias de las 20 posiciones (comportamiento correcto de MUM, no un bug).
-		assertThat(resultado.stream().filter(x -> x.getTipo() == TipoMuestreoElemento.ALEATORIO).toList()).hasSize(4);
-	}
-
-	// Ejecutar sin haber completado el cuestionario (materialidad, factor de confianza, etc.) rechaza con 400
-	// antes de dividir por nada.
-	@Test
-	void ejecutarSinConfiguracionCompletaRechaza400() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isBadRequest());
-	}
-
-	/**
-	 * Sin valorar el riesgo de incorrección material no hay factor de confiabilidad que derivar, así que no hay
-	 * tamaño de muestra: ejecutar rechaza con 400 y lo dice. Antes este campo era decorativo —el cálculo salía del
-	 * factor que el auditor tecleaba— y se podía ejecutar un muestreo sin haber valorado ningún riesgo.
-	 */
-	@Test
-	void ejecutarSinValorarElRiesgoRechaza400() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"materialidadEjecucion":500.00}"""));
-
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(containsString("riesgo de incorrección material")));
-	}
-
-	/**
-	 * Esperar más incorrecciones de las que la materialidad de ejecución tolera no da una muestra enorme: no da
-	 * ninguna. Se rechaza al GUARDAR el cuestionario, no al ejecutarlo, para que el auditor lo vea mientras tiene
-	 * los dos campos delante.
-	 */
-	@Test
-	void guardarUnaIncorreccionEsperadaQueSeComeLaMaterialidadRechaza400() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":1000.00,"incorreccionEsperada":700.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
-				.andExpect(status().isBadRequest());
-
-		// Y no escribió nada: el cuestionario sigue vacío.
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist());
-	}
-
-	/**
-	 * El mismo cuestionario, con y sin otros procedimientos sustantivos: con ellos el muestreo carga con menos
-	 * riesgo, el factor baja de 3,00 a 2,31 y la muestra se achica. Es la mitad del modelo de riesgo que antes se
-	 * contestaba en un campo de texto libre que no entraba en ningún cálculo.
-	 */
-	@Test
-	void otrosProcedimientosSustantivosBajanElFactorYElTamano() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.of(
-				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("6000.00")},
-				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("6000.00")}));
-
-		String sinOtros = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
-				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(3.00))
-				.andExpect(jsonPath("$.calculo.intervalo").value(500.00))
-				.andExpect(jsonPath("$.calculo.tamanoMuestra").value(24))
-				.andReturn()
-				.getResponse()
-				.getContentAsString();
-		String version = JsonPath.read(sinOtros, "$.version");
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO","otrosProcedimientosSustantivos":true,"version":"%s"}"""
-								.formatted(version)))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.calculo.riesgoAceptacionIncorrecta").value(0.10))
-				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(2.31))
-				.andExpect(jsonPath("$.calculo.tamanoMuestra").value(19));
-	}
-
-	/**
-	 * Marcar partidas específicas cambia la población que se muestrea, así que invalida la muestra ya ejecutada. Sin
-	 * esto, la pantalla podía mostrar una muestra vieja calculada sobre una población que ya no era esa.
-	 */
-	@Test
-	void marcarPartidasEspecificasInvalidaLaMuestraEjecutada() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.of(
-				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")},
-				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2000.00")}));
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk());
-
-		Muestreo muestreo = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
-		Long primerId = poblacionElementoRepository.findByMuestreoIdOrderByNumeroFila(muestreo.getId()).get(0).getId();
-
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/partidas-especificas")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"poblacionElementoIds\":[%d]}".formatted(primerId)))
-				.andExpect(status().isNoContent());
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.ejecucion").doesNotExist())
-				.andExpect(jsonPath("$.valorPartidasEspecificas").value(1000.00))
-				.andExpect(jsonPath("$.valorPoblacionSujetaAMuestreo").value(2000.00));
-		assertThat(muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId())).isEmpty();
-	}
-
-	// Cuestionario completo pero ninguna población importada todavía — ejecutar rechaza con 400, no divide por cero.
-	@Test
-	void ejecutarConPoblacionVaciaRechaza400() throws Exception {
-		Escenario e = armarEscenario();
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
-
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isBadRequest());
-	}
-
-	// Subir una población nueva invalida cualquier muestra ya ejecutada: intervalo/tamaño vuelven a null y
-	// muestreo_elemento se vacía, forzando volver a correr ejecutar sobre los datos nuevos.
-	@Test
-	void reSubirPoblacionLimpiaMuestreoElementoYResultadoPrevios() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.of(
-				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")},
-				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2000.00")}));
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk());
-
-		Muestreo muestreo = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
-		assertThat(muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreo.getId())).isNotEmpty();
-
-		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno Nuevo", new BigDecimal("500.00")}));
-
-		Muestreo muestreoDespues = muestreoRepository.findByFaseId(e.faseId()).orElseThrow();
-		assertThat(muestreoDespues.getArranqueAleatorio()).isNull();
-		assertThat(muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(muestreoDespues.getId())).isEmpty();
-	}
-
-	// confirmar exige que ejecutar ya haya corrido (muestreo_elemento no vacío) — sin eso, rechaza con 400.
-	@Test
-	void confirmarSinEjecutarPreviamenteRechaza400() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/confirmar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isBadRequest());
-	}
-
-	// Decisión confirmada del usuario: confirmar es solo validación, nunca toca fase.estado — a diferencia
-	// de otros pasos del sistema, no delega en FaseService.preparar. Mandar la fase a revisión es un paso aparte.
-	@Test
-	void confirmarFuncionaTrasEjecutarYNoCambiaEstadoDeFase() throws Exception {
-		Escenario e = armarEscenario();
-		subirPoblacion(e, List.of(
-				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")},
-				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2000.00")}));
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/ejecutar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk());
-
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreo/confirmar").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk());
-
-		Fase fase = faseRepository.findById(e.faseId()).orElseThrow();
-		assertThat(fase.getEstado()).isNull();
-	}
-
-	// Con la fase 4.2 ya APROBADO por un revisor real, guardar el cuestionario de configuración queda bloqueado — 409.
-	@Test
-	void muestreoSobreFaseAprobadaDevuelve409() throws Exception {
-		Escenario e = armarEscenario();
-		Usuario revisor = crearUsuario();
-		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
-				.header("Authorization", "Bearer " + e.token())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(revisor.getId())));
-		String tokenRevisor = token(revisor.getEmail());
-
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/preparar").header("Authorization", "Bearer " + e.token()));
-		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + tokenRevisor));
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":1500.00,"riesgoIncorreccionMaterial":"ALTO"}"""))
-				.andExpect(status().isConflict());
-	}
-
-	// Un usuario ajeno al proyecto no puede ver el cuestionario de muestreo de una de sus fases — 403.
-	@Test
-	void noMiembroRecibe403() throws Exception {
-		Escenario e = armarEscenario();
-		Usuario ajeno = crearUsuario();
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + token(ajeno.getEmail())))
-				.andExpect(status().isForbidden());
-	}
-
-	// GET antes del primer PUT devuelve 200 con los campos del cuestionario en null, no 404.
-	@Test
-	void configuracionVaciaAntesDeGuardar() throws Exception {
-		Escenario e = armarEscenario();
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist())
-				.andExpect(jsonPath("$.calculo").doesNotExist())
-				.andExpect(jsonPath("$.ejecucion").doesNotExist());
-	}
-
-	// Bloqueo optimista del cuestionario (2026-09-16): con la versión del último guardado funciona; con una vieja
-	// da 409 y no escribe nada.
-	@Test
-	void configuracionConVersionDesactualizadaDaConflictoYNoAlteraLosDatos() throws Exception {
-		Escenario e = armarEscenario();
-		String primera = mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":500.00,"riesgoIncorreccionMaterial":"ALTO","version":null}"""))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.version").isNotEmpty())
-				.andReturn()
-				.getResponse()
-				.getContentAsString();
-		String versionVieja = JsonPath.read(primera, "$.version");
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":700.00,"riesgoIncorreccionMaterial":"ALTO","version":"%s"}""".formatted(versionVieja)))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.version").value(org.hamcrest.Matchers.not(versionVieja)));
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":1.00,"riesgoIncorreccionMaterial":"ALTO","version":"%s"}""".formatted(versionVieja)))
-				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.title").value("Conflicto de edición"));
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.materialidadEjecucion").value(700.00));
-	}
-
-	/**
-	 * El vocabulario del enum se valida en el borde HTTP: "MEDIO" no existe (es ALTO/MODERADO/BAJO).
-	 *
-	 * <p>Este caso se reportó como un 500 el 2026-09-09, pero dejó de serlo el 2026-09-11, cuando
-	 * GlobalExceptionHandler ganó el manejo de HttpMessageNotReadableException. El test entra recién
-	 * ahora porque la corrección nunca se fijó para este endpoint, y la deuda siguió anotada dos
-	 * semanas de más: sin un test, "ya está arreglado" es una creencia, no un hecho. Hermano de
-	 * RiesgoControllerTest.nivelDeRiesgoInvalidoDevuelve400, que cubre el mismo valor en otro módulo.
-	 */
-	@Test
-	void riesgoIncorreccionMaterialInvalidoDevuelve400() throws Exception {
-		Escenario e = armarEscenario();
-
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":500.00,"riesgoIncorreccionMaterial":"MEDIO","version":null}"""))
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.title").value("Cuerpo inválido"))
-				// El valor recibido no se repite en la respuesta (criterio del 2026-09-16).
-				.andExpect(jsonPath("$.detail").value(not(containsString("MEDIO"))));
 	}
 
 	// --- Elegir la hoja (2026-09-22) --------------------------------------------------------------
@@ -710,7 +369,7 @@ class MuestreoControllerTest {
 		byte[] excel = construirExcelPoblacion(
 				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", "application/octet-stream", excel))
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
@@ -728,7 +387,7 @@ class MuestreoControllerTest {
 		byte[] excel = construirExcelPoblacion(
 				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", "application/octet-stream", excel))
 						.param("filaHeader", "3")
 						.param("colNumeroFila", "1")
@@ -752,7 +411,7 @@ class MuestreoControllerTest {
 		byte[] excel = construirExcelPoblacion(
 				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsm", MIME_XLSM, excel))
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk());
@@ -767,7 +426,7 @@ class MuestreoControllerTest {
 		Escenario e = armarEscenario();
 		byte[] ole2 = {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1, 0x00};
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xls", MIME_XLSX, ole2))
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest())
@@ -781,7 +440,7 @@ class MuestreoControllerTest {
 		Escenario e = armarEscenario();
 		byte[] csv = "Nro,Cliente,Saldo\n1,Uno,1000.00\n".getBytes(StandardCharsets.UTF_8);
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, csv))
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest())
@@ -802,7 +461,7 @@ class MuestreoControllerTest {
 			zip.closeEntry();
 		}
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, out.toByteArray()))
 						.param("filaHeader", "3")
 						.param("colSaldo", "6")
@@ -843,7 +502,7 @@ class MuestreoControllerTest {
 		MockMultipartFile archivo =
 				new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, construirExcelConCaratulaLarga());
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(archivo)
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
@@ -855,7 +514,7 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.filas[21].celdas[0]").value("Nro"));
 
 		// Y con esa fila elegida, la importación funciona.
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("filaHeader", "22")
 						.param("colNumeroFila", "0")
@@ -877,14 +536,14 @@ class MuestreoControllerTest {
 		MockMultipartFile archivo =
 				new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, construirExcelPoblacion(filas));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(archivo)
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.filas.length()").value(30))
 				.andExpect(jsonPath("$.hastaFila").value(30))
 				.andExpect(jsonPath("$.totalFilas").value(43));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(archivo)
 						.param("desdeFila", "31")
 						.header("Authorization", "Bearer " + e.token()))
@@ -914,7 +573,7 @@ class MuestreoControllerTest {
 			excel = out.toByteArray();
 		}
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
@@ -929,7 +588,7 @@ class MuestreoControllerTest {
 		byte[] excel = construirExcelPoblacion(
 				List.<Object[]>of(new Object[] {1, "C001", "Cliente Uno", new BigDecimal("1000.00")}));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
 						.param("desdeFila", "500")
 						.header("Authorization", "Bearer " + e.token()))
@@ -948,7 +607,7 @@ class MuestreoControllerTest {
 	void vistaPreviaListaLasHojasVisiblesYMuestraLaPrimera() throws Exception {
 		Escenario e = armarEscenario();
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(libroConVariasHojas(false))
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
@@ -966,7 +625,7 @@ class MuestreoControllerTest {
 	void seImportaLaHojaElegidaYNoLaPrimera() throws Exception {
 		Escenario e = armarEscenario();
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(libroConVariasHojas(false))
 						.param("hoja", "2")
 						.header("Authorization", "Bearer " + e.token()))
@@ -974,7 +633,7 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.hoja").value(2))
 				.andExpect(jsonPath("$.filas[2].celdas[1]").value("Nro"));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(libroConVariasHojas(false))
 						.param("hoja", "2")
 						.param("filaHeader", "3")
@@ -994,14 +653,14 @@ class MuestreoControllerTest {
 	void unaHojaOcultaOInexistenteDevuelve400() throws Exception {
 		Escenario e = armarEscenario();
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion/vista-previa")
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(libroConVariasHojas(false))
 						.param("hoja", "1")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value("La hoja 1 no existe en el archivo o está oculta"));
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(libroConVariasHojas(false))
 						.param("hoja", "9")
 						.param("filaHeader", "3")
@@ -1012,7 +671,8 @@ class MuestreoControllerTest {
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest());
 
-		assertThat(muestreoRepository.findByFaseId(e.faseId())).isEmpty();
+		// Solo el muestreo del escenario, sin población.
+		assertThat(poblacionElementoRepository.countByMuestreoId(e.muestreoId())).isZero();
 	}
 
 	// Sin elegir, "la primera" es la primera **visible**: antes era getSheetAt(0), que acá sería la auxiliar oculta.
@@ -1020,7 +680,7 @@ class MuestreoControllerTest {
 	void sinElegirSeUsaLaPrimeraHojaVisible() throws Exception {
 		Escenario e = armarEscenario();
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(libroConVariasHojas(true))
 						.param("filaHeader", "3")
 						.param("colNumeroFila", "1")
@@ -1076,12 +736,14 @@ class MuestreoControllerTest {
 		}
 	}
 
+	// Desde V39 (muestreo aleatorio simple de registros) el cliente sin saldo se importa y cuenta: no todos los
+	// registros tienen saldo. La fila de totales sigue afuera.
 	@Test
-	void unaPlanillaRealSeImportaYAvisaLoQueDejoAfuera() throws Exception {
+	void unaPlanillaRealSeImportaConLosRegistrosSinSaldo() throws Exception {
 		Escenario e = armarEscenario();
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "beba.xlsx", MIME_XLSX, construirPlanillaReal());
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("filaHeader", "1")
 						.param("colNumeroFila", "0")
@@ -1089,22 +751,21 @@ class MuestreoControllerTest {
 						.param("colSaldo", "2")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isCreated())
-				// Huanca, Álvarez, Basilio y la fórmula; Comextro y los totales, afuera.
-				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(4))
-				// 120.97 - 2181.61 - 12.27 + 123.50
+				// Los cinco clientes, Comextro sin saldo; los totales, afuera.
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(5))
+				// 120.97 - 2181.61 - 12.27 + 123.50: el que no tiene saldo no suma
 				.andExpect(jsonPath("$.totalMontoPoblacion").value(-1949.41))
-				.andExpect(jsonPath("$.omitidasSinSaldo.length()").value(1))
-				.andExpect(jsonPath("$.omitidasSinSaldo[0].filaExcel").value(3))
-				.andExpect(jsonPath("$.omitidasSinSaldo[0].numeroRegistro").value(2))
-				.andExpect(jsonPath("$.omitidasSinSaldo[0].cliente").value("Comextro"))
+				.andExpect(jsonPath("$.sinSaldo").value(1))
 				.andExpect(jsonPath("$.filasNoDatos[0]").value(8))
 				.andExpect(jsonPath("$.saldosNegativos").value(2))
 				.andExpect(jsonPath("$.saldosEnCero").value(0));
 
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.elementos[1].cliente").value("Álvarez"))
-				.andExpect(jsonPath("$.elementos[1].saldo").value(-2181.61))
-				.andExpect(jsonPath("$.elementos[3].saldo").value(123.50));
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.elementos[1].cliente").value("Comextro"))
+				.andExpect(jsonPath("$.elementos[1].saldo").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.elementos[1].posicion").value(2))
+				.andExpect(jsonPath("$.elementos[2].saldo").value(-2181.61))
+				.andExpect(jsonPath("$.elementos[4].saldo").value(123.50));
 	}
 
 	// Sin columna de número de registro, se numera con la fila del Excel; sin código, queda vacío.
@@ -1113,16 +774,16 @@ class MuestreoControllerTest {
 		Escenario e = armarEscenario();
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "beba.xlsx", MIME_XLSX, construirPlanillaReal());
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("filaHeader", "1")
 						.param("colCliente", "1")
 						.param("colSaldo", "2")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(4));
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(5));
 
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion").header("Authorization", "Bearer " + e.token()))
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.elementos[0].numeroFila").value(2))
 				.andExpect(jsonPath("$.elementos[0].codigo").value(org.hamcrest.Matchers.nullValue()));
 	}
@@ -1135,7 +796,7 @@ class MuestreoControllerTest {
 				List.<Object[]>of(new Object[] {1, "C001", "x".repeat(201), new BigDecimal("1000.00")}));
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
 
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(archivo)
 						.param("filaHeader", "3")
 						.param("colNumeroFila", "1")
@@ -1150,76 +811,9 @@ class MuestreoControllerTest {
 	// --- La ficha de la prueba (V31, 2026-09-23) ----------------------------------------------------
 	// Las siete respuestas que describen QUÉ prueba es. Antes caían todas en `justificacion`.
 
-	/**
-	 * Las respuestas del papel de trabajo de la cátedra, tal cual: si alguna se perdiera por el camino, el
-	 * papel de trabajo que genera el sistema dejaría de decir qué se probó.
-	 */
-	@Test
-	void laFichaDeLaPruebaSeGuardaYSeDevuelve() throws Exception {
-		Escenario e = armarEscenario();
-		String body = """
-				{"materialidadEjecucion":11300.00,"riesgoIncorreccionMaterial":"BAJO",				"otrosProcedimientosSustantivos":false,				"finalidadPrueba":"Asegurar la existencia de cuentas a cobrar mediante el envio de cartas de confirmacion",				"cuentaExaminada":"ACTIVOS FIJOS E INTANGIBLES",				"objetivoPrueba":"Los bienes raices que aparecen en el balance son propiedad de la entidad",				"poblacionProbada":"LA EXISTENCIA DE LOS ACTIVOS FIJOS",				"unidadMuestreo":"SALDOS DE CUENTA SEGUN REGISTROS EN LIBROS",				"procedimiento":"Inspeccionar escrituras, contratos de compra, documentos legales y polizas de seguro",				"definicionError":"DIFERENCIA DE LO RECONTADO CON LO REGISTRADO",				"justificacion":"Riesgo bajo segun la matriz de 4.3"}""";
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(body))
-				.andExpect(status().isOk());
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.cuentaExaminada").value("ACTIVOS FIJOS E INTANGIBLES"))
-				.andExpect(jsonPath("$.objetivoPrueba")
-						.value("Los bienes raices que aparecen en el balance son propiedad de la entidad"))
-				.andExpect(jsonPath("$.poblacionProbada").value("LA EXISTENCIA DE LOS ACTIVOS FIJOS"))
-				.andExpect(jsonPath("$.unidadMuestreo").value("SALDOS DE CUENTA SEGUN REGISTROS EN LIBROS"))
-				.andExpect(jsonPath("$.definicionError").value("DIFERENCIA DE LO RECONTADO CON LO REGISTRADO"))
-				.andExpect(jsonPath("$.finalidadPrueba").value(org.hamcrest.Matchers.startsWith("Asegurar la existencia")))
-				.andExpect(jsonPath("$.procedimiento").value(org.hamcrest.Matchers.startsWith("Inspeccionar escrituras")))
-				// La justificación sigue siendo suya: la ficha no se la reparte.
-				.andExpect(jsonPath("$.justificacion").value("Riesgo bajo segun la matriz de 4.3"));
-	}
-
-	/** La ficha es descriptiva: no toca el cálculo ni invalida una muestra ya ejecutada por sí sola. */
-	@Test
-	void laFichaNoEntraEnElCalculo() throws Exception {
-		Escenario e = armarEscenario();
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":11300.00,"riesgoIncorreccionMaterial":"ALTO",								"otrosProcedimientosSustantivos":false,"cuentaExaminada":"Activo fijo"}"""))
-				.andExpect(status().isOk())
-				// Riesgo alto y sin otros procedimientos: 5 % y factor 3,00, la ficha no cambia nada.
-				.andExpect(jsonPath("$.calculo.factorConfiabilidad").value(3.00))
-				.andExpect(jsonPath("$.cuentaExaminada").value("Activo fijo"));
-	}
-
-	/** Sin ficha, los siete campos vienen en null y la sub-fase sigue siendo válida. */
-	@Test
-	void sinFichaLosCamposVienenEnNulo() throws Exception {
-		Escenario e = armarEscenario();
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo").header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.cuentaExaminada").doesNotExist())
-				.andExpect(jsonPath("$.objetivoPrueba").doesNotExist())
-				.andExpect(jsonPath("$.definicionError").doesNotExist());
-	}
-
-	/** Pasarse del tope da 400 nombrando el campo, no un 500 opaco. */
-	@Test
-	void unaFichaDemasiadoLargaDevuelve400() throws Exception {
-		Escenario e = armarEscenario();
-		String largo = "A".repeat(5001);
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token())
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"cuentaExaminada\":\"" + largo + "\"}"))
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("cuentaExaminada")));
-	}
-
 	/** Importa una población con el mapeo estándar de {@code construirExcelPoblacion}. */
 	private void importarPoblacion(Escenario e, byte[] excel) throws Exception {
-		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreo/poblacion")
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
 						.param("filaHeader", "3")
 						.param("colNumeroFila", "1")
@@ -1233,125 +827,381 @@ class MuestreoControllerTest {
 	// --- La revisión aritmética de la población (2026-09-24) ----------------------------------------
 	// Seis reglas, ninguna con umbral inventado. Ocupa el lugar que el diseño le daba a la IA en 4.2.
 
-	/** Con la población cargada y sin cuestionario, las reglas sin umbral ya señalan lo que corresponde. */
-	@Test
-	void laRevisionSenalaNegativosYDuplicadosSinCuestionario() throws Exception {
-		Escenario e = armarEscenario();
-		byte[] excel = construirExcelPoblacion(List.of(
-				new Object[] {1, "C001", "Cliente Uno", new BigDecimal("120.97")},
-				new Object[] {2, "C002", "Cliente Dos", new BigDecimal("2181.61")},
-				new Object[] {3, "C002", "Cliente Dos otra vez", new BigDecimal("45.13")},
-				new Object[] {4, "C004", "Cliente Cuatro", new BigDecimal("-12.27")}));
-		importarPoblacion(e, excel);
+	// --- Muestreo aleatorio simple de registros, reproducible por semilla (V39) ----------------------------------
+	// Acordado con auditoría (2026-09-30): como el "Random Record Sampling" de IDEA. Sin cálculo detrás, la semilla
+	// reproduce la muestra sobre el mismo universo, y las partidas específicas no vuelven a entrar al sorteo.
 
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.revisados").value(4))
-				// Sin cuestionario no hay umbrales, y la respuesta lo dice en vez de inventarlos.
-				.andExpect(jsonPath("$.intervalo").doesNotExist())
-				.andExpect(jsonPath("$.materialidadEjecucion").doesNotExist())
-				// El negativo y los dos que comparten código.
-				.andExpect(jsonPath("$.candidatos.length()").value(3));
+	private List<Object[]> filas(int cantidad) {
+		List<Object[]> filas = new java.util.ArrayList<>();
+		for (int i = 1; i <= cantidad; i++) {
+			filas.add(new Object[] {i, "C%03d".formatted(i), "Cliente " + i, new BigDecimal(i * 100)});
+		}
+		return filas;
 	}
 
-	/** Con el cuestionario completo aparecen las dos reglas que usan un umbral del modelo. */
-	@Test
-	void conCuestionarioLaRevisionUsaElIntervaloYLaMaterialidad() throws Exception {
-		Escenario e = armarEscenario();
-		byte[] excel = construirExcelPoblacion(List.of(
-				new Object[] {1, "C001", "Chico", new BigDecimal("120.97")},
-				new Object[] {2, "C002", "Grande", new BigDecimal("900000.00")}));
-		importarPoblacion(e, excel);
-		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/muestreo")
+	private void configurar(Escenario e, String parametros) throws Exception {
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"materialidadEjecucion":50000.00,"riesgoIncorreccionMaterial":"ALTO",								"otrosProcedimientosSustantivos":false}"""))
+						.content("{\"nombre\":\"Cuentas por cobrar\"" + (parametros.isEmpty() ? "" : "," + parametros) + "}"))
 				.andExpect(status().isOk());
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.intervalo").exists())
-				.andExpect(jsonPath("$.materialidadEjecucion").value(50000.00))
-				.andExpect(jsonPath("$.candidatos[0].saldo").value(900000.00))
-				.andExpect(jsonPath("$.candidatos[0].motivos", org.hamcrest.Matchers.hasItem(
-						org.hamcrest.Matchers.containsString("materialidad de ejecución"))));
 	}
 
-	/** Sin población todavía, la revisión viene vacía y no da error: la sub-fase se abre antes de cargar nada. */
-	@Test
-	void sinPoblacionLaRevisionVieneVacia() throws Exception {
-		Escenario e = armarEscenario();
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.revisados").value(0))
-				.andExpect(jsonPath("$.importesSinCentavos").value(0))
-				.andExpect(jsonPath("$.candidatos").isArray())
-				.andExpect(jsonPath("$.candidatos.length()").value(0));
+	private org.springframework.test.web.servlet.ResultActions ejecutar(Escenario e) throws Exception {
+		return mockMvc.perform(post("/api/v1/muestreos/" + e.muestreoId() + "/ejecutar").header("Authorization", "Bearer " + e.token()));
 	}
 
-	/**
-	 * El importe redondo es un <b>recuento agregado</b>, no un motivo por elemento (2026-09-24).
-	 *
-	 * <p>Como motivo marcaba 93 de las 462 filas de la planilla real de la cátedra y ahogaba a los 11
-	 * candidatos de verdad. Acá se fija que el recuento llegue y que esas filas <b>no</b> sean candidatas
-	 * por ser redondas.
-	 */
-	@Test
-	void losImportesRedondosSeCuentanPeroNoEnsucianLaLista() throws Exception {
-		Escenario e = armarEscenario();
-		byte[] excel = construirExcelPoblacion(List.of(
-				new Object[] {1, "C001", "Redondo", new BigDecimal("1000.00")},
-				new Object[] {2, "C002", "Redondo otra vez", new BigDecimal("2000.00")},
-				new Object[] {3, "C003", "Con centavos", new BigDecimal("120.97")}));
-		importarPoblacion(e, excel);
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.importesSinCentavos").value(2))
-				// Ninguno es candidato: sin cuestionario no hay umbrales y no hay negativos ni duplicados.
-				.andExpect(jsonPath("$.candidatos.length()").value(0));
+	/** Los números de registro que salieron sorteados. */
+	private List<Integer> sortear(Escenario e) throws Exception {
+		String cuerpo = ejecutar(e).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		return JsonPath.read(cuerpo, "$.elementos[?(@.tipo == 'ALEATORIO')].posicion");
 	}
 
-	/**
-	 * La revisión SEÑALA: no marca nada como partida específica por su cuenta.
-	 *
-	 * <p>La población lleva un código repetido para que haya al menos un candidato sin cuestionario cargado.
-	 * Con dos filas y una sola con centavos, la regla del importe redondo no dispara —una de dos no es
-	 * <i>mayoría</i>—, y sin candidatos el test no probaría nada.
-	 */
-	@Test
-	void laRevisionNoMarcaPartidasEspecificas() throws Exception {
-		Escenario e = armarEscenario();
-		byte[] excel = construirExcelPoblacion(List.of(
-				new Object[] {1, "C001", "Grande", new BigDecimal("900000.00")},
-				new Object[] {2, "C001", "Repetido", new BigDecimal("120.97")}));
-		importarPoblacion(e, excel);
-
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.candidatos[0].yaSeleccionado").value(false));
-
-		// Y la población sigue sin ninguna partida específica marcada.
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo")
-						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.valorPartidasEspecificas").value(0));
+	private void marcarEspecificas(Escenario e, int... posiciones) throws Exception {
+		List<Long> ids = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(e.muestreoId()).stream()
+				.filter(p -> java.util.Arrays.stream(posiciones).anyMatch(x -> x == p.getPosicion()))
+				.map(PoblacionElemento::getId)
+				.toList();
+		mockMvc.perform(post("/api/v1/muestreos/" + e.muestreoId() + "/partidas-especificas")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"poblacionElementoIds\":" + ids + "}"))
+				.andExpect(status().isNoContent());
 	}
 
-	/** Solo los miembros de la fase pueden verla, como el resto del muestreo. */
+	// El núcleo del pedido: con la misma semilla, sobre la misma población, sale exactamente la misma muestra. Con
+	// otra semilla, otra; y volviendo a la primera, la primera otra vez.
 	@Test
-	void unExtranoNoPuedeVerLaRevision() throws Exception {
+	void conLaMismaSemillaSaleLaMismaMuestra() throws Exception {
 		Escenario e = armarEscenario();
-		Usuario otro = crearUsuario();
+		subirPoblacion(e, filas(40));
+		configurar(e, "\"tamanoMuestra\":6,\"semilla\":12345");
 
-		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreo/revision")
-						.header("Authorization", "Bearer " + token(otro.getEmail())))
+		List<Integer> primera = sortear(e);
+		assertThat(primera).hasSize(6).isSorted().doesNotHaveDuplicates();
+		assertThat(sortear(e)).isEqualTo(primera);
+
+		configurar(e, "\"tamanoMuestra\":6,\"semilla\":999");
+		assertThat(sortear(e)).isNotEqualTo(primera);
+
+		configurar(e, "\"tamanoMuestra\":6,\"semilla\":12345");
+		assertThat(sortear(e)).isEqualTo(primera);
+	}
+
+	// Sin semilla, el sistema genera una y la guarda: es lo que después permite reproducir el sorteo.
+	@Test
+	void sinSemillaSeGeneraUnaYQuedaGuardada() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		configurar(e, "\"tamanoMuestra\":3");
+
+		String cuerpo = ejecutar(e).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		Number semilla = JsonPath.read(cuerpo, "$.semilla");
+		assertThat(semilla).isNotNull();
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.semilla").value(semilla.longValue()))
+				.andExpect(jsonPath("$.ejecutadoEn").isNotEmpty())
+				.andExpect(jsonPath("$.elementosSorteados").value(3));
+	}
+
+	// "Siempre que esos mismos ítems no vuelvan a ser tomados en cuenta en la muestra": las partidas específicas
+	// van enteras a la muestra y no entran al sorteo.
+	@Test
+	void lasPartidasEspecificasNoEntranAlSorteo() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		marcarEspecificas(e, 2, 5, 9);
+		configurar(e, "\"tamanoMuestra\":7,\"semilla\":1");
+
+		String cuerpo = ejecutar(e).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		List<Integer> especificas = JsonPath.read(cuerpo, "$.elementos[?(@.tipo == 'PARTIDA_ESPECIFICA')].posicion");
+		List<Integer> sorteados = JsonPath.read(cuerpo, "$.elementos[?(@.tipo == 'ALEATORIO')].posicion");
+		assertThat(especificas).containsExactly(2, 5, 9);
+		// Quedaban siete que podían salir y se pidieron siete: salen todos, y ninguna partida específica.
+		assertThat(sorteados).containsExactly(1, 3, 4, 6, 7, 8, 10);
+
+		configurar(e, "\"tamanoMuestra\":8,\"semilla\":1");
+		ejecutar(e)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("en el rango hay 7")));
+	}
+
+	// El rango de registros de IDEA: solo salen registros entre el inicial y el final.
+	@Test
+	void elRangoLimitaLosRegistrosQuePuedenSalir() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(20));
+		configurar(e, "\"tamanoMuestra\":4,\"semilla\":7,\"registroDesde\":5,\"registroHasta\":8");
+		assertThat(sortear(e)).containsExactly(5, 6, 7, 8);
+	}
+
+	// Con duplicados, un registro puede salir más de una vez; sin duplicados, no se piden más de los que hay.
+	@Test
+	void conDuplicadosUnRegistroPuedeSalirMasDeUnaVez() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(2));
+		configurar(e, "\"tamanoMuestra\":10,\"semilla\":3");
+		ejecutar(e).andExpect(status().isBadRequest());
+
+		configurar(e, "\"tamanoMuestra\":10,\"semilla\":3,\"permitirDuplicados\":true");
+		assertThat(sortear(e)).hasSize(10).containsOnly(1, 2);
+	}
+
+	// Cambiar un parámetro del sorteo deja sin efecto la muestra; cambiar solo la ficha o el nombre, no.
+	@Test
+	void cambiarUnParametroDejaSinEfectoElSorteoPeroLaFichaNo() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":5");
+		sortear(e);
+
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":5,\"cuentaExaminada\":\"Cuentas por cobrar comerciales\"");
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/resultado").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.ejecutadoEn").isNotEmpty())
+				.andExpect(jsonPath("$.elementos.length()").value(3));
+
+		configurar(e, "\"tamanoMuestra\":4,\"semilla\":5");
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/resultado").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.ejecutadoEn").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.elementos.length()").value(0));
+	}
+
+	// Marcar partidas o volver a importar cambia los registros que pueden salir: la muestra queda sin efecto.
+	@Test
+	void marcarPartidasOReimportarDejaSinEfectoElSorteo() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":5");
+		sortear(e);
+		marcarEspecificas(e, 1);
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.ejecutadoEn").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.partidasEspecificas").value(1))
+				.andExpect(jsonPath("$.registrosElegibles").value(9));
+
+		sortear(e);
+		subirPoblacion(e, filas(5));
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.ejecutadoEn").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.partidasEspecificas").value(0))
+				// La semilla y el tamaño son parámetros: se conservan.
+				.andExpect(jsonPath("$.semilla").value(5))
+				.andExpect(jsonPath("$.tamanoMuestra").value(3));
+	}
+
+	@Test
+	void ejecutarSinPoblacionOSinTamanoRechaza400() throws Exception {
+		Escenario e = armarEscenario();
+		ejecutar(e).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(containsString("importar la población")));
+		subirPoblacion(e, filas(3));
+		ejecutar(e).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(containsString("tamaño")));
+	}
+
+	@Test
+	void unRegistroInicialMayorQueElFinalRechaza400() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"X\",\"registroDesde\":9,\"registroHasta\":3}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	// Varios muestreos en la sub-fase, uno por población, cada uno con lo suyo (pedido de auditoría).
+	@Test
+	void variosMuestreosPorSubFaseConSuPropiaPoblacion() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		String creado = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/muestreos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Inventarios\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long inventarios = ((Number) JsonPath.read(creado, "$.id")).longValue();
+
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].nombre").value("Cuentas por cobrar"))
+				.andExpect(jsonPath("$[0].totalRegistrosPoblacion").value(10))
+				.andExpect(jsonPath("$[1].nombre").value("Inventarios"))
+				.andExpect(jsonPath("$[1].totalRegistrosPoblacion").value(org.hamcrest.Matchers.nullValue()));
+
+		mockMvc.perform(delete("/api/v1/muestreos/" + inventarios).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	// Las observaciones: un resumen para la pantalla y el detalle en un .txt (pedido de auditoría). La regla de
+	// materialidad usa la de 4.1.
+	@Test
+	void lasObservacionesSeResumenYSeDescarganEnTxt() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase41 = faseRepository.findByProyectoIdOrderByOrden(e.proyectoId()).get(6).getId();
+		mockMvc.perform(put("/api/v1/fases/" + fase41 + "/materialidad")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"empresaPie\":false,\"valorDesempenoRedondeado\":100.00}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
+						.file(new MockMultipartFile("archivo", "beba.xlsx", MIME_XLSX, construirPlanillaReal()))
+						.param("filaHeader", "1")
+						.param("colNumeroFila", "0")
+						.param("colCliente", "1")
+						.param("colSaldo", "2")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/observaciones").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.materialidadEjecucion").value(100.00))
+				.andExpect(jsonPath("$.registros").value(5))
+				// 120.97 y 123.50 superan los 100 de 4.1
+				.andExpect(jsonPath("$.grupos[?(@.clave == 'SOBRE_MATERIALIDAD')].cantidad").value(2))
+				.andExpect(jsonPath("$.grupos[?(@.clave == 'SIN_SALDO')].cantidad").value(1))
+				.andExpect(jsonPath("$.grupos[?(@.clave == 'NEGATIVO')].cantidad").value(2));
+
+		String texto = mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/observaciones.txt")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+						.string("Content-Disposition", containsString("attachment")))
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		assertThat(texto)
+				.contains("OBSERVACIONES SOBRE LA POBLACIÓN")
+				.contains("Muestreo:  Cuentas por cobrar")
+				.contains("Registros sin saldo (1)")
+				.contains("Comextro")
+				.contains("Bs 100,00");
+	}
+
+	@Test
+	void unAjenoAlProyectoNoVeNiTocaElMuestreo() throws Exception {
+		Escenario e = armarEscenario();
+		String ajeno = token(crearUsuario().getEmail());
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + ajeno))
 				.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/muestreos").header("Authorization", "Bearer " + ajeno))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post("/api/v1/muestreos/" + e.muestreoId() + "/ejecutar").header("Authorization", "Bearer " + ajeno))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void laFichaSeGuardaYUnaVersionDesactualizadaDa409() throws Exception {
+		Escenario e = armarEscenario();
+		String cuerpo = mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Cartera\",\"cuentaExaminada\":\"Cuentas por cobrar\",\"objetivoPrueba\":\"Existencia\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.nombre").value("Cartera"))
+				.andExpect(jsonPath("$.cuentaExaminada").value("Cuentas por cobrar"))
+				.andReturn().getResponse().getContentAsString();
+		String version = JsonPath.read(cuerpo, "$.version");
+
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Cartera\",\"version\":\"%s\"}".formatted(version)))
+				.andExpect(status().isOk());
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Otro\",\"version\":\"%s\"}".formatted(version)))
+				.andExpect(status().isConflict());
+	}
+
+	// --- Resultado en Excel (pedido de auditoría, 2026-09-30) ----------------------------------------------
+
+	/** Se pide como lo pide el frontend: con `Accept: application/json`, que es lo que manda su cliente HTTP. */
+	private XSSFWorkbook descargarResultado(Escenario e) throws Exception {
+		byte[] xlsx = mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/resultado.xlsx")
+						.header("Authorization", "Bearer " + e.token())
+						.accept(MediaType.APPLICATION_JSON))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Type", containsString("spreadsheetml.sheet")))
+				.andExpect(header().string("Content-Disposition", containsString("Muestreo - Cuentas por cobrar.xlsx")))
+				.andReturn()
+				.getResponse()
+				.getContentAsByteArray();
+		return new XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx));
+	}
+
+	private static int filaQueEmpiezaCon(Sheet hoja, String texto) {
+		for (Row r : hoja) {
+			org.apache.poi.ss.usermodel.Cell c = r.getCell(0);
+			if (c != null && c.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING
+					&& c.getStringCellValue().equals(texto)) {
+				return r.getRowNum();
+			}
+		}
+		throw new AssertionError("No hay una fila que empiece con «" + texto + "»");
+	}
+
+	// El resultado se descarga en Excel: la muestra (partidas específicas y sorteados, con sus saldos como números y el
+	// total), la ficha de la prueba y la población entera con los de la muestra marcados.
+	@Test
+	void elResultadoSeDescargaEnExcel() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(30));
+		marcarEspecificas(e, 3, 7);
+		configurar(e, "\"tamanoMuestra\":5,\"semilla\":20260930");
+		List<Integer> sorteados = sortear(e);
+
+		try (XSSFWorkbook libro = descargarResultado(e)) {
+			assertThat(List.of(libro.getSheetName(0), libro.getSheetName(1), libro.getSheetName(2)))
+					.containsExactly("Muestra", "Ficha de la prueba", "Población");
+
+			Sheet muestra = libro.getSheet("Muestra");
+			assertThat(muestra.getRow(filaQueEmpiezaCon(muestra, "Semilla")).getCell(2).getStringCellValue())
+					.isEqualTo("20260930");
+			int cabecera = filaQueEmpiezaCon(muestra, "N°");
+			List<Integer> posiciones = new ArrayList<>();
+			double suma = 0;
+			for (int i = 1; i <= 7; i++) {
+				Row r = muestra.getRow(cabecera + i);
+				int posicion = (int) r.getCell(2).getNumericCellValue();
+				posiciones.add(posicion);
+				// El saldo es un número (posición × 100 en la población de prueba), no un texto.
+				assertThat(r.getCell(6).getNumericCellValue()).isEqualTo(posicion * 100.0);
+				suma += r.getCell(6).getNumericCellValue();
+			}
+			assertThat(posiciones.subList(0, 2)).containsExactly(3, 7);
+			assertThat(posiciones.subList(2, 7)).isEqualTo(sorteados);
+			assertThat(muestra.getRow(cabecera + 8).getCell(6).getNumericCellValue()).isEqualTo(suma);
+
+			Sheet poblacion = libro.getSheet("Población");
+			assertThat(poblacion.getLastRowNum()).isEqualTo(31); // cabecera + 30 registros + total
+			long marcados = java.util.stream.IntStream.rangeClosed(1, 30)
+					.filter(i -> !poblacion.getRow(i).getCell(5).getStringCellValue().isEmpty())
+					.count();
+			assertThat(marcados).isEqualTo(7);
+		}
+	}
+
+	// Sin sorteo no hay resultado que descargar.
+	@Test
+	void sinSorteoNoHayExcelDelResultado() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(5));
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/resultado.xlsx")
+						.header("Authorization", "Bearer " + e.token())
+						.accept(MediaType.APPLICATION_JSON))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Sin sorteo"));
+	}
+
+	// El .txt de observaciones también se pide con el Accept del frontend. Con `produces` en el endpoint respondía 500:
+	// andaba con curl, no desde el botón.
+	@Test
+	void lasObservacionesSeDescarganConElAcceptDelFrontend() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(5));
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/observaciones.txt")
+						.header("Authorization", "Bearer " + e.token())
+						.accept(MediaType.APPLICATION_JSON))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Type", containsString("text/plain")));
 	}
 }

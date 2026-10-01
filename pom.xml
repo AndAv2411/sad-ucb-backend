@@ -54,6 +54,13 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- Verificar el ID token de "Iniciar sesión con Google" (OpenID Connect): firma contra las claves públicas de
+		     Google (JWKS, con caché), emisor, audiencia y vencimiento. Solo eso: no es un servidor de recursos ni un
+		     cliente OAuth2, los tokens de la API siguen siendo los propios (JJWT). -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-oauth2-jose</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-validation</artifactId>

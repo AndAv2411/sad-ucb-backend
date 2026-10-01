@@ -38,10 +38,16 @@ public class MaterialidadEspecifica {
 	@Column(name = "orden", nullable = false)
 	private short orden;
 
-	public MaterialidadEspecifica(Long materialidadId, String cuenta, BigDecimal saldo, short orden) {
+	/** Un dato que escribe el auditor (V35). No entra en el cálculo de la materialidad específica. */
+	@Column(name = "resultado_normalizado", precision = 16, scale = 2)
+	private BigDecimal resultadoNormalizado;
+
+	public MaterialidadEspecifica(
+			Long materialidadId, String cuenta, BigDecimal saldo, short orden, BigDecimal resultadoNormalizado) {
 		this.materialidadId = materialidadId;
 		this.cuenta = cuenta;
 		this.saldo = saldo;
 		this.orden = orden;
+		this.resultadoNormalizado = resultadoNormalizado;
 	}
 }

@@ -70,7 +70,7 @@ public class TiempoRecursoService {
 
 	@Transactional
 	public TiempoRecursoResponse actualizar(Long faseId, TiempoRecursoRequest request) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 		List<TipoEntregable> entregablesSolicitados = request.entregables() == null ? List.of() : request.entregables();
 		validarSinDuplicados(entregablesSolicitados);
 		validarRangos(request);

@@ -77,6 +77,14 @@ public class Materialidad {
 	@Column(name = "valor_desempeno_redondeado", precision = 14, scale = 2)
 	private BigDecimal valorDesempenoRedondeado;
 
+	/** Un dato que escribe el auditor junto a la materialidad global (V35). No entra en ningún cálculo. */
+	@Column(name = "resultado_normalizado", precision = 14, scale = 2)
+	private BigDecimal resultadoNormalizado;
+
+	/** Lo mismo, junto a la materialidad de desempeño. */
+	@Column(name = "resultado_normalizado_desempeno", precision = 14, scale = 2)
+	private BigDecimal resultadoNormalizadoDesempeno;
+
 	@Version
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;

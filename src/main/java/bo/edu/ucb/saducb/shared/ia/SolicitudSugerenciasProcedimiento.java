@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Lo que se le manda al servicio de IA en {@code POST /ia/sugerir-procedimientos} (punto 2 del candado, 5.1). Como en
+ * Lo que se le manda al servicio de IA en {@code POST /ia/sugerir-procedimientos} (punto 2 del candado, 5.3). Como en
  * {@link SolicitudSugerenciasRiesgo}, todo el texto va <b>ya enmascarado</b>.
  *
  * @param riesgos los riesgos de 4.3 para los que se piden procedimientos, ya elegidos y en orden de prioridad

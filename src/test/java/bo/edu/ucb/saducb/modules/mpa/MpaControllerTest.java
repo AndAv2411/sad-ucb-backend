@@ -96,7 +96,7 @@ class MpaControllerTest {
 				.getContentAsString();
 		Long proyectoId = ((Number) JsonPath.read(response, "$.id")).longValue();
 		List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
-		// orden 11 = codigo "5.2" (Elaboración del MPA), última de las 11 sub-fases.
+		// orden 11 = codigo "5.2" (el MPA). Desde V36 la sigue la 5.3, Planificación detallada.
 		return new Escenario(token, fases.get(10).getId(), proyectoId);
 	}
 
@@ -149,7 +149,7 @@ class MpaControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"descripcion":"%s","categoria":"Financiero","manejoRiesgo":"MITIGAR","impacto":4,"probabilidad":3,\
+						{"descripcion":"%s","manejoRiesgo":"MITIGAR","impacto":4,"probabilidad":3,\
 						"estrategiaControl":"Revision periodica","comentarios":null,"referenciaNia":"NIA 315",\
 						"riesgoControl":"MODERADO","riesgoDeteccion":"BAJO"}"""
 						.formatted(descripcionUnicaRiesgo)));
@@ -217,6 +217,51 @@ class MpaControllerTest {
 		assertThat(texto).contains(nombreUnicoCiclo);
 		assertThat(texto).contains("Anexo: Mapa de calor de riesgos");
 		assertThat(texto).contains(nombreUnicoMapaCalor);
+		// El mapa se dibuja en el documento. Con el único riesgo sin ciclo, hay uno solo: el general.
+		assertThat(texto).contains("Mapas de calor del riesgo inherente", "Todos los riesgos  (1 riesgo)");
+		assertThat(texto).doesNotContain("Sin ciclo asignado  (");
+	}
+
+	// Pedido de auditoría (2026-09-30): un mapa de calor por ciclo, además del general. Los riesgos sin valorar no
+	// cuentan en ninguno, y los que no tienen ciclo van a su propio mapa.
+	@Test
+	void elBorradorDibujaUnMapaDeCalorPorCiclo() throws Exception {
+		Escenario e = armarEscenario();
+		String bearer = "Bearer " + e.token();
+		Long fase43 = faseId(e.proyectoId(), "4.3");
+		java.util.Map<String, Long> ciclos = new java.util.HashMap<>();
+		for (String nombre : List.of("Ventas", "Compras")) {
+			String creado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+							.header("Authorization", bearer)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"nombre\":\"" + nombre + "\"}"))
+					.andExpect(status().isCreated())
+					.andReturn().getResponse().getContentAsString();
+			ciclos.put(nombre, ((Number) JsonPath.read(creado, "$.id")).longValue());
+		}
+		for (String cuerpo : List.of(
+				"{\"descripcion\":\"A\",\"cicloId\":" + ciclos.get("Ventas") + ",\"impacto\":5,\"probabilidad\":5}",
+				"{\"descripcion\":\"B\",\"cicloId\":" + ciclos.get("Ventas") + ",\"impacto\":2,\"probabilidad\":1}",
+				"{\"descripcion\":\"C\",\"cicloId\":" + ciclos.get("Compras") + ",\"impacto\":3,\"probabilidad\":3}",
+				"{\"descripcion\":\"D\",\"impacto\":1,\"probabilidad\":1}",
+				"{\"descripcion\":\"Sin valorar\",\"cicloId\":" + ciclos.get("Compras") + "}")) {
+			mockMvc.perform(post("/api/v1/fases/" + fase43 + "/riesgos")
+							.header("Authorization", bearer)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(cuerpo))
+					.andExpect(status().isCreated());
+		}
+
+		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", bearer))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsByteArray();
+
+		String texto = extraerTexto(docx);
+		assertThat(texto).contains(
+				"Todos los riesgos  (4 riesgos)", "Ciclo: Compras  (1 riesgo)", "Ciclo: Ventas  (2 riesgos)",
+				"Sin ciclo asignado  (1 riesgo)");
+		assertThat(texto.indexOf("Todos los riesgos  (")).isLessThan(texto.indexOf("Ciclo: Compras  ("));
+		assertThat(texto.indexOf("Ciclo: Compras  (")).isLessThan(texto.indexOf("Ciclo: Ventas  ("));
 	}
 
 	// Un proyecto recien creado, sin ninguna fase anterior llenada, igual genera un .docx valido —
@@ -239,10 +284,12 @@ class MpaControllerTest {
 		assertThat(texto).contains("Marco normativo");
 		assertThat(texto).doesNotContain("ver el numeral 11");
 		assertThat(texto).contains("No se subieron flujogramas todavía");
-		assertThat(texto).contains("No se subió una imagen del mapa de calor todavía");
+		assertThat(texto).contains("Todavía no hay riesgos valorados");
+		// Sin imágenes subidas, el anexo para adjuntarlas no se imprime.
+		assertThat(texto).doesNotContain("Anexo: Mapa de calor de riesgos");
 	}
 
-	// El programa de 5.1 entra como sección 7 (2026-09-29), agrupado por ciclo, y lo que vino de la IA —riesgos y
+	// El programa (5.3 desde V36) entra como sección 7 (2026-09-29), agrupado por ciclo, y lo que vino de la IA —riesgos y
 	// procedimientos— lleva la marca y, debajo de la tabla, por qué se aceptó. El encabezado lleva el logo de la U.C.B.
 	@Test
 	void elBorradorIncluyeElProgramaLasMarcasDeIaYElLogo() throws Exception {
@@ -265,11 +312,11 @@ class MpaControllerTest {
 		Long cicloId = ((Number) JsonPath.read(ciclo, "$.id")).longValue();
 		for (String cuerpo : List.of(
 				"""
-				{"procedimiento":"Confirmación externa de saldos","riesgoId":%d,"cicloId":%d,"asercion":"EXISTENCIA",\
+				{"procedimiento":"Confirmación externa de saldos","riesgoId":%d,"cicloId":%d,"aserciones":["EXISTENCIA","CORTE"],\
 				"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505","sugeridoPorIa":true,\
 				"justificacionAceptacion":"Es la prueba que pide la NIA 505 para la cartera."}""".formatted(riesgoId, cicloId),
 				"{\"procedimiento\":\"Revisión analítica general\"}")) {
-			mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.1") + "/procedimientos")
+			mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.3") + "/procedimientos")
 							.header("Authorization", bearer)
 							.contentType(MediaType.APPLICATION_JSON)
 							.content(cuerpo))
@@ -281,7 +328,7 @@ class MpaControllerTest {
 				.andReturn().getResponse().getContentAsByteArray();
 
 		String texto = extraerTexto(docx);
-		assertThat(texto).contains("7. Programa de auditoría");
+		assertThat(texto).contains("7. Planificación detallada: programa de auditoría");
 		assertThat(texto.indexOf("Ciclo: Ventas y cobranzas")).isLessThan(texto.indexOf("Sin ciclo asignado"));
 		assertThat(texto).contains("Confirmación externa de saldos", "Existencia", "C-1", "NIA 505", "Revisión analítica general");
 		assertThat(texto).contains(" IA  Ventas registradas sin respaldo", " IA  Confirmación externa de saldos");
@@ -434,7 +481,7 @@ class MpaControllerTest {
 	@Test
 	void elBloqueoNoAlcanzaAOtrasEvidencias() throws Exception {
 		Escenario e = armarEscenario();
-		Long fase51 = faseId(e.proyectoId(), "5.1");
+		Long fase51 = faseId(e.proyectoId(), "5.3");
 		mockMvc.perform(post("/api/v1/fases/" + fase51 + "/preparar").header("Authorization", "Bearer " + e.token()));
 
 		mockMvc.perform(multipart("/api/v1/evidencias")

@@ -10,6 +10,7 @@ import java.util.Map;
  * @param perfilEntidad claves en snake_case, las que espera el servicio: sector_economico, actividad_principal,
  *     estructura_propiedad, principales_clientes, marco_regulatorio, marco_normativo, factores_economicos,
  *     objetivos_estrategias
+ * @param ciclos los nombres de los ciclos de auditoría del proyecto: la IA cuelga cada riesgo de uno (V35)
  * @param contexto materialidad, alcance, hallazgos y observaciones (ver {@code ContextoDelProyecto}); puede ser vacío
  */
 public record SolicitudSugerenciasRiesgo(
@@ -19,7 +20,8 @@ public record SolicitudSugerenciasRiesgo(
 		List<String> riesgosExistentes,
 		int maximo,
 		int topK,
-		Map<String, Object> contexto) {
+		Map<String, Object> contexto,
+		List<String> ciclos) {
 
 	public record Cuestionario(String nombre, String texto) {
 	}

@@ -7,6 +7,8 @@ import bo.edu.ucb.saducb.modules.notificacion.repository.NotificacionRepository;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoListItemResponse;
 import bo.edu.ucb.saducb.modules.proyecto.entity.EstadoProyecto;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.entity.RolProyecto;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,14 +24,17 @@ public class DashboardService {
 	private final ProyectoRepository proyectoRepository;
 	private final NotificacionRepository notificacionRepository;
 	private final FaseRepository faseRepository;
+	private final ProyectoMiembroRepository proyectoMiembroRepository;
 
 	public DashboardService(
 			ProyectoRepository proyectoRepository,
 			NotificacionRepository notificacionRepository,
-			FaseRepository faseRepository) {
+			FaseRepository faseRepository,
+			ProyectoMiembroRepository proyectoMiembroRepository) {
 		this.proyectoRepository = proyectoRepository;
 		this.notificacionRepository = notificacionRepository;
 		this.faseRepository = faseRepository;
+		this.proyectoMiembroRepository = proyectoMiembroRepository;
 	}
 
 	public DashboardResponse obtener(Long usuarioId) {
@@ -37,6 +42,9 @@ public class DashboardService {
 				proyectoRepository.findRecientesPorMiembro(usuarioId, PageRequest.ofSize(PROYECTOS_RECIENTES));
 		Map<Long, ProgresoFases> progreso =
 				faseRepository.progresoPorProyecto(misProyectos.stream().map(Proyecto::getId).toList());
+
+		Map<Long, List<RolProyecto>> roles =
+				proyectoMiembroRepository.rolesPorProyecto(misProyectos.stream().map(Proyecto::getId).toList());
 
 		Map<String, Long> contadores = new LinkedHashMap<>();
 		for (EstadoProyecto estado : EstadoProyecto.values()) {
@@ -50,7 +58,8 @@ public class DashboardService {
 
 		return new DashboardResponse(
 				misProyectos.stream()
-						.map(p -> ProyectoListItemResponse.desde(p, progreso.get(p.getId())))
+						.map(p -> ProyectoListItemResponse.desde(
+								p, progreso.get(p.getId()), roles.getOrDefault(p.getId(), List.of())))
 						.toList(),
 				contadores,
 				noLeidas);

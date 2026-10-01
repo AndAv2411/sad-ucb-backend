@@ -13,6 +13,8 @@ import java.time.OffsetDateTime;
  * ModeloRiesgoAuditoria}). Son opcionales, como impacto y probabilidad — un riesgo se anota antes de valorarlo. El
  * riesgo inherente y el de incorrección material <b>no se reciben</b>: se derivan.
  *
+ * <p>{@code cicloId}: un ciclo de auditoría <b>del mismo proyecto</b> (V35); si no, 400 nombrando el campo.
+ *
  * <p>{@code version}: solo cuenta al editar (PUT). La que devolvió el listado o el último guardado; si no coincide con
  * la actual → 409 "Conflicto de edición" sin escribir nada. {@code null} no compara. Al crear se ignora.
  *
@@ -25,7 +27,7 @@ import java.time.OffsetDateTime;
  */
 public record RiesgoRequest(
 		@NotBlank String descripcion,
-		@Size(max = 60) String categoria,
+		Long cicloId,
 		ManejoRiesgo manejoRiesgo,
 		@Min(1) @Max(5) Short impacto,
 		@Min(1) @Max(5) Short probabilidad,

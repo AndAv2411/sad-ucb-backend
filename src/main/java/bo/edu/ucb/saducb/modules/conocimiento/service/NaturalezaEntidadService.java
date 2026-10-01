@@ -37,7 +37,7 @@ public class NaturalezaEntidadService {
 
 	@Transactional
 	public NaturalezaEntidadResponse actualizar(Long faseId, NaturalezaEntidadRequest request) {
-		faseService.validarNoAprobada(faseId);
+		faseService.registrarEdicion(faseId);
 
 		NaturalezaEntidad entidad = naturalezaEntidadRepository.findByFaseId(faseId).orElseGet(() -> {
 			NaturalezaEntidad nueva = new NaturalezaEntidad();

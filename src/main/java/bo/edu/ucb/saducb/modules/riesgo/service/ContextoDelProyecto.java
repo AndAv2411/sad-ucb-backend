@@ -32,7 +32,7 @@ import org.springframework.stereotype.Component;
  *   <li><b>Alcance y objetivos (2.1)</b>: qué entra en el encargo y qué no.
  *   <li><b>Hallazgos</b> del proyecto: riesgos que ya se concretaron.
  *   <li><b>Observaciones del revisor</b> todavía vigentes: lo que el supervisor pidió considerar.
- *   <li><b>Muestreo (4.2)</b>, solo para los procedimientos de 5.1: la prueba que ya está diseñada.
+ *   <li><b>Muestreo (4.2)</b>, solo para los procedimientos de 5.3: la prueba que ya está diseñada.
  * </ul>
  *
  * <p>Todo el texto pasa por el {@link Enmascarador}. Los montos van tal cual: no identifican a nadie, y sin ellos la
@@ -169,22 +169,31 @@ public class ContextoDelProyecto {
 		}
 	}
 
+	/** Desde V39 puede haber varios muestreos en 4.2, uno por población: van todos, como lista. */
 	private void muestreo(Long faseId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
-		Muestreo m = faseId == null ? null : muestreoRepository.findByFaseId(faseId).orElse(null);
-		if (m == null) {
+		List<Muestreo> muestreos = faseId == null ? List.of() : muestreoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
+		if (muestreos.isEmpty()) {
 			return;
 		}
-		int muestra = muestreoElementoRepository.findByMuestreoIdOrderByTipoDescNumeroRegistro(m.getId()).size();
-		Map<String, Object> muestreo = new LinkedHashMap<>();
-		muestreo.put("cuenta_examinada", e.enmascarar(m.getCuentaExaminada()));
-		muestreo.put("objetivo_prueba", e.enmascarar(m.getObjetivoPrueba()));
-		muestreo.put("procedimiento", e.enmascarar(m.getProcedimiento()));
-		muestreo.put("poblacion", e.enmascarar(m.getPoblacionProbada() != null ? m.getPoblacionProbada() : m.getPoblacionNombre()));
-		muestreo.put("registros_poblacion", m.getTotalRegistrosPoblacion());
-		muestreo.put("monto_poblacion", m.getTotalMontoPoblacion());
-		muestreo.put("tamano_muestra", muestra == 0 ? null : muestra);
-		datos.put("muestreo", muestreo);
-		fuentes.add(vacio(m.getCuentaExaminada()) ? "Muestreo de 4.2" : "Muestreo de 4.2 (" + m.getCuentaExaminada() + ")");
+		List<Map<String, Object>> lista = new java.util.ArrayList<>();
+		for (Muestreo m : muestreos) {
+			int muestra = m.getEjecutadoEn() == null
+					? 0
+					: muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(m.getId()).size();
+			Map<String, Object> muestreo = new LinkedHashMap<>();
+			muestreo.put("cuenta_examinada", e.enmascarar(m.getCuentaExaminada() != null ? m.getCuentaExaminada() : m.getNombre()));
+			muestreo.put("objetivo_prueba", e.enmascarar(m.getObjetivoPrueba()));
+			muestreo.put("procedimiento", e.enmascarar(m.getProcedimiento()));
+			muestreo.put("poblacion", e.enmascarar(m.getPoblacionProbada() != null ? m.getPoblacionProbada() : m.getPoblacionNombre()));
+			muestreo.put("registros_poblacion", m.getTotalRegistrosPoblacion());
+			muestreo.put("monto_poblacion", m.getTotalMontoPoblacion());
+			muestreo.put("tamano_muestra", muestra == 0 ? m.getTamanoMuestra() : muestra);
+			lista.add(muestreo);
+		}
+		datos.put("muestreos", lista);
+		fuentes.add(muestreos.size() == 1
+				? "Muestreo de 4.2 (" + muestreos.getFirst().getNombre() + ")"
+				: muestreos.size() + " muestreos de 4.2");
 	}
 
 	/** "Condición: …; criterio: …; causa: …; efecto: …", solo con lo que está escrito. */
