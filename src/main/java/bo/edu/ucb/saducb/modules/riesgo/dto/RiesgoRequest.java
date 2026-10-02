@@ -35,6 +35,7 @@ public record RiesgoRequest(
 		@Min(1) @Max(5) Short probabilidad,
 		@Size(max = MAX_TEXTO_LARGO) String estrategiaControl,
 		@Size(max = MAX_TEXTO_LARGO) String comentarios,
+		@Size(max = MAX_TEXTO_LARGO) String justificacionNivel,
 		@Size(max = 50) String referenciaNia,
 		NivelRiesgo riesgoControl,
 		NivelRiesgo riesgoDeteccion,

@@ -324,4 +324,23 @@ class AlcanceControllerTest {
 				.andExpect(jsonPath("$.fechaReunionCierreGerencia").value("2026-01-02"));
 	}
 
+	// V43 (2026-10-01, Dr. Mendoza): «Enfoque de la auditoría» en 2.1, texto libre con el tope de los demás.
+	@Test
+	void elEnfoqueDeLaAuditoriaSeGuardaConElAlcanceYTieneTope() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"objetivoPrincipal":"Emitir opinion","enfoqueAuditoria":"Basado en riesgos","equipo":[]}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.enfoqueAuditoria").value("Basado en riesgos"));
+
+		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/alcance-objetivo")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"enfoqueAuditoria\":\"%s\",\"equipo\":[]}".formatted("x".repeat(5001))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("enfoqueAuditoria")));
+	}
 }

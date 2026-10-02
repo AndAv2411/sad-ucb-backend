@@ -34,6 +34,10 @@ public class AlcanceObjetivo {
 	@Column(name = "alcance_trabajo")
 	private String alcanceTrabajo;
 
+	/** V43 (2026-10-01): basado en riesgos, sustantivo, de cumplimiento... Texto libre. */
+	@Column(name = "enfoque_auditoria")
+	private String enfoqueAuditoria;
+
 	@Version
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;

@@ -24,6 +24,8 @@ public record RespuestaSugerenciasRiesgo(
 			Short impacto,
 			Short probabilidad,
 			String referenciaNia,
-			String justificacion) {
+			String justificacion,
+			/** Por qué ese impacto y esa probabilidad (2026-10-01); puede venir null. */
+			String justificacionNivel) {
 	}
 }

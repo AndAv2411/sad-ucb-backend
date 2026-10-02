@@ -592,4 +592,36 @@ class RiesgoControllerTest {
 						.content(crearRiesgoJson(1, 1)))
 				.andExpect(status().isForbidden());
 	}
+
+	// V43 (2026-10-01, Dr. Mendoza): por qué ese impacto y esa probabilidad. Se guarda, se edita y tiene tope.
+	@Test
+	void laJustificacionDelNivelSeGuardaSeEditaYTieneTope() throws Exception {
+		Escenario e = armarEscenario();
+		String creado = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"descripcion":"Ventas sin respaldo","impacto":4,"probabilidad":3,\
+								"justificacionNivel":"Las ventas son la cuenta mas grande"}"""))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.justificacionNivel").value("Las ventas son la cuenta mas grande"))
+				.andReturn().getResponse().getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(creado, "$.id")).longValue();
+
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"descripcion":"Ventas sin respaldo","impacto":2,"probabilidad":3,\
+								"justificacionNivel":"Se bajo el impacto: la cuenta se concilia cada mes"}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.justificacionNivel").value("Se bajo el impacto: la cuenta se concilia cada mes"));
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"descripcion\":\"Otro\",\"justificacionNivel\":\"%s\"}".formatted("x".repeat(5001))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("justificacionNivel")));
+	}
 }

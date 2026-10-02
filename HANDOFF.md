@@ -682,6 +682,11 @@ intervalo, factor de confiabilidad, arranque aleatorio) y `/confirmar`. Hay **va
 se direcciona por su id. Detalle y motivos en `NEXT_STEPS.md` (2026-09-30, V39); contrato en `GUIA_FRONTEND.md` del
 frontend.
 
+**[ACTUALIZACIÓN 2026-10-01, V43] Enfoque y justificación del nivel.** 2.1 suma «Enfoque de la auditoría»
+(`alcance_objetivo.enfoque_auditoria`) y 4.3 la justificación del nivel de riesgo (`riesgo.justificacion_nivel`): por
+qué ese impacto y esa probabilidad. La IA de riesgos también la propone. «Estrategia de control» se muestra como
+«Estrategia de auditoría»; el campo no cambió. Detalle en `NEXT_STEPS.md`.
+
 **[ACTUALIZACIÓN 2026-10-01] Nombres de archivo.** El nombre que manda el navegador ya no se usa tal cual en la
 ruta de almacenamiento: `NombreArchivoSeguro` deja solo el último segmento (un `../` armado a mano escribía fuera de la
 carpeta), y el almacenamiento local rechaza cualquier ruta fuera de su base. La subida genérica de evidencias no acepta

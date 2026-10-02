@@ -7,10 +7,11 @@ public record AlcanceObjetivoResponse(
 		String objetivoPrincipal,
 		String objetivosEspecificos,
 		String alcanceTrabajo,
+		String enfoqueAuditoria,
 		List<MiembroEquipoDto> equipo,
 		OffsetDateTime version) {
 
 	public static AlcanceObjetivoResponse vacio() {
-		return new AlcanceObjetivoResponse(null, null, null, List.of(), null);
+		return new AlcanceObjetivoResponse(null, null, null, null, List.of(), null);
 	}
 }

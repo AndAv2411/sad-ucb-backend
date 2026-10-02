@@ -124,13 +124,18 @@ public class ContextoDelProyecto {
 
 	private void alcance(Long faseId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
 		AlcanceObjetivo a = faseId == null ? null : alcanceObjetivoRepository.findByFaseId(faseId).orElse(null);
-		if (a == null || (vacio(a.getObjetivoPrincipal()) && vacio(a.getObjetivosEspecificos()) && vacio(a.getAlcanceTrabajo()))) {
+		if (a == null
+				|| (vacio(a.getObjetivoPrincipal())
+						&& vacio(a.getObjetivosEspecificos())
+						&& vacio(a.getAlcanceTrabajo())
+						&& vacio(a.getEnfoqueAuditoria()))) {
 			return;
 		}
 		Map<String, Object> alcance = new LinkedHashMap<>();
 		alcance.put("objetivo_principal", e.enmascarar(a.getObjetivoPrincipal()));
 		alcance.put("objetivos_especificos", e.enmascarar(a.getObjetivosEspecificos()));
 		alcance.put("alcance_trabajo", e.enmascarar(a.getAlcanceTrabajo()));
+		alcance.put("enfoque_auditoria", e.enmascarar(a.getEnfoqueAuditoria()));
 		datos.put("alcance", alcance);
 		fuentes.add("Alcance y objetivos de 2.1");
 	}

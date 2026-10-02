@@ -189,7 +189,8 @@ public class SugerenciaRiesgoService {
 							s.impacto(),
 							s.probabilidad(),
 							s.referenciaNia(),
-							enmascarador.restituir(s.justificacion()));
+							enmascarador.restituir(s.justificacion()),
+							enmascarador.restituir(s.justificacionNivel()));
 					})
 					.toList();
 			return new SugerenciasRiesgoResponse(

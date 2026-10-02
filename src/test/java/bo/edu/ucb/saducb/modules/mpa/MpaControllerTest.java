@@ -136,7 +136,7 @@ class MpaControllerTest {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"objetivoPrincipal":"Emitir opinion sobre razonabilidad","objetivosEspecificos":"1. Evaluar control interno\\n2. Revisar cuentas por cobrar",\
-						"alcanceTrabajo":"Periodo 2026","equipo":[{"nombre":"%s","cargo":"Auditora Encargada","responsabilidad":"Supervisar","orden":1}]}"""
+						"alcanceTrabajo":"Periodo 2026","enfoqueAuditoria":"Basado en riesgos, con pruebas sustantivas","equipo":[{"nombre":"%s","cargo":"Auditora Encargada","responsabilidad":"Supervisar","orden":1}]}"""
 						.formatted(nombreUnicoEquipo)));
 
 		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "4.1") + "/materialidad")
@@ -151,7 +151,7 @@ class MpaControllerTest {
 				.content("""
 						{"descripcion":"%s","manejoRiesgo":"MITIGAR","impacto":4,"probabilidad":3,\
 						"estrategiaControl":"Revision periodica","comentarios":null,"referenciaNia":"NIA 315",\
-						"riesgoControl":"MODERADO","riesgoDeteccion":"BAJO"}"""
+						"riesgoControl":"MODERADO","riesgoDeteccion":"BAJO","justificacionNivel":"El inventario es la cuenta mas grande y no se cuenta hace dos anios"}"""
 						.formatted(descripcionUnicaRiesgo)));
 
 		String nombreUnicoCiclo = "Ventas " + UUID.randomUUID();
@@ -193,6 +193,10 @@ class MpaControllerTest {
 
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("Comercio de ferreteria");
+		// V43 (2026-10-01): el enfoque va con el objetivo y el alcance; la justificación del nivel, bajo la matriz.
+		assertThat(texto).contains("Enfoque de la auditoría").contains("Basado en riesgos, con pruebas sustantivas");
+		assertThat(texto).contains("Justificación de la valoración")
+				.contains("Por qué este nivel: El inventario es la cuenta mas grande y no se cuenta hace dos anios");
 		assertThat(texto).contains("Duplicar la red de sucursales");
 		// Un objetivo por renglón, con la numeración del sistema: la que se escribió a mano no se duplica.
 		assertThat(texto).contains("Objetivos específicos:\n1. Evaluar control interno\n2. Revisar cuentas por cobrar");

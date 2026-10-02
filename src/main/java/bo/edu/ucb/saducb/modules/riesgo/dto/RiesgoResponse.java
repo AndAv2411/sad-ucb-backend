@@ -23,8 +23,11 @@ public record RiesgoResponse(
 		NivelRiesgo riesgoIncorreccionMaterial,
 		/** El que decidió el auditor, que puede apartarse de la sugerencia del sistema. */
 		NivelRiesgo riesgoDeteccion,
+		/** «Estrategia de auditoría» en la pantalla desde el 2026-10-01; el nombre del campo no cambió. */
 		String estrategiaControl,
 		String comentarios,
+		/** Por qué ese impacto y esa probabilidad (V43). */
+		String justificacionNivel,
 		boolean sugeridoPorIa,
 		/** Por qué se aceptó la sugerencia de la IA; null en un riesgo cargado a mano. */
 		String justificacionAceptacion,
@@ -51,6 +54,7 @@ public record RiesgoResponse(
 				r.getRiesgoDeteccion(),
 				r.getEstrategiaControl(),
 				r.getComentarios(),
+				r.getJustificacionNivel(),
 				r.isSugeridoPorIa(),
 				r.getJustificacionAceptacion(),
 				r.getReferenciaNia(),

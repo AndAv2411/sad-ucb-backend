@@ -286,6 +286,7 @@ public class MpaBorradorGenerator {
 		campo(doc, "Objetivo principal", textoO(ao, AlcanceObjetivo::getObjetivoPrincipal));
 		objetivosEspecificos(doc, ObjetivosEspecificos.partir(textoO(ao, AlcanceObjetivo::getObjetivosEspecificos)));
 		campo(doc, "Alcance del trabajo", textoO(ao, AlcanceObjetivo::getAlcanceTrabajo));
+		campo(doc, "Enfoque de la auditoría", textoO(ao, AlcanceObjetivo::getEnfoqueAuditoria));
 	}
 
 	// Uno por renglón y numerados (2026-09-22): antes era un párrafo, y una lista escrita a mano salía pegada.
@@ -404,6 +405,14 @@ public class MpaBorradorGenerator {
 						modeloDeRiesgo(r));
 				descripcionConMarca(f.getCell(0), textoOVacio(r.getDescripcion()), r.isSugeridoPorIa(), r.getReferenciaNia());
 			}
+			// Fuera de la tabla, como las sugerencias aceptadas: una columna más dejaría la descripción en tiras.
+			justificados(doc, "Justificación de la valoración", "Por qué este nivel: ", riesgos.stream()
+					.filter(r -> r.getJustificacionNivel() != null && !r.getJustificacionNivel().isBlank())
+					.map(r -> new String[] {
+						r.getDescripcion() + " (" + textoOVacio(r.getImpacto()) + " x " + textoOVacio(r.getProbabilidad()) + ")",
+						r.getJustificacionNivel()
+					})
+					.toList());
 			aceptadosDeIa(doc, "Riesgos sugeridos por la IA y aceptados por el equipo", riesgos.stream()
 					.filter(Riesgo::isSugeridoPorIa)
 					.map(r -> new String[] {r.getDescripcion(), r.getJustificacionAceptacion()})
@@ -690,6 +699,11 @@ public class MpaBorradorGenerator {
 
 	/** Debajo de la tabla, por qué el equipo aceptó cada sugerencia de la IA. Nada si no hubo ninguna. */
 	private void aceptadosDeIa(XWPFDocument doc, String titulo, List<String[]> aceptados) {
+		justificados(doc, titulo, "Aceptado porque: ", aceptados);
+	}
+
+	/** Una lista de {qué, por qué}, cada uno en un recuadro con borde azul. Sin elementos, no se imprime nada. */
+	private void justificados(XWPFDocument doc, String titulo, String etiqueta, List<String[]> aceptados) {
 		if (aceptados.isEmpty()) {
 			return;
 		}
@@ -709,7 +723,7 @@ public class MpaBorradorGenerator {
 			que.setBold(true);
 			que.setColor(GRIS_TEXTO);
 			p.createRun().addBreak();
-			XWPFRun porque = run(p, "Aceptado porque: ", 9);
+			XWPFRun porque = run(p, etiqueta, 9);
 			porque.setItalic(true);
 			porque.setColor(GRIS_SUAVE);
 			run(p, a[1] == null || a[1].isBlank() ? "(sin justificación registrada)" : a[1], 9).setColor(GRIS_TEXTO);

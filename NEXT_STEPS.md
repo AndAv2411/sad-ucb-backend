@@ -8,16 +8,25 @@
 
 ## Estado actual
 
-**Última actualización:** 30 de septiembre de 2026
+**Última actualización:** 1 de octubre de 2026
 **Sprint activo:** Sprint 8 — Hardening, parte sin GCP (`Dockerfile` + CI + CORS) completada y confirmada en GitHub Actions; despliegue real a Cloud Run/GCS bloqueado hasta que exista la cuenta de GCP
 **Mientras tanto:** desarrollo del frontend contra el backend actual (decisión del usuario, 2026-09-01) — puente de contexto en `PARA_FRONTEND_CLAUDE.md` (raíz de este repo) y `sad-ucb-frontend` ya creado como repo aparte, ahora reportando también correcciones puntuales encontradas probando contra el backend real (auto-bloqueo de SUPERADMIN, borrado de proyectos, bytes vs. caracteres en la contraseña, filtro `SIN_PERIODO`, bootstrap de rescate, privacidad de evaluaciones, 500 crudos en diccionario/evaluaciones, extensión de descarga, roles en cambio de miembro, cancelación de invitaciones, precisión de porcentajes en materialidad, longitud de estructura de propiedad, mensajes de error sin detalles internos, caché de membresía sin invalidar)
-**Ojo:** el último commit del backend es `fc399ed`; **todo lo del 30 de septiembre (V35–V41) está sin commitear**. Los números de migración y de tests están unas líneas más abajo, en la suite completa.
+**Commits:** el último es `26ebecd`, con todo hasta la mañana del 1 de octubre (V35–V42 incluidas). V43 (B1 de las observaciones del Dr. Mendoza) va en el siguiente. Los números de migración y de tests están unas líneas más abajo, en la suite completa.
+
+**Hecho el 1 de octubre.** Población del muestreo desde **CSV** (`CsvComoExcel`); una **revisión de entradas** con
+~90 casos imposibles, que encontró un **path traversal** al subir archivos (`NombreArchivoSeguro` y la barrera en
+`LocalFileStorageService`) y varios 500 por topes de columna; las **reglas de fechas** (`FechasRazonables`), los
+**ciclos sin mayúsculas ni tildes** (`NombreComparable`) y el **tope de 5000** en los textos libres. Por la tarde, la
+reunión con el **Dr. Mendoza** dejó trece observaciones; el plan en bloques B1–B8 está en el `NEXT_STEPS.md` del
+frontend. **B1 hecho** (`V43`): enfoque de la auditoría en 2.1 y justificación del nivel de riesgo en 4.3. Detalle en
+las notas del final.
 
 **Hecho el 30 de septiembre — las observaciones de auditoría tras la presentación**, en seis lotes (detalle en las
 notas del final): recordatorio del revisor; riesgo por ciclo, varias aserciones y resultado normalizado (`V35`); fase
 5 reordenada en 5.1 Asuntos clave / 5.2 MPA / 5.3 Planificación detallada, con mapas de calor por ciclo en el borrador
 (`V36`); rol `SOCIO` y tres firmas (`V37`); versiones de las evidencias (`V38`); y el muestreo aleatorio simple con
-semilla, como IDEA, en lugar de la MUS de la NIA 530 (`V39`). **Pendiente de auditoría:** qué lleva la 5.1. Además,
+semilla, como IDEA, en lugar de la MUS de la NIA 530 (`V39`). La 5.1, que estaba pendiente de auditoría, quedó
+definida el 1 de octubre (B7 del plan). Además,
 **Continuar con Google** (`V40`), sin límite de dominio, y el estado **`EN_PROCESO`** de las sub-fases (`V41`).
 
 **Hecho el 22 de septiembre — cuatro pedidos del usuario, en la misma sesión:**
@@ -43,7 +52,7 @@ semilla, como IDEA, en lugar de la MUS de la NIA 530 (`V39`). **Pendiente de aud
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 536 tests, 0 fallos** (2026-10-01). La migración más alta aplicada es **V42**; la próxima libre es **V43**.
+**Suite completa: 538 tests, 0 fallos** (2026-10-01). La migración más alta aplicada es **V43**; la próxima libre es **V44**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -2592,3 +2601,23 @@ Decisiones del autor sobre la lista de pendientes de la revisión de entradas:
 Tests: `ValidacionDeEntradasTest` suma 6 (textos con tope, piso, techo, duración del encargo y del trabajo de campo, y
 ciclos repetidos con sus variantes). Suite: **536 tests, 0 fallas**.
 
+### 2026-10-01 — V43: enfoque de la auditoría y justificación del nivel (observaciones del Dr. Mendoza, B1)
+
+Primer bloque del plan de las observaciones del Dr. Mendoza (el plan completo está en el `NEXT_STEPS.md` del
+frontend).
+
+- `V43__enfoque_y_justificacion_del_nivel.sql`: `alcance_objetivo.enfoque_auditoria` y `riesgo.justificacion_nivel`,
+  los dos `TEXT`, con `@Size(max = MAX_TEXTO_LARGO)` en el request.
+- 2.1: `enfoqueAuditoria` en request y response; el borrador del MPA lo imprime en la sección 2 y `ContextoDelProyecto`
+  lo manda a la IA (`enfoque_auditoria`).
+- 4.3: `justificacionNivel` en request y response; el borrador lo imprime bajo la matriz como «Justificación de la
+  valoración» (`justificados`, que ahora comparte con `aceptadosDeIa`), sin agregar una columna a la tabla.
+- La IA de riesgos devuelve `justificacion_nivel` (`HttpIaClient.leerSugerencias`; un servicio de IA viejo que no lo
+  manda deja `null`), y `SugerenciasRiesgoResponse.Sugerencia` la expone como `justificacionNivel`, con los nombres
+  restituidos.
+- «Estrategia de control» pasa a «Estrategia de auditoría» solo en los textos: el campo y la columna
+  (`estrategia_control`) no cambian.
+
+Tests: `AlcanceControllerTest` y `RiesgoControllerTest` (+1 cada uno: se guarda, se edita y tiene tope),
+`SugerenciaRiesgoIaTest` (la justificación del nivel vuelve con el nombre real) y `MpaControllerTest` (el borrador
+imprime las dos). Suite: **538 tests, 0 fallas**.

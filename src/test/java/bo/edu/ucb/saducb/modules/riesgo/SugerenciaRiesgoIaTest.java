@@ -59,7 +59,8 @@ class SugerenciaRiesgoIaTest {
 	private static final String RESPUESTA_IA = """
 			{"sugerencias": [{"descripcion": "Ventas de ENTIDAD_01 registradas sin respaldo",
 			  "categoria": "Ingresos", "impacto": 4, "probabilidad": 3, "referencia_nia": "NIA 240",
-			  "justificacion": "PERSONA_01 declaró que no se concilian las ventas."}],
+			  "justificacion": "PERSONA_01 declaró que no se concilian las ventas.",
+			  "justificacion_nivel": "Las ventas de ENTIDAD_01 son la cuenta más grande."}],
 			 "fragmentos": [{"documento_id": 1, "referencia": "NIA 240", "distancia": 0.2},
 			                {"documento_id": 1, "referencia": "NIA 240", "distancia": 0.3},
 			                {"documento_id": 2, "referencia": "NIA 315", "distancia": 0.4}],
@@ -129,6 +130,8 @@ class SugerenciaRiesgoIaTest {
 						.value("Ventas de " + RAZON_SOCIAL + " registradas sin respaldo"))
 				.andExpect(jsonPath("$.sugerencias[0].justificacion")
 						.value(NOMBRE_MIEMBRO + " declaró que no se concilian las ventas."))
+				.andExpect(jsonPath("$.sugerencias[0].justificacionNivel")
+						.value("Las ventas de " + RAZON_SOCIAL + " son la cuenta más grande."))
 				.andExpect(jsonPath("$.sugerencias[0].impacto").value(4))
 				.andExpect(jsonPath("$.sugerencias[0].referenciaNia").value("NIA 240"))
 				.andExpect(jsonPath("$.cuestionariosLeidos[0]").value("cuestionario-ventas.pdf"))

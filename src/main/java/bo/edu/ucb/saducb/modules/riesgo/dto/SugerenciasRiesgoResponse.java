@@ -31,7 +31,10 @@ public record SugerenciasRiesgoResponse(
 			Short impacto,
 			Short probabilidad,
 			String referenciaNia,
-			String justificacion) {
+			/** De dónde sale el riesgo: se muestra y no se guarda. */
+			String justificacion,
+			/** Por qué ese impacto y esa probabilidad: se propone y, si se acepta, se guarda con el riesgo. */
+			String justificacionNivel) {
 	}
 
 	public record CuestionarioOmitido(String nombreArchivo, String motivo) {

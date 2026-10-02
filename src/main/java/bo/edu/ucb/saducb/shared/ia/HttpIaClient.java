@@ -219,7 +219,9 @@ class HttpIaClient implements IaClient {
 					corto(s.get("impacto")),
 					corto(s.get("probabilidad")),
 					(String) s.get("referencia_nia"),
-					(String) s.get("justificacion")));
+					(String) s.get("justificacion"),
+					// Un servicio de IA anterior al 2026-10-01 no lo manda: queda null, no rompe.
+					(String) s.get("justificacion_nivel")));
 		}
 		return new RespuestaSugerenciasRiesgo(
 				sugerencias,

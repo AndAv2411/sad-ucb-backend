@@ -43,6 +43,7 @@ public class AlcanceObjetivoService {
 						entidad.getObjetivoPrincipal(),
 						entidad.getObjetivosEspecificos(),
 						entidad.getAlcanceTrabajo(),
+						entidad.getEnfoqueAuditoria(),
 						equipoEncargoRepository.findByAlcanceObjetivoIdOrderByOrden(entidad.getId()).stream()
 								.map(m -> new MiembroEquipoDto(m.getNombre(), m.getCargo(), m.getResponsabilidad(), m.getOrden()))
 								.toList(),
@@ -66,6 +67,7 @@ public class AlcanceObjetivoService {
 		entidad.setObjetivoPrincipal(request.objetivoPrincipal());
 		entidad.setObjetivosEspecificos(request.objetivosEspecificos());
 		entidad.setAlcanceTrabajo(request.alcanceTrabajo());
+		entidad.setEnfoqueAuditoria(request.enfoqueAuditoria());
 		entidad = alcanceObjetivoRepository.saveAndFlush(entidad);
 		entityManager.refresh(entidad);
 		Long alcanceObjetivoId = entidad.getId();
@@ -80,6 +82,7 @@ public class AlcanceObjetivoService {
 				entidad.getObjetivoPrincipal(),
 				entidad.getObjetivosEspecificos(),
 				entidad.getAlcanceTrabajo(),
+				entidad.getEnfoqueAuditoria(),
 				equipo,
 				entidad.getActualizadoEn());
 	}

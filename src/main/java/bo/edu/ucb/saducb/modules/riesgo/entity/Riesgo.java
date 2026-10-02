@@ -80,6 +80,10 @@ public class Riesgo {
 	@Column(name = "comentarios")
 	private String comentarios;
 
+	/** V43 (2026-10-01): por qué ese impacto y esa probabilidad. */
+	@Column(name = "justificacion_nivel")
+	private String justificacionNivel;
+
 	@Column(name = "sugerido_por_ia", nullable = false)
 	private boolean sugeridoPorIa = false;
 

@@ -129,6 +129,7 @@ public class RiesgoService {
 		r.setProbabilidad(request.probabilidad());
 		r.setEstrategiaControl(request.estrategiaControl());
 		r.setComentarios(request.comentarios());
+		r.setJustificacionNivel(request.justificacionNivel());
 		r.setReferenciaNia(request.referenciaNia());
 		r.setRiesgoControl(request.riesgoControl());
 		r.setRiesgoDeteccion(request.riesgoDeteccion());
