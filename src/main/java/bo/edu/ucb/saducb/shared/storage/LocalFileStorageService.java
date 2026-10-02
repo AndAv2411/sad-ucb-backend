@@ -64,7 +64,12 @@ public class LocalFileStorageService implements StorageService {
 		}
 	}
 
+	/** Segunda barrera contra el path traversal (la primera es {@link NombreArchivoSeguro}): nunca fuera de la base. */
 	private Path resolver(String rutaObjeto) {
-		return directorioBase.resolve(rutaObjeto).normalize();
+		Path ruta = directorioBase.resolve(rutaObjeto).normalize();
+		if (!ruta.startsWith(directorioBase)) {
+			throw new IllegalArgumentException("Ruta de almacenamiento fuera del directorio base: " + rutaObjeto);
+		}
+		return ruta;
 	}
 }

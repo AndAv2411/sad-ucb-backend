@@ -17,5 +17,10 @@ public record PoblacionResumenResponse(
 		int sinSaldo,
 		List<Integer> filasNoDatos,
 		int saldosNegativos,
-		int saldosEnCero) {
+		int saldosEnCero,
+		// V42: lo que hay que avisar al importar una población de cualquier tipo.
+		List<Integer> filasTotales,
+		List<Integer> filasOcultas,
+		int valoresRecortados,
+		int celdasCompletadas) {
 }

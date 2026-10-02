@@ -43,7 +43,7 @@ semilla, como IDEA, en lugar de la MUS de la NIA 530 (`V39`). **Pendiente de aud
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 492 tests, 0 fallos** (2026-09-30). La migración más alta aplicada es **V41**; la próxima libre es **V42**.
+**Suite completa: 536 tests, 0 fallos** (2026-10-01). La migración más alta aplicada es **V42**; la próxima libre es **V43**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -2489,3 +2489,106 @@ Suite: **486 tests, 0 fallas**. Ensayo del frontend 138/138.
   observaciones pedidas con `Accept: application/json`.
 
 Suite: **492 tests, 0 fallas**. Ensayo 139/139.
+
+### 2026-10-01 — V42: poblaciones de cualquier tipo en el muestreo
+
+Probado con inventarios, facturas, activos fijos, nóminas, contratos y reportes contables: o se rechazaban enteros
+por un detalle, o se importaban mal sin avisar.
+
+- `V42__poblacion_columnas_originales.sql`: `muestreo.columnas_poblacion` y `mapeo_poblacion` (JSONB),
+  `poblacion_elemento.datos` (JSONB, la fila completa), y `numero_fila`/`numero_registro` a BIGINT.
+- `PoblacionExcelParser`: fila completa y nombres de columnas; enteros largos en formato General completos; número de
+  registro `Long` sin cortes silenciosos; filas «total»/«subtotal» con rótulo saltadas y avisadas
+  (`esFilaDeTotal`: si alguna columna identifica al registro, no es un total); código/descripción largos recortados
+  con aviso; celdas combinadas hacia abajo completadas salvo en el importe; filas ocultas avisadas.
+- `MontoExcel`: «US$», «USD», «$us», «BOB», y «-» solo = cero.
+- `PoblacionElementoLotes`: INSERT por lotes de 1.000 (JDBC) y DELETE masivo: 50.000 registros de 52 s a 8 s.
+- `EtiquetasPoblacion` en la población y el resultado; `datos` en cada registro (los de la muestra, por posición).
+- `ObservacionesPoblacion.Columnas`: títulos con el nombre del importe; sin importe, sin reglas de monto.
+- `ResultadoMuestreoExcel`: las hojas «Muestra» y «Población» con las columnas del Excel (enteros con formato «0»
+  para que un NIT no salga en notación científica); total sobre la columna del importe, si la hay.
+- Tests: `PoblacionExcelParserCompatibilidadTest` (8), casos nuevos en `MontoExcelTest`, y en `MuestreoControllerTest`
+  inventario con columnas y nombres, sin importe y filas idénticas. Actualizados el de descripción larga (ahora
+  recorta) y los que leían el Excel por posición.
+
+Suite: **505 tests, 0 fallas**. Ensayo 139/139.
+
+### 2026-10-01 — Población del muestreo desde un CSV
+
+- `CsvComoExcel`: convierte el CSV en un .xlsx en memoria (una hoja «CSV»), y todo lo demás (vista previa, mapeo, filas
+  de total, montos, observaciones) sigue igual. Separador detectado (`;`, `,`, tabulación) por frecuencia pareja en las
+  primeras 20 líneas; UTF-8 (con o sin BOM) o, si no decodifica, Windows-1252; comillas RFC 4180. Un campo se guarda
+  como número solo si es claramente un monto (`MontoExcel`); quedan como texto los códigos con ceros adelante, los de
+  cuenta («1.1.01», por `agrupacionValida`) y los de más de 15 cifras.
+- `MuestreoService.leerPoblacion`: ZIP pasa como .xlsx; OLE2, el error del .xls de siempre; texto, convertido, y la
+  evidencia guarda el CSV original con `text/csv`; cualquier otra cosa, 400 «El archivo no es un Excel (.xlsx o .xlsm)
+  ni un CSV.».
+- `application.yaml`: `text/csv` entre los tipos de evidencia permitidos (si no, guardar el original daba 400).
+- Tests: `CsvComoExcelTest`; en `MuestreoControllerTest`, el que rechazaba un CSV disfrazado ahora lo acepta, y se suman
+  un CSV de sistema contable en Windows-1252 (tildes, comillas con `;`, «-») y un binario que no es ni Excel ni CSV.
+
+Suite: **512 tests, 0 fallas**.
+
+### 2026-10-01 — Revisión de entradas: path traversal y casos imposibles
+
+Se probaron ~90 casos que por contexto no deberían ser posibles. Lo que se corrigió:
+
+- **Path traversal al subir archivos (seguridad).** La ruta del objeto se armaba con `getOriginalFilename()` tal cual
+  (`proyecto/%d/fase/%s/%s-%s`) y `LocalFileStorageService.resolver` normalizaba sin comprobar la base: un nombre con
+  `../` escribía fuera de la carpeta de la sub-fase y, con suficientes, fuera del almacenamiento. Cualquier miembro de
+  un proyecto podía hacerlo, y el registro es abierto. Ahora `NombreArchivoSeguro.limpiar` deja solo el último
+  segmento (barras de los dos tipos), quita caracteres de control y recorta a 200 conservando la extensión (un nombre
+  de 400 daba 500 por la columna); se usa en evidencias y diccionario. Y `resolver` rechaza cualquier ruta fuera de la
+  base, como segunda barrera.
+- `POST /evidencias` rechaza `POBLACION_MUESTREO`, `MPA_BORRADOR` y `MPA_FINAL` (los de `SIN_VERSIONES`): tienen su
+  propio endpoint. Antes se podía colgar un «MPA final» en la 1.1. `MpaControllerTest.prepararBloqueaLaVersionFinal`
+  esperaba 409 por esa vía; ahora es 400 siempre.
+- Topes de columna que daban 500: `horasPresupuestadas` (`NUMERIC(8,2)`), `presupuesto` de 2.2 (`NUMERIC(12,2)`,
+  además ≥ 0: aceptaba negativos), `saldo` de materialidad específica (`NUMERIC(16,2)`), nombre de ciclo (150) y su
+  descripción (5000).
+- Un muestreo solo en la 4.2 y un riesgo solo en la 4.3 (se podían crear en cualquier sub-fase).
+- `filaHeader < 1`: 400 (antes importaba).
+- Alta de proyecto con el mismo miembro dos veces: 400 (antes 500 por la clave única).
+- Evaluaciones: el evaluado tiene que ser miembro del proyecto, y no puede ser quien evalúa.
+
+Tests: `ValidacionDeEntradasTest` (13) y `NombreArchivoSeguroTest` (5).
+
+Decisiones que quedan para el autor (no se tocaron):
+- Textos **sin tope en el backend**: descripción, estrategia y comentarios de un riesgo, y los cinco campos de un
+  hallazgo aceptan 100.000 caracteres o más. El frontend los corta en 5000; el backend no (sí lo hace en las fases 1
+  y 2 desde el 2026-09-21).
+- Un hallazgo totalmente vacío se puede crear por API (la pantalla lo impide; está documentado como deliberado).
+- 4.1 por API: rango PIE con el mínimo mayor que el máximo, y una materialidad de desempeño mayor que la global. La
+  pantalla no deja armar ninguno de los dos.
+- Fechas absurdas: un proyecto del año 0001 o que termina en 9999. Ni el backend ni el calendario ponen techo.
+- Dos ciclos que solo difieren en mayúsculas o espacios («Compras» y «compras ») conviven; el mismo nombre exacto sí
+  se rechaza.
+- El contenido de un archivo no se compara con su tipo: un ejecutable declarado como PDF, o HTML declarado como PNG, se
+  aceptan. El riesgo es bajo (las descargas llevan `X-Content-Type-Options: nosniff` y se bajan como Blob), pero se
+  podría verificar la firma de los primeros bytes.
+- La misma cuenta en dos materialidades específicas, el mismo competidor dos veces o la misma aserción repetida se
+  aceptan.
+
+Suite: **530 tests, 0 fallas**.
+
+### 2026-10-01 — Revisión de entradas: decisiones del autor aplicadas
+
+Decisiones del autor sobre la lista de pendientes de la revisión de entradas:
+- **Tope de 5000 en el backend** para los textos libres que no lo tenían: descripción, estrategia y comentarios de un
+  riesgo, los cinco campos de un hallazgo, el comentario de una evaluación y el de una observación (`@Size` con
+  `Limites.MAX_TEXTO_LARGO`). El comentario de «Observado» tampoco tenía tope en la pantalla: ahora sí.
+- **Fechas razonables** (`FechasRazonables` en el backend, `PISO_FECHAS`/`techoFechas`/`DURACION_MAXIMA_ANIOS` en
+  `lib/fecha`): ninguna fecha antes del 01/01/2000 ni más de 10 años después de hoy, y un rango —el encargo, el
+  trabajo de campo— dura como mucho 5 años. Se aplica al alta y la edición del proyecto y a las cinco fechas de 2.2.
+  Los calendarios lo muestran (`topesDeRango`) y los esquemas lo validan. Los números son una propuesta, fáciles de
+  cambiar: están en un solo lugar por lado.
+- **Ciclos con el mismo nombre sin importar mayúsculas, tildes ni espacios** («Compras», «compras », «Cómpras»):
+  `NombreComparable` en el backend (409 que nombra al ciclo existente, también al renombrar) y `nombreComparable` /
+  `cicloConElMismoNombre` en `lib/ciclos`, que avisa antes de enviar. El nombre se guarda sin espacios de más.
+  Renombrar un ciclo a una variante de sí mismo está permitido.
+- **Valores fuera de los rangos PIE: se quedan como están**, a propósito: puede haber casos en que se prefiera otro
+  criterio. Lo mismo la materialidad de desempeño respecto de la global.
+
+Tests: `ValidacionDeEntradasTest` suma 6 (textos con tope, piso, techo, duración del encargo y del trabajo de campo, y
+ciclos repetidos con sus variantes). Suite: **536 tests, 0 fallas**.
+

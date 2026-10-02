@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.modules.evaluacion.service;
 
+import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.evaluacion.dto.EvaluacionRequest;
 import bo.edu.ucb.saducb.modules.evaluacion.dto.EvaluacionResponse;
 import bo.edu.ucb.saducb.modules.evaluacion.entity.Evaluacion;
@@ -15,10 +17,15 @@ public class EvaluacionService {
 
 	private final EvaluacionRepository evaluacionRepository;
 	private final UsuarioRepository usuarioRepository;
+	private final ProyectoMiembroRepository proyectoMiembroRepository;
 
-	public EvaluacionService(EvaluacionRepository evaluacionRepository, UsuarioRepository usuarioRepository) {
+	public EvaluacionService(
+			EvaluacionRepository evaluacionRepository,
+			UsuarioRepository usuarioRepository,
+			ProyectoMiembroRepository proyectoMiembroRepository) {
 		this.evaluacionRepository = evaluacionRepository;
 		this.usuarioRepository = usuarioRepository;
+		this.proyectoMiembroRepository = proyectoMiembroRepository;
 	}
 
 	@Transactional(readOnly = true)
@@ -32,6 +39,12 @@ public class EvaluacionService {
 	public EvaluacionResponse calificar(Long proyectoId, EvaluacionRequest request, Long evaluadoPorId) {
 		if (!usuarioRepository.existsById(request.usuarioId())) {
 			throw new UsuarioNoEncontradoException(request.usuarioId());
+		}
+		if (request.usuarioId().equals(evaluadoPorId)) {
+			throw new CampoInvalidoException("usuarioId", "no puedes ponerte nota a ti mismo");
+		}
+		if (!proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(proyectoId, request.usuarioId())) {
+			throw new CampoInvalidoException("usuarioId", "no es miembro de este proyecto");
 		}
 		Evaluacion evaluacion = evaluacionRepository
 				.findByProyectoIdAndUsuarioId(proyectoId, request.usuarioId())

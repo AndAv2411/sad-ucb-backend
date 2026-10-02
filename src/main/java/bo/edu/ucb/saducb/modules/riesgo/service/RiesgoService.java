@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.modules.riesgo.service;
 
+import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
+import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
@@ -53,6 +55,10 @@ public class RiesgoService {
 
 	@Transactional
 	public RiesgoResponse crear(Long faseId, RiesgoRequest request) {
+		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		if (!"4.3".equals(fase.getCodigo())) {
+			throw new CampoInvalidoException("faseId", "la matriz de riesgos es de la sub-fase 4.3");
+		}
 		faseService.registrarEdicion(faseId);
 		validarCiclo(faseId, request.cicloId());
 		Riesgo r = new Riesgo();

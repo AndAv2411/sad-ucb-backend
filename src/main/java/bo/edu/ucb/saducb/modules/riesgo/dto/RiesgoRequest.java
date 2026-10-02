@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.modules.riesgo.dto;
 
+import static bo.edu.ucb.saducb.common.Limites.MAX_TEXTO_LARGO;
+
 import bo.edu.ucb.saducb.modules.riesgo.entity.ManejoRiesgo;
 import bo.edu.ucb.saducb.modules.riesgo.entity.NivelRiesgo;
 import jakarta.validation.constraints.Max;
@@ -26,13 +28,13 @@ import java.time.OffsetDateTime;
  * reglas en {@code JustificacionAceptacion}.
  */
 public record RiesgoRequest(
-		@NotBlank String descripcion,
+		@NotBlank @Size(max = MAX_TEXTO_LARGO) String descripcion,
 		Long cicloId,
 		ManejoRiesgo manejoRiesgo,
 		@Min(1) @Max(5) Short impacto,
 		@Min(1) @Max(5) Short probabilidad,
-		String estrategiaControl,
-		String comentarios,
+		@Size(max = MAX_TEXTO_LARGO) String estrategiaControl,
+		@Size(max = MAX_TEXTO_LARGO) String comentarios,
 		@Size(max = 50) String referenciaNia,
 		NivelRiesgo riesgoControl,
 		NivelRiesgo riesgoDeteccion,

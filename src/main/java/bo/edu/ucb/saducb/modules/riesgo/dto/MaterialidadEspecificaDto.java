@@ -19,7 +19,7 @@ import java.math.BigDecimal;
  */
 public record MaterialidadEspecificaDto(
 		@NotBlank @Size(max = 200) String cuenta,
-		@NotNull @PositiveOrZero BigDecimal saldo,
+		@NotNull @PositiveOrZero @DecimalMax(value = "99999999999999.99", message = "no puede superar 99.999.999.999.999,99") BigDecimal saldo,
 		short orden,
 		@DecimalMin("-99999999999999.99") @DecimalMax("99999999999999.99") BigDecimal resultadoNormalizado,
 		BigDecimal materialidad) {

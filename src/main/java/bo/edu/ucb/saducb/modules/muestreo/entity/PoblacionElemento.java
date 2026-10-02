@@ -7,9 +7,12 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "poblacion_elemento")
@@ -34,7 +37,7 @@ public class PoblacionElemento {
 
 	/** El n.º que traía el Excel (su columna de número, o la fila de la hoja): para ubicar el registro en el archivo. */
 	@Column(name = "numero_fila", nullable = false)
-	private Integer numeroFila;
+	private Long numeroFila;
 
 	@Column(name = "codigo", length = 50)
 	private String codigo;
@@ -53,8 +56,16 @@ public class PoblacionElemento {
 	@Column(name = "seleccionado", nullable = false)
 	private boolean seleccionado = false;
 
+	/**
+	 * La fila completa del Excel (V42), una entrada por columna de {@code Muestreo.columnasPoblacion}: número o texto
+	 * tal como se ve, {@code null} si estaba vacía. {@code null} entero en las poblaciones importadas antes.
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "datos")
+	private List<Object> datos;
+
 	public PoblacionElemento(
-			Long muestreoId, Integer posicion, Integer numeroFila, String codigo, String cliente, BigDecimal saldo) {
+			Long muestreoId, Integer posicion, Long numeroFila, String codigo, String cliente, BigDecimal saldo) {
 		this.muestreoId = muestreoId;
 		this.posicion = posicion;
 		this.numeroFila = numeroFila;

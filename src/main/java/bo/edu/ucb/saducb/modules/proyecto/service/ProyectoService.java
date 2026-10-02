@@ -1,5 +1,9 @@
 package bo.edu.ucb.saducb.modules.proyecto.service;
 
+import bo.edu.ucb.saducb.common.FechasRazonables;
+import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
+import java.util.HashSet;
+import java.util.Set;
 import bo.edu.ucb.saducb.common.audit.Auditable;
 import bo.edu.ucb.saducb.common.exception.BalanceMinimoRolException;
 import bo.edu.ucb.saducb.common.exception.CambioRolPropioException;
@@ -85,7 +89,11 @@ public class ProyectoService {
 		proyectoMiembroRepository.save(new ProyectoMiembro(proyecto.getId(), creadorId, request.rolCreador()));
 		proyectoMembresiaCache.invalidar(proyecto.getId(), creadorId);
 		if (request.miembros() != null) {
+			Set<Long> vistos = new HashSet<>();
 			for (MiembroRequest miembro : request.miembros()) {
+				if (!vistos.add(miembro.usuarioId())) {
+					throw new CampoInvalidoException("miembros", "el usuario " + miembro.usuarioId() + " aparece dos veces");
+				}
 				if (miembro.usuarioId().equals(creadorId)) {
 					continue;
 				}
@@ -299,5 +307,6 @@ public class ProyectoService {
 		if (fin.isBefore(inicio)) {
 			throw new FechasInvalidasException("fechaFin no puede ser anterior a fechaInicio");
 		}
+		FechasRazonables.validarRango("El encargo", "La fecha de inicio", inicio, "La fecha de fin", fin);
 	}
 }

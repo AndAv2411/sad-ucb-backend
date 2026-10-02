@@ -50,10 +50,10 @@ class ResultadoMuestreoExcelTest {
 
 	private static List<PoblacionElemento> poblacion() {
 		List<PoblacionElemento> p = new ArrayList<>();
-		p.add(new PoblacionElemento(1L, 1, 10, "C1", "Cliente uno", new BigDecimal("100.00")));
-		p.add(new PoblacionElemento(1L, 2, 11, "C2", "Cliente dos", null));
-		p.add(new PoblacionElemento(1L, 3, 12, "C3", "Cliente tres", new BigDecimal("200.00")));
-		p.add(new PoblacionElemento(1L, 4, 13, "C4", "Cliente cuatro", new BigDecimal("300.00")));
+		p.add(new PoblacionElemento(1L, 1, 10L, "C1", "Cliente uno", new BigDecimal("100.00")));
+		p.add(new PoblacionElemento(1L, 2, 11L, "C2", "Cliente dos", null));
+		p.add(new PoblacionElemento(1L, 3, 12L, "C3", "Cliente tres", new BigDecimal("200.00")));
+		p.add(new PoblacionElemento(1L, 4, 13L, "C4", "Cliente cuatro", new BigDecimal("300.00")));
 		return p;
 	}
 

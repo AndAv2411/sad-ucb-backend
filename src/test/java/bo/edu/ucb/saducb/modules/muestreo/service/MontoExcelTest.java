@@ -65,9 +65,26 @@ class MontoExcelTest {
 		assertThat(MontoExcel.interpretar("N/A")).isNull();
 		assertThat(MontoExcel.interpretar("")).isNull();
 		assertThat(MontoExcel.interpretar("   ")).isNull();
-		assertThat(MontoExcel.interpretar("-")).isNull();
 		assertThat(MontoExcel.interpretar("1.2.3,4,5")).isNull();
 		assertThat(MontoExcel.interpretar("12abc")).isNull();
 		assertThat(MontoExcel.interpretar(null)).isNull();
+	}
+
+	// Probado el 2026-10-01 con planillas de facturas en dólares: «US$ 69,559.31» rechazaba el archivo entero.
+	@Test
+	void reconoceLasMonedasDeUsoComun() {
+		assertThat(MontoExcel.interpretar("US$ 69,559.31")).isEqualByComparingTo(bd("69559.31"));
+		assertThat(MontoExcel.interpretar("USD 1.234,50")).isEqualByComparingTo(bd("1234.50"));
+		assertThat(MontoExcel.interpretar("$us 500")).isEqualByComparingTo(bd("500"));
+		assertThat(MontoExcel.interpretar("1.234,50 BOB")).isEqualByComparingTo(bd("1234.50"));
+		assertThat(MontoExcel.interpretar("Bs. -1.234,50")).isEqualByComparingTo(bd("-1234.50"));
+	}
+
+	// El cero contable: los reportes muestran «-» donde el saldo es cero. Rechazaba el archivo entero.
+	@Test
+	void unGuionSoloEsElCeroContable() {
+		assertThat(MontoExcel.interpretar("-")).isEqualByComparingTo(BigDecimal.ZERO);
+		assertThat(MontoExcel.interpretar(" – ")).isEqualByComparingTo(BigDecimal.ZERO);
+		assertThat(MontoExcel.interpretar("--")).isEqualByComparingTo(BigDecimal.ZERO);
 	}
 }

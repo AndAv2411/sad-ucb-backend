@@ -18,5 +18,8 @@ public record ResultadoMuestreoResponse(
 		boolean permitirDuplicados,
 		int partidasEspecificas,
 		int sorteados,
-		List<MuestreoElementoResponse> elementos) {
+		List<MuestreoElementoResponse> elementos,
+		// V42: los nombres de las columnas del Excel (null si se importó antes) y los de las que usa el sistema.
+		List<String> columnas,
+		EtiquetasPoblacion etiquetas) {
 }

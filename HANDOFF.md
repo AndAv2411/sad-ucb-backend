@@ -682,6 +682,20 @@ intervalo, factor de confiabilidad, arranque aleatorio) y `/confirmar`. Hay **va
 se direcciona por su id. Detalle y motivos en `NEXT_STEPS.md` (2026-09-30, V39); contrato en `GUIA_FRONTEND.md` del
 frontend.
 
+**[ACTUALIZACIÓN 2026-10-01] Nombres de archivo.** El nombre que manda el navegador ya no se usa tal cual en la
+ruta de almacenamiento: `NombreArchivoSeguro` deja solo el último segmento (un `../` armado a mano escribía fuera de la
+carpeta), y el almacenamiento local rechaza cualquier ruta fuera de su base. La subida genérica de evidencias no acepta
+la población del muestreo ni el MPA, que tienen su propio endpoint. Detalle en `NEXT_STEPS.md`.
+
+**[ACTUALIZACIÓN 2026-10-01] CSV.** La población también se puede cargar desde un CSV: se convierte en un libro de
+una hoja al entrar (`CsvComoExcel`) y el resto del flujo no cambia. La evidencia guarda el CSV original.
+
+**[ACTUALIZACIÓN 2026-10-01, V42] Poblaciones de cualquier tipo.** Cada registro guarda además la fila completa del
+Excel (`poblacion_elemento.datos`) y el muestreo los nombres de las columnas y qué columna cumple cada papel; las
+pantallas y el Excel del resultado los muestran con su nombre. Se saltan y avisan las filas de total con rótulo, se
+completan las celdas combinadas, se aceptan más monedas y el cero contable «-», y la importación va por lotes. Detalle
+en `NEXT_STEPS.md`.
+
 | Método | Endpoint | Paso |
 |---|---|---|
 | GET / POST | `/fases/{id}/muestreos` | lista / crea un muestreo (con nombre) |

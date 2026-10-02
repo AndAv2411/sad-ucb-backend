@@ -10,5 +10,8 @@ public record PoblacionPaginadaResponse(
 		long totalElementos,
 		String poblacionNombre,
 		Integer totalRegistrosPoblacion,
-		BigDecimal totalMontoPoblacion) {
+		BigDecimal totalMontoPoblacion,
+		// V42: los nombres de las columnas del Excel (null si se importó antes) y los de las que usa el sistema.
+		List<String> columnas,
+		EtiquetasPoblacion etiquetas) {
 }

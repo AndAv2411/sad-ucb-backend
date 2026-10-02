@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,6 +49,10 @@ public class EvidenciaController {
 			@RequestParam(required = false) Long cicloId,
 			@RequestParam(required = false) String descripcion,
 			@AuthenticationPrincipal CustomUserDetails principal) {
+		// La población del muestreo y el MPA entran por sus propios endpoints, que los procesan y versionan.
+		if (EvidenciaService.SIN_VERSIONES.contains(contexto)) {
+			throw new CampoInvalidoException("contexto", "este tipo de archivo se sube desde su propia pantalla");
+		}
 		return evidenciaService.subir(archivo, faseId, contexto, cicloId, descripcion, principal.getUsuario().getId());
 	}
 

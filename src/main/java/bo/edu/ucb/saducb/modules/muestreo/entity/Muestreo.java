@@ -10,8 +10,12 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Un muestreo de la sub-fase 4.2: una población importada, la ficha de la prueba, los parámetros del sorteo y el
@@ -49,6 +53,19 @@ public class Muestreo {
 	/** Suma de los saldos que vinieron; los registros sin saldo no suman. */
 	@Column(name = "total_monto_poblacion", precision = 16, scale = 2)
 	private BigDecimal totalMontoPoblacion;
+
+	/** Los nombres de las columnas del Excel de la población (V42), en orden; {@code null} si se importó antes. */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "columnas_poblacion")
+	private List<String> columnasPoblacion;
+
+	/**
+	 * Qué columna del Excel cumple cada papel para el sistema (V42): {@code numero}, {@code codigo}, {@code descripcion}
+	 * e {@code importe}, con su índice en {@link #columnasPoblacion} o {@code null} si no se eligió.
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "mapeo_poblacion")
+	private Map<String, Integer> mapeoPoblacion;
 
 	// --- Ficha de la prueba (V31): describe qué prueba es, no entra en ningún cálculo -------------
 

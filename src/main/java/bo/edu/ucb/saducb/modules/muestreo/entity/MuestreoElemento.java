@@ -37,7 +37,7 @@ public class MuestreoElemento {
 
 	/** El n.º que traía el Excel, para ubicarlo en el archivo. */
 	@Column(name = "numero_registro")
-	private Integer numeroRegistro;
+	private Long numeroRegistro;
 
 	@Column(name = "codigo", length = 50)
 	private String codigo;

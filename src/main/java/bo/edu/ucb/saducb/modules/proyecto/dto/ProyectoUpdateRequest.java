@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.proyecto.dto;
 
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -14,7 +15,7 @@ public record ProyectoUpdateRequest(
 		@NotBlank @Size(max = 200) String razonSocial,
 		@NotNull LocalDate fechaInicio,
 		@NotNull LocalDate fechaFin,
-		@PositiveOrZero BigDecimal horasPresupuestadas,
+		@PositiveOrZero @DecimalMax(value = "999999.99", message = "no puede superar 999.999,99 horas") BigDecimal horasPresupuestadas,
 		@NotNull Moneda moneda,
 		// Opcional a propósito (a diferencia de ProyectoCreateRequest): un proyecto anterior a este
 		// concepto tiene periodo=null y debe poder seguir editándose sin forzarle una cohorte

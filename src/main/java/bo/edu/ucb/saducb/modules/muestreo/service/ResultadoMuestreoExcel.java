@@ -79,10 +79,12 @@ public final class ResultadoMuestreoExcel {
 	private static final String GRIS_TEXTO = "374656";
 	private static final String GRIS_BORDE = "D3DCE5";
 
-	private static final String[] COLUMNAS_MUESTRA = {"N°", "Tipo", "Reg.", "N° de registro", "Código", "Cliente / descripción", "Saldo"};
-	private static final int[] ANCHOS_MUESTRA = {6, 18, 8, 14, 16, 46, 18};
-	private static final String[] COLUMNAS_POBLACION = {"Reg.", "N° de registro", "Código", "Cliente / descripción", "Saldo", "En la muestra"};
-	private static final int[] ANCHOS_POBLACION = {8, 14, 16, 46, 18, 24};
+	/**
+	 * Las columnas de datos de las dos tablas: las del Excel de la población, con sus nombres (V42), o las cuatro de
+	 * siempre para una población importada antes. {@code importe} es la que se suma; -1 si no hay.
+	 */
+	private record Columnas(List<String> titulos, int[] anchos, int importe) {
+	}
 
 	private ResultadoMuestreoExcel() {
 	}
@@ -95,9 +97,12 @@ public final class ResultadoMuestreoExcel {
 			OffsetDateTime generadoEn) {
 		try (XSSFWorkbook libro = new XSSFWorkbook(); ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
 			Estilos estilos = new Estilos(libro);
-			hojaMuestra(libro, estilos, contexto, muestreo, muestra, poblacion.size(), generadoEn);
+			Columnas columnas = columnas(contexto, muestreo, poblacion);
+			Map<Integer, PoblacionElemento> porPosicion = new HashMap<>();
+			poblacion.forEach(p -> porPosicion.put(p.getPosicion(), p));
+			hojaMuestra(libro, estilos, contexto, muestreo, muestra, poblacion.size(), generadoEn, columnas, porPosicion);
 			hojaFicha(libro, estilos, muestreo);
-			hojaPoblacion(libro, estilos, contexto, muestra, poblacion);
+			hojaPoblacion(libro, estilos, muestreo, muestra, poblacion, columnas);
 			libro.getProperties().getCoreProperties().setTitle("Muestreo de auditoría — " + muestreo.getNombre());
 			libro.getProperties().getCoreProperties().setCreator("SAD-UCB");
 			libro.setActiveSheet(0);
@@ -117,10 +122,19 @@ public final class ResultadoMuestreoExcel {
 			Muestreo m,
 			List<MuestreoElemento> muestra,
 			int totalPoblacion,
-			OffsetDateTime generadoEn) {
+			OffsetDateTime generadoEn,
+			Columnas columnas,
+			Map<Integer, PoblacionElemento> porPosicion) {
 		XSSFSheet hoja = libro.createSheet("Muestra");
-		anchos(hoja, ANCHOS_MUESTRA);
-		int ultimaColumna = COLUMNAS_MUESTRA.length - 1;
+		// N°, Tipo y Reg., y después las columnas del Excel.
+		int[] anchos = new int[3 + columnas.anchos().length];
+		anchos[0] = 6;
+		anchos[1] = 18;
+		anchos[2] = 8;
+		System.arraycopy(columnas.anchos(), 0, anchos, 3, columnas.anchos().length);
+		anchos(hoja, anchos);
+		// El encabezado ocupa al menos hasta la séptima columna: con pocas columnas de datos, el texto no tendría dónde ir.
+		int ultimaColumna = Math.max(6, anchos.length - 1);
 		int fila = 0;
 
 		celda(hoja, fila, 0, "Muestreo de auditoría — " + m.getNombre(), e.titulo);
@@ -154,9 +168,11 @@ public final class ResultadoMuestreoExcel {
 
 		int filaCabecera = fila;
 		XSSFRow cabecera = hoja.createRow(fila++);
-		for (int i = 0; i < COLUMNAS_MUESTRA.length; i++) {
-			String titulo = i == COLUMNAS_MUESTRA.length - 1 ? "Saldo (" + c.simboloMoneda() + ")" : COLUMNAS_MUESTRA[i];
-			celda(cabecera, i, titulo, e.cabecera);
+		celda(cabecera, 0, "N°", e.cabecera);
+		celda(cabecera, 1, "Tipo", e.cabecera);
+		celda(cabecera, 2, "Reg.", e.cabecera);
+		for (int i = 0; i < columnas.titulos().size(); i++) {
+			celda(cabecera, 3 + i, columnas.titulos().get(i), e.cabecera);
 		}
 
 		int primera = fila;
@@ -166,19 +182,21 @@ public final class ResultadoMuestreoExcel {
 			numero(r, 0, correlativo++, e.entero);
 			celda(r, 1, x.getTipo() == TipoMuestreoElemento.PARTIDA_ESPECIFICA ? "Partida específica" : "Sorteado", e.texto);
 			numero(r, 2, x.getPosicion(), e.entero);
-			numero(r, 3, x.getNumeroRegistro(), e.entero);
-			celda(r, 4, x.getCodigo(), e.texto);
-			celda(r, 5, x.getCliente(), e.texto);
-			monto(r, 6, x.getSaldo(), e.monto);
+			PoblacionElemento registro = porPosicion.get(x.getPosicion());
+			List<Object> valores = registro != null ? valores(m, registro) : valoresDeLaMuestra(x);
+			escribirValores(r, 3, valores, columnas, e, false);
 		}
 		int ultima = fila - 1;
 
-		XSSFRow total = hoja.createRow(fila);
-		celda(total, 5, "Total de la muestra", e.totalEtiqueta);
-		suma(libro, total, 6, primera, ultima, e.totalMonto);
+		if (columnas.importe() >= 0) {
+			XSSFRow total = hoja.createRow(fila);
+			int columnaImporte = 3 + columnas.importe();
+			celda(total, columnaImporte - 1, "Total de la muestra", e.totalEtiqueta);
+			suma(libro, total, columnaImporte, primera, ultima, e.totalMonto);
+		}
 
 		hoja.createFreezePane(0, filaCabecera + 1);
-		hoja.setAutoFilter(new CellRangeAddress(filaCabecera, ultima, 0, ultimaColumna));
+		hoja.setAutoFilter(new CellRangeAddress(filaCabecera, ultima, 0, anchos.length - 1));
 		paraImprimir(hoja, filaCabecera);
 	}
 
@@ -211,9 +229,20 @@ public final class ResultadoMuestreoExcel {
 	// --- Hoja 3: la población completa ------------------------------------------------------------
 
 	private static void hojaPoblacion(
-			XSSFWorkbook libro, Estilos e, Contexto c, List<MuestreoElemento> muestra, List<PoblacionElemento> poblacion) {
+			XSSFWorkbook libro,
+			Estilos e,
+			Muestreo m,
+			List<MuestreoElemento> muestra,
+			List<PoblacionElemento> poblacion,
+			Columnas columnas) {
 		XSSFSheet hoja = libro.createSheet("Población");
-		anchos(hoja, ANCHOS_POBLACION);
+		// Reg., las columnas del Excel y «En la muestra».
+		int n = columnas.titulos().size();
+		int[] anchos = new int[n + 2];
+		anchos[0] = 8;
+		System.arraycopy(columnas.anchos(), 0, anchos, 1, n);
+		anchos[n + 1] = 24;
+		anchos(hoja, anchos);
 
 		// Por registro (su número 1..N, único en el muestreo): si es partida específica y cuántas veces salió sorteado
 		// (más de una solo con duplicados).
@@ -228,30 +257,97 @@ public final class ResultadoMuestreoExcel {
 		}
 
 		XSSFRow cabecera = hoja.createRow(0);
-		for (int i = 0; i < COLUMNAS_POBLACION.length; i++) {
-			String titulo = i == 4 ? "Saldo (" + c.simboloMoneda() + ")" : COLUMNAS_POBLACION[i];
-			celda(cabecera, i, titulo, e.cabecera);
+		celda(cabecera, 0, "Reg.", e.cabecera);
+		for (int i = 0; i < n; i++) {
+			celda(cabecera, 1 + i, columnas.titulos().get(i), e.cabecera);
 		}
+		celda(cabecera, n + 1, "En la muestra", e.cabecera);
 		int fila = 1;
 		for (PoblacionElemento p : poblacion) {
 			String marca = marca(especifica.containsKey(p.getPosicion()), vecesSorteado.getOrDefault(p.getPosicion(), 0));
 			boolean enLaMuestra = !marca.isEmpty();
 			XSSFRow r = hoja.createRow(fila++);
 			numero(r, 0, p.getPosicion(), enLaMuestra ? e.enteroResaltado : e.entero);
-			numero(r, 1, p.getNumeroFila(), enLaMuestra ? e.enteroResaltado : e.entero);
-			celda(r, 2, p.getCodigo(), enLaMuestra ? e.textoResaltado : e.texto);
-			celda(r, 3, p.getCliente(), enLaMuestra ? e.textoResaltado : e.texto);
-			monto(r, 4, p.getSaldo(), enLaMuestra ? e.montoResaltado : e.monto);
-			celda(r, 5, marca, enLaMuestra ? e.textoResaltado : e.texto);
+			escribirValores(r, 1, valores(m, p), columnas, e, enLaMuestra);
+			celda(r, n + 1, marca, enLaMuestra ? e.textoResaltado : e.texto);
 		}
 		int ultima = fila - 1;
-		XSSFRow total = hoja.createRow(fila);
-		celda(total, 3, "Total de la población", e.totalEtiqueta);
-		suma(libro, total, 4, 1, ultima, e.totalMonto);
+		if (columnas.importe() >= 0) {
+			XSSFRow total = hoja.createRow(fila);
+			int columnaImporte = 1 + columnas.importe();
+			celda(total, columnaImporte - 1, "Total de la población", e.totalEtiqueta);
+			suma(libro, total, columnaImporte, 1, ultima, e.totalMonto);
+		}
 
 		hoja.createFreezePane(0, 1);
-		hoja.setAutoFilter(new CellRangeAddress(0, Math.max(ultima, 1), 0, COLUMNAS_POBLACION.length - 1));
+		hoja.setAutoFilter(new CellRangeAddress(0, Math.max(ultima, 1), 0, n + 1));
 		paraImprimir(hoja, 0);
+	}
+
+	// --- Columnas y valores -------------------------------------------------------------------------
+
+	private static Columnas columnas(Contexto c, Muestreo m, List<PoblacionElemento> poblacion) {
+		if (m.getColumnasPoblacion() == null) {
+			return new Columnas(
+					List.of("N° de registro", "Código", "Cliente / descripción", "Saldo (" + c.simboloMoneda() + ")"),
+					new int[] {14, 16, 46, 18},
+					3);
+		}
+		List<String> titulos = m.getColumnasPoblacion();
+		Integer importe = m.getMapeoPoblacion() == null ? null : m.getMapeoPoblacion().get("importe");
+		// El ancho de cada columna, por lo que trae: el título y una muestra de los valores, entre 8 y 50 caracteres.
+		int[] anchos = new int[titulos.size()];
+		for (int i = 0; i < titulos.size(); i++) {
+			int ancho = titulos.get(i).length();
+			for (int k = 0; k < Math.min(poblacion.size(), 300); k++) {
+				List<Object> d = poblacion.get(k).getDatos();
+				if (d != null && i < d.size() && d.get(i) != null) {
+					ancho = Math.max(ancho, d.get(i).toString().length());
+				}
+			}
+			anchos[i] = Math.min(50, Math.max(8, ancho + 2));
+		}
+		return new Columnas(titulos, anchos, importe == null ? -1 : importe);
+	}
+
+	/** Los valores de un registro en las columnas de {@link #columnas}: la fila del Excel, o los cuatro de siempre. */
+	private static List<Object> valores(Muestreo m, PoblacionElemento p) {
+		if (m.getColumnasPoblacion() == null || p.getDatos() == null) {
+			return java.util.Arrays.asList(p.getNumeroFila(), p.getCodigo(), p.getCliente(), p.getSaldo());
+		}
+		return p.getDatos();
+	}
+
+	private static List<Object> valoresDeLaMuestra(MuestreoElemento x) {
+		return java.util.Arrays.asList(x.getNumeroRegistro(), x.getCodigo(), x.getCliente(), x.getSaldo());
+	}
+
+	/**
+	 * Números como números (el importe con formato de miles y dos decimales; los enteros, como «0», para que un NIT o
+	 * una cuenta no salgan en notación científica) y el resto como texto.
+	 */
+	private static void escribirValores(
+			XSSFRow fila, int desde, List<Object> valores, Columnas columnas, Estilos e, boolean resaltado) {
+		for (int i = 0; i < columnas.titulos().size(); i++) {
+			Object v = i < valores.size() ? valores.get(i) : null;
+			XSSFCell c = fila.createCell(desde + i);
+			if (v instanceof Number numero) {
+				BigDecimal valor = new BigDecimal(numero.toString());
+				c.setCellValue(valor.doubleValue());
+				if (i == columnas.importe()) {
+					c.setCellStyle(resaltado ? e.montoResaltado : e.monto);
+				} else if (valor.stripTrailingZeros().scale() <= 0) {
+					c.setCellStyle(resaltado ? e.enteroResaltado : e.entero);
+				} else {
+					c.setCellStyle(resaltado ? e.decimalResaltado : e.decimal);
+				}
+			} else {
+				if (v != null) {
+					c.setCellValue(v.toString());
+				}
+				c.setCellStyle(resaltado ? e.textoResaltado : e.texto);
+			}
+		}
 	}
 
 	static String marca(boolean esEspecifica, int vecesSorteado) {
@@ -279,7 +375,10 @@ public final class ResultadoMuestreoExcel {
 
 	private static String poblacionDescrita(Contexto c, Muestreo m, int totalRegistros) {
 		String nombre = m.getPoblacionNombre() == null ? "(sin nombre)" : m.getPoblacionNombre();
-		String monto = m.getTotalMontoPoblacion() == null ? "" : ", " + c.simboloMoneda() + " " + montoTexto(m.getTotalMontoPoblacion());
+		boolean sinImporte = m.getMapeoPoblacion() != null && m.getMapeoPoblacion().get("importe") == null;
+		String monto = sinImporte || m.getTotalMontoPoblacion() == null
+				? ""
+				: ", " + c.simboloMoneda() + " " + montoTexto(m.getTotalMontoPoblacion());
 		return nombre + " — " + totalRegistros + " registros" + monto;
 	}
 
@@ -345,15 +444,6 @@ public final class ResultadoMuestreoExcel {
 		c.setCellStyle(estilo);
 	}
 
-	/** Sin saldo, la celda queda vacía: un cero diría algo que el Excel de origen no dice. */
-	private static void monto(XSSFRow fila, int columna, BigDecimal valor, XSSFCellStyle estilo) {
-		XSSFCell c = fila.createCell(columna);
-		if (valor != null) {
-			c.setCellValue(valor.doubleValue());
-		}
-		c.setCellStyle(estilo);
-	}
-
 	/** Una suma como fórmula, con el valor ya calculado: hay visores que no recalculan al abrir. */
 	private static void suma(XSSFWorkbook libro, XSSFRow fila, int columna, int primera, int ultima, XSSFCellStyle estilo) {
 		XSSFCell c = fila.createCell(columna);
@@ -396,9 +486,11 @@ public final class ResultadoMuestreoExcel {
 		final XSSFCellStyle texto;
 		final XSSFCellStyle entero;
 		final XSSFCellStyle monto;
+		final XSSFCellStyle decimal;
 		final XSSFCellStyle textoResaltado;
 		final XSSFCellStyle enteroResaltado;
 		final XSSFCellStyle montoResaltado;
+		final XSSFCellStyle decimalResaltado;
 		final XSSFCellStyle totalEtiqueta;
 		final XSSFCellStyle totalMonto;
 
@@ -445,12 +537,16 @@ public final class ResultadoMuestreoExcel {
 			texto = conBordes(libro.createCellStyle());
 			entero = conBordes(libro.createCellStyle());
 			entero.setAlignment(HorizontalAlignment.RIGHT);
+			// "0" y no General: un entero largo (un NIT, una cuenta) en General se ve en notación científica.
+			entero.setDataFormat(libro.createDataFormat().getFormat("0"));
+			decimal = conBordes(libro.createCellStyle());
 			monto = conBordes(libro.createCellStyle());
 			monto.setDataFormat(formatoMonto);
 
 			textoResaltado = resaltado(libro, texto);
 			enteroResaltado = resaltado(libro, entero);
 			montoResaltado = resaltado(libro, monto);
+			decimalResaltado = resaltado(libro, decimal);
 
 			totalEtiqueta = libro.createCellStyle();
 			totalEtiqueta.setFont(negrita);

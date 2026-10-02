@@ -23,7 +23,10 @@ import java.util.regex.Pattern;
 public final class MontoExcel {
 
 	private static final String GUIONES = "-­‐‑‒–—―−﹣－";
-	private static final Pattern MONEDA = Pattern.compile("(?i)^(bs\\.?|\\$)|(bs\\.?|\\$)$");
+	// Monedas (2026-10-01): «Bs», «Bs.», «BOB», «$», «US$», «USD», «$us», delante o detrás. Antes un «US$» rechazaba
+	// el archivo entero.
+	private static final String SIMBOLOS = "us\\$|usd|\\$\\s?us|bob|bs\\.?|\\$";
+	private static final Pattern MONEDA = Pattern.compile("(?i)^(" + SIMBOLOS + ")|(" + SIMBOLOS + ")$");
 	private static final Pattern SOLO_CIFRAS = Pattern.compile("[0-9.,]+");
 
 	private MontoExcel() {}
@@ -34,6 +37,10 @@ public final class MontoExcel {
 			return null;
 		}
 		String s = texto.replace(' ', ' ').strip();
+		// El cero contable: un guion solo (o varios, o uno tipográfico), sin cifras, como lo muestran los reportes.
+		if (!s.isEmpty() && s.chars().allMatch(c -> GUIONES.indexOf(c) >= 0)) {
+			return BigDecimal.ZERO.setScale(2);
+		}
 		boolean negativo = false;
 		if (s.startsWith("(") && s.endsWith(")")) {
 			negativo = true;

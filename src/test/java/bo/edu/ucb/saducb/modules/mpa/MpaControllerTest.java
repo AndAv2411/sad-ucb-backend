@@ -432,7 +432,8 @@ class MpaControllerTest {
 						.param("faseId", e.faseId().toString())
 						.param("contexto", "MPA_FINAL")
 						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isConflict());
+				// Desde el 2026-10-01 la subida genérica no acepta un MPA final en ningún estado: entra por /mpa/final.
+				.andExpect(status().isBadRequest());
 
 		mockMvc.perform(delete("/api/v1/evidencias/" + versionId).header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isConflict())

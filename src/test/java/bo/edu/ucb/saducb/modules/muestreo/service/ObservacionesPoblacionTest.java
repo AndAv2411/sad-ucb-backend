@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class ObservacionesPoblacionTest {
 
 	private static PoblacionElemento registro(int posicion, String codigo, String saldo) {
-		return new PoblacionElemento(1L, posicion, posicion, codigo, "Cliente " + posicion, saldo == null ? null : new BigDecimal(saldo));
+		return new PoblacionElemento(1L, posicion, (long) posicion, codigo, "Cliente " + posicion, saldo == null ? null : new BigDecimal(saldo));
 	}
 
 	private static final List<PoblacionElemento> POBLACION = List.of(

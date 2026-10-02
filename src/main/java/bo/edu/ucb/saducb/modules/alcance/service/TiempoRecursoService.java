@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.alcance.service;
 
+import bo.edu.ucb.saducb.common.FechasRazonables;
 import bo.edu.ucb.saducb.common.exception.EntregableDuplicadoException;
 import bo.edu.ucb.saducb.common.exception.FechasInvalidasException;
 import bo.edu.ucb.saducb.modules.alcance.dto.SucursalDto;
@@ -137,6 +138,16 @@ public class TiempoRecursoService {
 				request.fechaTrabajoCampoInicio(),
 				request.fechaTrabajoCampoFin(),
 				"La fecha de fin del trabajo de campo no puede ser anterior a la de inicio.");
+		// Techo, piso y duración máxima (2026-10-01): ver FechasRazonables.
+		FechasRazonables.validarRango(
+				"El encargo", "La fecha de inicio", request.fechaInicio(), "La fecha de fin", request.fechaFin());
+		FechasRazonables.validarRango(
+				"El trabajo de campo",
+				"El inicio del trabajo de campo",
+				request.fechaTrabajoCampoInicio(),
+				"El fin del trabajo de campo",
+				request.fechaTrabajoCampoFin());
+		FechasRazonables.validar("La reunión de cierre", request.fechaReunionCierreGerencia());
 	}
 
 	private void validarRango(LocalDate inicio, LocalDate fin, String mensaje) {

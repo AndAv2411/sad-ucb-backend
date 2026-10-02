@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.muestreo.service;
 
+import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.MuestreoConfiguracionInvalidaException;
@@ -12,6 +13,7 @@ import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.modules.muestreo.dto.EtiquetasPoblacion;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionResponse;
@@ -30,6 +32,7 @@ import bo.edu.ucb.saducb.modules.muestreo.entity.PoblacionElemento;
 import bo.edu.ucb.saducb.modules.muestreo.entity.TipoMuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
+import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoLotes;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
@@ -40,10 +43,13 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Value;
@@ -76,6 +82,7 @@ public class MuestreoService {
 
 	private static final String MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 	private static final String CODIGO_MATERIALIDAD = "4.1";
+	private static final String CODIGO_MUESTREO = "4.2";
 
 	/**
 	 * Los primeros bytes de un archivo OOXML —un .xlsx o un .xlsm son un ZIP por dentro—. El formato se decide por esto
@@ -95,6 +102,7 @@ public class MuestreoService {
 	private final MaterialidadRepository materialidadRepository;
 	private final EvidenciaService evidenciaService;
 	private final PoblacionExcelParser poblacionExcelParser;
+	private final PoblacionElementoLotes poblacionElementoLotes;
 	private final long maxTamanoBytes;
 
 	@PersistenceContext
@@ -110,6 +118,7 @@ public class MuestreoService {
 			MaterialidadRepository materialidadRepository,
 			EvidenciaService evidenciaService,
 			PoblacionExcelParser poblacionExcelParser,
+			PoblacionElementoLotes poblacionElementoLotes,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes) {
 		this.muestreoRepository = muestreoRepository;
 		this.poblacionElementoRepository = poblacionElementoRepository;
@@ -120,6 +129,7 @@ public class MuestreoService {
 		this.materialidadRepository = materialidadRepository;
 		this.evidenciaService = evidenciaService;
 		this.poblacionExcelParser = poblacionExcelParser;
+		this.poblacionElementoLotes = poblacionElementoLotes;
 		this.maxTamanoBytes = maxTamanoBytes;
 	}
 
@@ -136,6 +146,10 @@ public class MuestreoService {
 
 	@Transactional
 	public MuestreoConfiguracionResponse crear(Long faseId, String nombre) {
+		Fase fase = faseRepository.findById(faseId).orElseThrow(() -> new FaseNoEncontradaException(faseId));
+		if (!CODIGO_MUESTREO.equals(fase.getCodigo())) {
+			throw new CampoInvalidoException("faseId", "los muestreos son de la sub-fase 4.2");
+		}
 		faseService.registrarEdicion(faseId);
 		Muestreo m = new Muestreo();
 		m.setFaseId(faseId);
@@ -158,7 +172,7 @@ public class MuestreoService {
 	// --- Población ---------------------------------------------------------------------------------
 
 	public PoblacionVistaPreviaResponse vistaPrevia(MultipartFile archivo, Integer hoja, Integer desdeFila) {
-		return poblacionExcelParser.previsualizar(validarYLeerXlsx(archivo), hoja, desdeFila);
+		return poblacionExcelParser.previsualizar(leerPoblacion(archivo).xlsx(), hoja, desdeFila);
 	}
 
 	/**
@@ -177,12 +191,16 @@ public class MuestreoService {
 			Integer colCliente,
 			Integer colSaldo,
 			Long usuarioId) {
+		if (filaHeader < 1) {
+			throw new CampoInvalidoException("filaHeader", "la fila de la cabecera empieza en 1");
+		}
 		Muestreo muestreo = obtener(muestreoId);
 		faseService.registrarEdicion(muestreo.getFaseId());
 		if (colNumeroFila == null && colCodigo == null && colCliente == null && colSaldo == null) {
 			throw new ArchivoInvalidoException("Indica al menos una columna de la población: número, código, cliente o saldo.");
 		}
-		byte[] contenido = validarYLeerXlsx(archivo);
+		ArchivoPoblacion leido = leerPoblacion(archivo);
+		byte[] contenido = leido.xlsx();
 		PoblacionExcelParser.ResultadoParseo resultado = poblacionExcelParser.parsearConMapeo(
 				contenido, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
 		List<FilaPoblacionDto> filas = resultado.filas();
@@ -192,7 +210,7 @@ public class MuestreoService {
 
 		// El MIME que se guarda es el canónico, no el del navegador: el contenido ya está verificado.
 		evidenciaService.subir(
-				contenido, archivo.getOriginalFilename(), MIME_XLSX, muestreo.getFaseId(),
+				leido.original(), archivo.getOriginalFilename(), leido.mime(), muestreo.getFaseId(),
 				ContextoEvidencia.POBLACION_MUESTREO, null, usuarioId);
 
 		String nombre = (nombrePoblacion == null || nombrePoblacion.isBlank()) ? archivo.getOriginalFilename() : nombrePoblacion.strip();
@@ -206,26 +224,32 @@ public class MuestreoService {
 		// Un rango de la población anterior no tiene por qué valer para esta.
 		muestreo.setRegistroDesde(null);
 		muestreo.setRegistroHasta(null);
+		// V42: las columnas del Excel y cuál cumple cada papel, para mostrarlas con su nombre.
+		muestreo.setColumnasPoblacion(resultado.columnas());
+		Map<String, Integer> mapeo = new HashMap<>();
+		mapeo.put("numero", colNumeroFila);
+		mapeo.put("codigo", colCodigo);
+		mapeo.put("descripcion", colCliente);
+		mapeo.put("importe", colSaldo);
+		muestreo.setMapeoPoblacion(mapeo);
 		olvidarSorteo(muestreo);
 		muestreoRepository.save(muestreo);
 
 		poblacionElementoRepository.deleteByMuestreoId(muestreoId);
-		poblacionElementoRepository.flush();
-		List<PoblacionElemento> registros = new ArrayList<>(filas.size());
-		for (int i = 0; i < filas.size(); i++) {
-			FilaPoblacionDto f = filas.get(i);
-			registros.add(new PoblacionElemento(muestreoId, i + 1, f.numeroFila(), f.codigo(), f.cliente(), f.saldo()));
-		}
-		poblacionElementoRepository.saveAll(registros);
+		poblacionElementoLotes.insertar(muestreoId, filas);
 
 		return new PoblacionResumenResponse(
 				muestreo.getPoblacionNombre(),
 				muestreo.getTotalRegistrosPoblacion(),
 				muestreo.getTotalMontoPoblacion(),
-				(int) filas.stream().filter(f -> f.saldo() == null).count(),
+				colSaldo == null ? 0 : (int) filas.stream().filter(f -> f.saldo() == null).count(),
 				resultado.filasNoDatos(),
 				(int) filas.stream().filter(f -> f.saldo() != null && f.saldo().signum() < 0).count(),
-				(int) filas.stream().filter(f -> f.saldo() != null && f.saldo().signum() == 0).count());
+				(int) filas.stream().filter(f -> f.saldo() != null && f.saldo().signum() == 0).count(),
+				resultado.filasTotales(),
+				resultado.filasOcultas(),
+				resultado.valoresRecortados(),
+				resultado.celdasCompletadas());
 	}
 
 	@Transactional(readOnly = true)
@@ -239,7 +263,9 @@ public class MuestreoService {
 				pagina.getTotalElements(),
 				m.getPoblacionNombre(),
 				m.getTotalRegistrosPoblacion(),
-				m.getTotalMontoPoblacion());
+				m.getTotalMontoPoblacion(),
+				m.getColumnasPoblacion(),
+				EtiquetasPoblacion.de(m));
 	}
 
 	/**
@@ -265,7 +291,7 @@ public class MuestreoService {
 		Muestreo m = obtener(muestreoId);
 		List<PoblacionElemento> registros = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId);
 		BigDecimal materialidad = materialidadDeEjecucion(m.getFaseId());
-		List<ObservacionesResponse.Grupo> grupos = ObservacionesPoblacion.revisar(registros, materialidad).stream()
+		List<ObservacionesResponse.Grupo> grupos = ObservacionesPoblacion.revisar(registros, materialidad, columnasDe(m)).stream()
 				.map(g -> new ObservacionesResponse.Grupo(
 						g.clave(), g.titulo(), g.sugerencia(), g.registros().size(),
 						(int) g.registros().stream().filter(PoblacionElemento::isSeleccionado).count()))
@@ -286,7 +312,30 @@ public class MuestreoService {
 				m.getTotalMontoPoblacion(),
 				materialidadDeEjecucion(m.getFaseId()),
 				simboloMoneda(m.getFaseId()),
-				OffsetDateTime.now());
+				OffsetDateTime.now(),
+				columnasDe(m));
+	}
+
+	/** Los nombres del Excel para las observaciones, o los de siempre si la población es anterior a V42. */
+	private static ObservacionesPoblacion.Columnas columnasDe(Muestreo m) {
+		EtiquetasPoblacion e = EtiquetasPoblacion.de(m);
+		if (e == null) {
+			return ObservacionesPoblacion.Columnas.deSiempre();
+		}
+		return new ObservacionesPoblacion.Columnas(e.descripcion(), e.importe(), EtiquetasPoblacion.tieneImporte(m));
+	}
+
+	/** La fila completa del Excel de cada registro de la muestra, por su número de registro (V42). */
+	private Map<Integer, List<Object>> datosPorPosicion(Long muestreoId, List<MuestreoElemento> muestra) {
+		Map<Integer, List<Object>> datos = new HashMap<>();
+		if (muestra.isEmpty()) {
+			return datos;
+		}
+		Set<Integer> posiciones = muestra.stream().map(MuestreoElemento::getPosicion).collect(Collectors.toSet());
+		for (PoblacionElemento p : poblacionElementoRepository.findByMuestreoIdAndPosicionIn(muestreoId, posiciones)) {
+			datos.put(p.getPosicion(), p.getDatos());
+		}
+		return datos;
 	}
 
 	// --- Configuración y sorteo ---------------------------------------------------------------------
@@ -393,11 +442,13 @@ public class MuestreoService {
 	@Transactional(readOnly = true)
 	public ResultadoMuestreoResponse resultado(Long muestreoId) {
 		Muestreo m = obtener(muestreoId);
-		List<MuestreoElementoResponse> elementos = m.getEjecutadoEn() == null
+		List<MuestreoElemento> muestra = m.getEjecutadoEn() == null
 				? List.of()
-				: muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(muestreoId).stream()
-						.map(MuestreoElementoResponse::desde)
-						.toList();
+				: muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(muestreoId);
+		Map<Integer, List<Object>> datos = datosPorPosicion(muestreoId, muestra);
+		List<MuestreoElementoResponse> elementos = muestra.stream()
+				.map(e -> MuestreoElementoResponse.desde(e, datos.get(e.getPosicion())))
+				.toList();
 		int total = m.getTotalRegistrosPoblacion() == null ? 0 : m.getTotalRegistrosPoblacion();
 		return new ResultadoMuestreoResponse(
 				m.getEjecutadoEn(),
@@ -408,7 +459,9 @@ public class MuestreoService {
 				m.isPermitirDuplicados(),
 				(int) elementos.stream().filter(e -> e.tipo() == TipoMuestreoElemento.PARTIDA_ESPECIFICA).count(),
 				(int) elementos.stream().filter(e -> e.tipo() == TipoMuestreoElemento.ALEATORIO).count(),
-				elementos);
+				elementos,
+				m.getColumnasPoblacion(),
+				EtiquetasPoblacion.de(m));
 	}
 
 	/** Un archivo generado al vuelo, con el nombre con que se descarga. */
@@ -443,6 +496,7 @@ public class MuestreoService {
 				muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(muestreoId),
 				poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId),
 				OffsetDateTime.now());
+		// La fila completa sale de la población (V42): ResultadoMuestreoExcel la busca por número de registro.
 		return new ArchivoGenerado("Muestreo - " + nombreDeArchivo(m.getNombre()) + ".xlsx", contenido);
 	}
 
@@ -542,7 +596,30 @@ public class MuestreoService {
 	}
 
 	/** El tamaño se mira antes de leer los bytes; el formato, después, sobre el contenido real. */
-	private byte[] validarYLeerXlsx(MultipartFile archivo) {
+	/**
+	 * El archivo de población listo para el lector de Excel: un .xlsx/.xlsm tal cual, o un CSV convertido (2026-10-01).
+	 * {@code original} y {@code mime} son lo que se guarda como evidencia: el archivo que subió la persona, no la
+	 * conversión.
+	 */
+	private record ArchivoPoblacion(byte[] xlsx, byte[] original, String mime) {
+	}
+
+	private ArchivoPoblacion leerPoblacion(MultipartFile archivo) {
+		byte[] contenido = leerArchivo(archivo);
+		if (empiezaCon(contenido, FIRMA_ZIP)) {
+			return new ArchivoPoblacion(contenido, contenido, MIME_XLSX);
+		}
+		if (empiezaCon(contenido, FIRMA_OLE2)) {
+			throw new ArchivoInvalidoException(
+					"El archivo es un Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como .xlsx (Libro de Excel) antes de subirlo.");
+		}
+		if (CsvComoExcel.pareceTexto(contenido)) {
+			return new ArchivoPoblacion(CsvComoExcel.convertir(contenido), contenido, "text/csv");
+		}
+		throw new ArchivoInvalidoException("El archivo no es un Excel (.xlsx o .xlsm) ni un CSV.");
+	}
+
+	private byte[] leerArchivo(MultipartFile archivo) {
 		if (archivo == null || archivo.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo está vacío");
 		}
@@ -554,11 +631,6 @@ public class MuestreoService {
 			contenido = archivo.getBytes();
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo subido: " + ex.getMessage());
-		}
-		if (!empiezaCon(contenido, FIRMA_ZIP)) {
-			throw new ArchivoInvalidoException(empiezaCon(contenido, FIRMA_OLE2)
-					? "El archivo es un Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como .xlsx (Libro de Excel) antes de subirlo."
-					: "El archivo no es un Excel .xlsx ni .xlsm. Si es un .csv o un .txt, ábrelo en Excel y guárdalo como .xlsx antes de subirlo.");
 		}
 		return contenido;
 	}

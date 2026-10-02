@@ -3,6 +3,8 @@ package bo.edu.ucb.saducb.modules.alcance.dto;
 import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -14,7 +16,7 @@ import java.util.List;
  * {@code EntornoExternoRequest}.
  */
 public record TiempoRecursoRequest(
-		BigDecimal presupuesto,
+		@PositiveOrZero @DecimalMax(value = "9999999999.99", message = "no puede superar 9.999.999.999,99") BigDecimal presupuesto,
 		Moneda moneda,
 		LocalDate fechaInicio,
 		LocalDate fechaFin,

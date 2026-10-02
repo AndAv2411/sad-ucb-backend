@@ -11,12 +11,18 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
+import java.util.Map;
+import java.util.HashMap;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
@@ -59,10 +65,23 @@ public class PoblacionExcelParser {
 	static final int MAX_CLIENTE = 200;
 
 	/**
-	 * Lo que devuelve la importación: las filas a guardar y las que se saltaron por no ser un registro (totales,
-	 * subtotales), para informarlas. Desde V39 un registro sin saldo <b>no</b> se deja afuera: se importa sin saldo.
+	 * Lo que devuelve la importación: las columnas del Excel (los nombres del encabezado), los registros a guardar y lo
+	 * que hay que avisar. Desde V39 un registro sin saldo <b>no</b> se deja afuera: se importa sin saldo.
+	 *
+	 * @param filasNoDatos filas saltadas porque no identifican a ningún registro (vacías salvo el importe)
+	 * @param filasTotales filas saltadas porque dicen «total» o «subtotal» donde iría la identificación
+	 * @param filasOcultas filas que estaban ocultas (o filtradas) en el Excel y se importaron igual
+	 * @param valoresRecortados códigos o descripciones más largos que su columna, recortados (la fila completa queda)
+	 * @param celdasCompletadas celdas vacías por estar combinadas con la de arriba, completadas con su valor
 	 */
-	public record ResultadoParseo(List<FilaPoblacionDto> filas, List<Integer> filasNoDatos) {
+	public record ResultadoParseo(
+			List<String> columnas,
+			List<FilaPoblacionDto> filas,
+			List<Integer> filasNoDatos,
+			List<Integer> filasTotales,
+			List<Integer> filasOcultas,
+			int valoresRecortados,
+			int celdasCompletadas) {
 	}
 
 	/**
@@ -107,6 +126,21 @@ public class PoblacionExcelParser {
 	 * siguiente. Cualquiera de las cuatro columnas puede ser {@code null}: el Excel no la trae. Desde V39 también el
 	 * saldo (muestreo aleatorio simple de registros, no monetario), y una celda de saldo vacía deja el registro sin
 	 * saldo en vez de omitirlo. Hace falta al menos una columna: eso lo valida quien llama.
+	 *
+	 * <p><b>Poblaciones de cualquier tipo</b> (2026-10-01, probado con inventarios, facturas, activos fijos, nóminas,
+	 * contratos y reportes contables):
+	 * <ul>
+	 *   <li>Se guarda la <b>fila completa</b> y los nombres de las columnas, no solo los cuatro datos del sistema.
+	 *   <li>Un número largo en formato General (un NIT, una cuenta bancaria) se lee entero: antes salía
+	 *       «1,23457E+12».
+	 *   <li>El número de registro admite hasta 18 cifras: un N° de factura de 11 se guardaba como 2147483647.
+	 *   <li>Una fila que dice «total» o «subtotal» donde iría la identificación se salta y se avisa: entraba como un
+	 *       registro más y duplicaba el total de la población.
+	 *   <li>Un código o una descripción más largos que su columna se recortan y se avisa, en vez de rechazar el archivo.
+	 *   <li>Las celdas combinadas hacia abajo (un cliente para varias facturas) se completan con su valor, salvo en el
+	 *       importe, que se duplicaría.
+	 *   <li>Las filas ocultas se importan igual, y se avisa cuáles eran.
+	 * </ul>
 	 */
 	public ResultadoParseo parsearConMapeo(
 			byte[] contenido, Integer hoja, int filaHeader, Integer colNumeroFila, Integer colCodigo, Integer colCliente,
@@ -114,9 +148,16 @@ public class PoblacionExcelParser {
 		try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contenido))) {
 			Sheet sheet = workbook.getSheetAt(resolverHoja(workbook, hoja));
 			DataFormatter formatter = new DataFormatter();
+			CeldasCombinadas combinadas = new CeldasCombinadas(sheet, colSaldo);
+			int ancho = anchoDeLaTabla(sheet, filaHeader);
+			List<String> columnas = nombresDeColumnas(sheet.getRow(filaHeader - 1), ancho, formatter);
+
 			List<FilaPoblacionDto> filas = new ArrayList<>();
 			List<Integer> noDatos = new ArrayList<>();
-			// Sin ninguna columna que identifique al cliente no hay forma de reconocer la fila de totales.
+			List<Integer> totales = new ArrayList<>();
+			List<Integer> ocultas = new ArrayList<>();
+			int recortados = 0;
+			// Sin ninguna columna que identifique al registro no hay forma de reconocer la fila de totales.
 			boolean hayIdentificacion = colNumeroFila != null || colCodigo != null || colCliente != null;
 
 			for (int i = filaHeader; i <= sheet.getLastRowNum(); i++) {
@@ -125,38 +166,52 @@ public class PoblacionExcelParser {
 					continue;
 				}
 				int numeroFilaExcel = i + 1;
-				String numeroFilaTexto = celdaTexto(row, colNumeroFila, formatter);
-				String codigoTexto = celdaTexto(row, colCodigo, formatter);
-				String clienteTexto = celdaTexto(row, colCliente, formatter);
-				String saldoTexto = celdaTexto(row, colSaldo, formatter);
+				String numeroFilaTexto = celdaTexto(row, colNumeroFila, formatter, combinadas);
+				String codigoTexto = celdaTexto(row, colCodigo, formatter, combinadas);
+				String clienteTexto = celdaTexto(row, colCliente, formatter, combinadas);
+				String saldoTexto = celdaTexto(row, colSaldo, formatter, combinadas);
 
 				boolean sinIdentificacion = numeroFilaTexto.isBlank() && codigoTexto.isBlank() && clienteTexto.isBlank();
 				if (sinIdentificacion && saldoTexto.isBlank()) {
 					continue; // fila vacía
 				}
 				if (hayIdentificacion && sinIdentificacion) {
-					noDatos.add(numeroFilaExcel); // totales, subtotales: tienen saldo pero no son un cliente
+					noDatos.add(numeroFilaExcel); // totales sin rótulo: tienen importe pero no son un registro
+					continue;
+				}
+				if (esFilaDeTotal(numeroFilaTexto, codigoTexto, clienteTexto)) {
+					totales.add(numeroFilaExcel);
 					continue;
 				}
 
-				Integer numeroFila = colNumeroFila == null
-						? Integer.valueOf(numeroFilaExcel)
-						: parsearEntero(numeroFilaTexto, row.getCell(colNumeroFila));
+				Long numeroFila = colNumeroFila == null
+						? Long.valueOf(numeroFilaExcel)
+						: parsearEntero(numeroFilaTexto, celda(row, colNumeroFila, combinadas));
 				if (numeroFila == null) {
 					throw new ArchivoInvalidoException(
-							"Fila %d del Excel: la columna de número de registro no es numérica ('%s')"
-									.formatted(numeroFilaExcel, numeroFilaTexto));
+							"Fila %d del Excel: la columna de número de registro no es un número entero ('%s'). Si es un "
+									.formatted(numeroFilaExcel, numeroFilaTexto)
+									+ "código (por ejemplo, un número de factura con letras), elígela como código.");
 				}
 				BigDecimal saldo = saldoTexto.isBlank() ? null : parsearDecimal(saldoTexto, row.getCell(colSaldo));
 				if (!saldoTexto.isBlank() && saldo == null) {
 					throw new ArchivoInvalidoException(
 							"Fila %d del Excel: la columna de saldo no es numérica ('%s')".formatted(numeroFilaExcel, saldoTexto));
 				}
-				validarLargo(numeroFilaExcel, "el código", codigoTexto, MAX_CODIGO);
-				validarLargo(numeroFilaExcel, "el cliente", clienteTexto, MAX_CLIENTE);
-				filas.add(new FilaPoblacionDto(numeroFila, valorONull(codigoTexto), valorONull(clienteTexto), saldo));
+				if (codigoTexto.length() > MAX_CODIGO || clienteTexto.length() > MAX_CLIENTE) {
+					recortados++;
+				}
+				if (row.getZeroHeight()) {
+					ocultas.add(numeroFilaExcel);
+				}
+				filas.add(new FilaPoblacionDto(
+						numeroFila,
+						valorONull(recortar(codigoTexto, MAX_CODIGO)),
+						valorONull(recortar(clienteTexto, MAX_CLIENTE)),
+						saldo,
+						datosDeLaFila(row, ancho, formatter, combinadas)));
 			}
-			return new ResultadoParseo(filas, noDatos);
+			return new ResultadoParseo(columnas, filas, noDatos, totales, ocultas, recortados, combinadas.completadas());
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: " + ex.getMessage());
 		} catch (ArchivoInvalidoException ex) {
@@ -166,6 +221,115 @@ public class PoblacionExcelParser {
 			// POI, o sea un 500. La vista previa lo convertía en 400 desde el principio; esto no.
 			throw new ArchivoInvalidoException("El archivo no es un Excel (.xlsx) válido: " + ex.getMessage());
 		}
+	}
+
+	/**
+	 * «Total», «TOTAL GENERAL», «Subtotal exigible», «Sub-total», «Totales»… escrito donde iría la identificación, y nada
+	 * que identifique a un registro en las otras columnas. Un cliente llamado «Total Distribuidora S.A.» con su código
+	 * no se confunde: el código lo identifica. Si el único dato es ese nombre, se salta y se avisa con su fila.
+	 */
+	static boolean esFilaDeTotal(String numero, String codigo, String descripcion) {
+		List<String> presentes = new ArrayList<>();
+		for (String t : List.of(numero, codigo, descripcion)) {
+			if (!t.isBlank()) {
+				presentes.add(t);
+			}
+		}
+		return !presentes.isEmpty() && presentes.stream().allMatch(t -> ROTULO_TOTAL.matcher(t.strip()).find());
+	}
+
+	private static final Pattern ROTULO_TOTAL = Pattern.compile("(?iu)^(sub\\s*-?\\s*)?totale?s?\\b");
+
+	/** Hasta dónde llega la tabla: la última columna con algo, entre el encabezado y los datos. */
+	private static int anchoDeLaTabla(Sheet sheet, int filaHeader) {
+		int ancho = 0;
+		for (int i = Math.max(0, filaHeader - 1); i <= sheet.getLastRowNum(); i++) {
+			Row row = sheet.getRow(i);
+			if (row != null) {
+				ancho = Math.max(ancho, row.getLastCellNum());
+			}
+		}
+		return ancho;
+	}
+
+	/** Lo que dice el encabezado; una columna sin nombre se llama por su letra, como en Excel. */
+	private List<String> nombresDeColumnas(Row encabezado, int ancho, DataFormatter formatter) {
+		List<String> nombres = new ArrayList<>();
+		for (int c = 0; c < ancho; c++) {
+			String nombre = encabezado == null ? "" : texto(encabezado.getCell(c), formatter).strip();
+			nombres.add(nombre.isEmpty() ? "Columna " + CellReference.convertNumToColString(c) : nombre);
+		}
+		return nombres;
+	}
+
+	/** La fila completa: números como números (salvo fechas), lo demás como se ve. */
+	private List<Object> datosDeLaFila(Row row, int ancho, DataFormatter formatter, CeldasCombinadas combinadas) {
+		List<Object> datos = new ArrayList<>(ancho);
+		for (int c = 0; c < ancho; c++) {
+			Cell cell = celda(row, c, combinadas);
+			if (esNumerica(cell) && !DateUtil.isCellDateFormatted(cell)) {
+				datos.add(BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros());
+			} else {
+				String t = texto(cell, formatter).strip();
+				datos.add(t.isEmpty() ? null : t);
+			}
+		}
+		return datos;
+	}
+
+	private static String recortar(String texto, int maximo) {
+		return texto.length() <= maximo ? texto : texto.substring(0, maximo - 1) + "…";
+	}
+
+	/**
+	 * Celdas combinadas hacia abajo: en Excel se ve el valor en todas las filas del bloque, pero solo la primera lo
+	 * tiene. Una cartera con el cliente combinado para sus tres facturas perdía las dos últimas, tomadas por subtotales.
+	 * La columna del importe no se completa: repetir un monto en varias filas lo sumaría varias veces.
+	 */
+	private static final class CeldasCombinadas {
+		private final Map<Long, Cell> primeraDe = new HashMap<>();
+		private int completadas;
+
+		CeldasCombinadas(Sheet sheet, Integer columnaImporte) {
+			for (CellRangeAddress rango : sheet.getMergedRegions()) {
+				if (rango.getFirstRow() == rango.getLastRow()) {
+					continue; // combinada solo a lo ancho: no hay filas que completar
+				}
+				Row primeraFila = sheet.getRow(rango.getFirstRow());
+				for (int c = rango.getFirstColumn(); c <= rango.getLastColumn(); c++) {
+					if (columnaImporte != null && c == columnaImporte) {
+						continue;
+					}
+					Cell primera = primeraFila == null ? null : primeraFila.getCell(c);
+					for (int r = rango.getFirstRow() + 1; r <= rango.getLastRow(); r++) {
+						primeraDe.put(clave(r, c), primera);
+					}
+				}
+			}
+		}
+
+		Cell para(Row row, int columna) {
+			Cell propia = row.getCell(columna);
+			boolean vacia = propia == null || propia.getCellType() == CellType.BLANK;
+			Cell primera = vacia ? primeraDe.get(clave(row.getRowNum(), columna)) : null;
+			return primera != null ? primera : propia;
+		}
+
+		void contar() {
+			completadas++;
+		}
+
+		int completadas() {
+			return completadas;
+		}
+
+		private static long clave(int fila, int columna) {
+			return (long) fila * 100_000 + columna;
+		}
+	}
+
+	private static Cell celda(Row row, int columna, CeldasCombinadas combinadas) {
+		return combinadas.para(row, columna);
 	}
 
 	/**
@@ -228,18 +392,16 @@ public class PoblacionExcelParser {
 		return !workbook.isSheetHidden(indice) && !workbook.isSheetVeryHidden(indice);
 	}
 
-	private static void validarLargo(int numeroFilaExcel, String campo, String valor, int maximo) {
-		if (valor.length() > maximo) {
-			throw new ArchivoInvalidoException(
-					"Fila %d del Excel: %s tiene %d caracteres y el máximo es %d".formatted(numeroFilaExcel, campo, valor.length(), maximo));
-		}
-	}
-
-	private String celdaTexto(Row row, Integer columna, DataFormatter formatter) {
+	private String celdaTexto(Row row, Integer columna, DataFormatter formatter, CeldasCombinadas combinadas) {
 		if (columna == null || columna < 0) {
 			return "";
 		}
-		return texto(row.getCell(columna), formatter).trim();
+		Cell propia = row.getCell(columna);
+		Cell cell = combinadas.para(row, columna);
+		if (cell != propia) {
+			combinadas.contar();
+		}
+		return texto(cell, formatter).trim();
 	}
 
 	/**
@@ -252,14 +414,40 @@ public class PoblacionExcelParser {
 		}
 		if (cell.getCellType() == CellType.FORMULA) {
 			return switch (cell.getCachedFormulaResultType()) {
-				case NUMERIC -> formatter.formatRawCellContents(
-						cell.getNumericCellValue(), cell.getCellStyle().getDataFormat(), cell.getCellStyle().getDataFormatString());
+				case NUMERIC -> esFormatoGeneral(cell)
+						? numeroGeneral(
+								cell.getNumericCellValue(),
+								formatter.formatRawCellContents(cell.getNumericCellValue(), 0, "General"))
+						: formatter.formatRawCellContents(
+								cell.getNumericCellValue(),
+								cell.getCellStyle().getDataFormat(),
+								cell.getCellStyle().getDataFormatString());
 				case STRING -> cell.getStringCellValue();
 				case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
 				default -> "";
 			};
 		}
+		if (cell.getCellType() == CellType.NUMERIC && esFormatoGeneral(cell)) {
+			return numeroGeneral(cell.getNumericCellValue(), formatter.formatCellValue(cell));
+		}
 		return formatter.formatCellValue(cell);
+	}
+
+	private static boolean esFormatoGeneral(Cell cell) {
+		String formato = cell.getCellStyle().getDataFormatString();
+		return cell.getCellStyle().getDataFormat() == 0 || formato == null || "General".equalsIgnoreCase(formato);
+	}
+
+	/**
+	 * Un entero en formato General, completo. Excel muestra un NIT o una cuenta de 13 cifras como «1,23457E+12» si la
+	 * columna es angosta, y así lo devolvía el formateador: el código quedaba irreconocible. Hasta 15 cifras (lo que
+	 * Excel guarda con exactitud) se escribe entero; lo demás, como lo formatea Excel.
+	 */
+	private static String numeroGeneral(double valor, String comoLoFormatea) {
+		if (valor == Math.rint(valor) && Math.abs(valor) < 1e15) {
+			return BigDecimal.valueOf(valor).toBigInteger().toString();
+		}
+		return comoLoFormatea;
 	}
 
 	private static boolean esNumerica(Cell cell) {
@@ -268,16 +456,17 @@ public class PoblacionExcelParser {
 						|| (cell.getCellType() == CellType.FORMULA && cell.getCachedFormulaResultType() == CellType.NUMERIC));
 	}
 
-	private Integer parsearEntero(String texto, Cell cell) {
-		if (esNumerica(cell)) {
-			return (int) cell.getNumericCellValue();
-		}
-		BigDecimal valor = MontoExcel.interpretar(texto);
+	/**
+	 * El número de registro, entero y hasta 18 cifras. {@code null} si no lo es: un {@code (int)} del valor de la celda
+	 * cortaba los decimales en silencio y convertía un N° de factura de 11 cifras en 2147483647.
+	 */
+	private Long parsearEntero(String texto, Cell cell) {
+		BigDecimal valor = esNumerica(cell) ? BigDecimal.valueOf(cell.getNumericCellValue()) : MontoExcel.interpretar(texto);
 		if (valor == null || valor.signum() < 0) {
 			return null;
 		}
 		try {
-			return valor.intValueExact();
+			return valor.stripTrailingZeros().longValueExact();
 		} catch (ArithmeticException ex) {
 			return null; // "12,5" no es un número de registro
 		}

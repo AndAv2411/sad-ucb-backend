@@ -32,32 +32,62 @@ public final class ObservacionesPoblacion {
 	public record Grupo(String clave, String titulo, String sugerencia, List<PoblacionElemento> registros) {
 	}
 
+	/**
+	 * Cómo se llaman, en el Excel, la descripción y el importe, y si la población tiene importe (V42). Sin nombres
+	 * (poblaciones anteriores) se dice «cliente» y «saldo», como siempre. Sin importe —un muestreo de atributos, por
+	 * ejemplo de contratos— no se aplican las reglas sobre el monto: marcaban todos los registros como «sin saldo».
+	 */
+	public record Columnas(String descripcion, String importe, boolean hayImporte) {
+
+		public static Columnas deSiempre() {
+			return new Columnas(null, null, true);
+		}
+
+		String descripcionOSiempre() {
+			return descripcion == null ? "Cliente" : descripcion;
+		}
+
+		String importeOSiempre() {
+			return importe == null ? "Saldo" : importe;
+		}
+	}
+
 	private ObservacionesPoblacion() {
 	}
 
 	/** @param materialidadEjecucion la de 4.1; {@code null} si todavía no está, y entonces esa regla no se aplica */
 	public static List<Grupo> revisar(List<PoblacionElemento> registros, BigDecimal materialidadEjecucion) {
+		return revisar(registros, materialidadEjecucion, Columnas.deSiempre());
+	}
+
+	public static List<Grupo> revisar(List<PoblacionElemento> registros, BigDecimal materialidadEjecucion, Columnas columnas) {
 		Map<String, Long> vecesPorCodigo = registros.stream()
 				.map(PoblacionElemento::getCodigo)
 				.filter(c -> c != null && !c.isBlank())
 				.collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+		// Con el nombre del Excel entre comillas («Valor total» negativo); sin nombre, las frases de siempre.
+		String importe = columnas.importe() == null ? null : "«" + columnas.importe() + "»";
 
 		List<Grupo> grupos = new ArrayList<>();
-		if (materialidadEjecucion != null && materialidadEjecucion.signum() > 0) {
-			grupos.add(grupo(registros, "SOBRE_MATERIALIDAD",
-					"Saldo igual o mayor que la materialidad de ejecución",
-					"Por sí solos pueden ser materiales: conviene examinarlos como partidas específicas.",
-					e -> e.getSaldo() != null && e.getSaldo().compareTo(materialidadEjecucion) >= 0));
+		if (columnas.hayImporte()) {
+			if (materialidadEjecucion != null && materialidadEjecucion.signum() > 0) {
+				grupos.add(grupo(registros, "SOBRE_MATERIALIDAD",
+						(importe == null ? "Saldo" : importe) + " igual o mayor que la materialidad de ejecución",
+						"Por sí solos pueden ser materiales: conviene examinarlos como partidas específicas.",
+						e -> e.getSaldo() != null && e.getSaldo().compareTo(materialidadEjecucion) >= 0));
+			}
+			grupos.add(grupo(registros, "SIN_SALDO", importe == null ? "Registros sin saldo" : "Registros sin " + importe,
+					"Entran al sorteo igual que el resto. Conviene confirmar que la falta de monto es real y no un error de "
+							+ "la planilla.",
+					e -> e.getSaldo() == null));
+			grupos.add(grupo(registros, "NEGATIVO", importe == null ? "Saldos negativos" : importe + " negativo",
+					"En una cuenta de saldo deudor suelen ser saldos acreedores o errores de registro: conviene revisarlos "
+							+ "aparte.",
+					e -> e.getSaldo() != null && e.getSaldo().signum() < 0));
+			grupos.add(grupo(registros, "CERO", importe == null ? "Saldos en cero" : importe + " en cero",
+					"Pueden ser cuentas canceladas o partidas sin movimiento que siguen en la planilla.",
+					e -> e.getSaldo() != null && e.getSaldo().signum() == 0));
 		}
-		grupos.add(grupo(registros, "SIN_SALDO", "Registros sin saldo",
-				"Entran al sorteo igual que el resto. Conviene confirmar que la falta de saldo es real y no un error de la planilla.",
-				e -> e.getSaldo() == null));
-		grupos.add(grupo(registros, "NEGATIVO", "Saldos negativos",
-				"En una cuenta de saldo deudor suelen ser saldos acreedores o errores de registro: conviene revisarlos aparte.",
-				e -> e.getSaldo() != null && e.getSaldo().signum() < 0));
-		grupos.add(grupo(registros, "CERO", "Saldos en cero",
-				"Pueden ser cuentas canceladas que siguen en la planilla.",
-				e -> e.getSaldo() != null && e.getSaldo().signum() == 0));
 		grupos.add(grupo(registros, "CODIGO_REPETIDO", "Códigos que se repiten",
 				"Un mismo código en más de un registro puede ser un duplicado.",
 				e -> e.getCodigo() != null && !e.getCodigo().isBlank() && vecesPorCodigo.getOrDefault(e.getCodigo(), 0L) > 1));
@@ -84,14 +114,30 @@ public final class ObservacionesPoblacion {
 			BigDecimal materialidadEjecucion,
 			String simboloMoneda,
 			OffsetDateTime generado) {
-		List<Grupo> grupos = revisar(registros, materialidadEjecucion);
+		return comoTexto(muestreo, poblacion, registros, totalMonto, materialidadEjecucion, simboloMoneda, generado,
+				Columnas.deSiempre());
+	}
+
+	public static String comoTexto(
+			String muestreo,
+			String poblacion,
+			List<PoblacionElemento> registros,
+			BigDecimal totalMonto,
+			BigDecimal materialidadEjecucion,
+			String simboloMoneda,
+			OffsetDateTime generado,
+			Columnas columnas) {
+		List<Grupo> grupos = revisar(registros, materialidadEjecucion, columnas);
 		StringBuilder t = new StringBuilder();
 		t.append("OBSERVACIONES SOBRE LA POBLACIÓN\n");
 		t.append("================================\n\n");
 		t.append("Muestreo:  ").append(muestreo).append('\n');
 		t.append("Población: ").append(poblacion == null ? "(sin nombre)" : poblacion).append(" — ")
-				.append(registros.size()).append(registros.size() == 1 ? " registro" : " registros")
-				.append(", saldo total ").append(monto(totalMonto, simboloMoneda)).append('\n');
+				.append(registros.size()).append(registros.size() == 1 ? " registro" : " registros");
+		if (columnas.hayImporte()) {
+			t.append(", ").append(columnas.importeOSiempre().toLowerCase()).append(" total ").append(monto(totalMonto, simboloMoneda));
+		}
+		t.append('\n');
 		t.append("Materialidad de ejecución (4.1): ")
 				.append(materialidadEjecucion == null ? "todavía no se definió; la regla que la usa no se aplicó"
 						: monto(materialidadEjecucion, simboloMoneda))
@@ -111,21 +157,31 @@ public final class ObservacionesPoblacion {
 				continue;
 			}
 			t.append('\n');
-			t.append(String.format("   %6s  %8s  %-14s  %-32s  %18s%n", "Reg.", "N.º", "Código", "Cliente", "Saldo"));
+			t.append(String.format("   %6s  %8s  %-14s  %-32s  %18s%n", "Reg.", "N.º", "Código",
+					recortar(columnas.descripcionOSiempre(), 32), recortar(columnas.hayImporte() ? columnas.importeOSiempre() : "", 18)));
 			for (PoblacionElemento e : g.registros()) {
 				t.append(String.format("   %6d  %8s  %-14s  %-32s  %18s%s%n",
 						e.getPosicion(),
 						e.getNumeroFila() == null ? "" : e.getNumeroFila(),
 						recortar(e.getCodigo(), 14),
 						recortar(e.getCliente(), 32),
-						e.getSaldo() == null ? "(sin saldo)" : monto(e.getSaldo(), simboloMoneda),
+						e.getSaldo() == null ? sinImporte(columnas) : monto(e.getSaldo(), simboloMoneda),
 						e.isSeleccionado() ? "  [partida específica]" : ""));
 			}
 		}
-		int conSaldo = (int) registros.stream().filter(e -> e.getSaldo() != null && e.getSaldo().signum() > 0).count();
-		t.append("\n\nImportes sin centavos: ").append(contarImportesSinCentavos(registros)).append(" de ").append(conSaldo)
-				.append(" saldos positivos. Muchos redondos pueden indicar estimaciones o asientos manuales.\n");
+		if (columnas.hayImporte()) {
+			int conSaldo = (int) registros.stream().filter(e -> e.getSaldo() != null && e.getSaldo().signum() > 0).count();
+			t.append("\n\nImportes sin centavos: ").append(contarImportesSinCentavos(registros)).append(" de ").append(conSaldo)
+					.append(" montos positivos. Muchos redondos pueden indicar estimaciones o asientos manuales.\n");
+		}
 		return t.toString();
+	}
+
+	private static String sinImporte(Columnas columnas) {
+		if (!columnas.hayImporte()) {
+			return "";
+		}
+		return columnas.importe() == null ? "(sin saldo)" : "(vacío)";
 	}
 
 	private static Grupo grupo(

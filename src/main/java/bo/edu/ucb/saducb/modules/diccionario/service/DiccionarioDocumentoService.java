@@ -15,6 +15,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
+import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
+import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -67,7 +70,7 @@ public class DiccionarioDocumentoService {
 			documento.setUrlStorage(urlDeVideo(url));
 		} else {
 			validarArchivo(archivo);
-			String rutaObjeto = "diccionario/%s-%s".formatted(UUID.randomUUID(), archivo.getOriginalFilename());
+			String rutaObjeto = "diccionario/%s-%s".formatted(UUID.randomUUID(), NombreArchivoSeguro.limpiar(archivo.getOriginalFilename()));
 			documento.setUrlStorage(storageService.subir(rutaObjeto, leerBytes(archivo), archivo.getContentType()));
 			documento.setTipoMime(archivo.getContentType());
 			documento.setNombreArchivoOriginal(archivo.getOriginalFilename());

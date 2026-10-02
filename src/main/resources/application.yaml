@@ -40,7 +40,7 @@ sad-ucb:
   storage:
     tipo: ${SAD_UCB_STORAGE_TIPO:local}
     max-tamano-bytes: 26214400
-    tipos-mime-permitidos: application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+    tipos-mime-permitidos: application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv
     local:
       directorio: ${SAD_UCB_STORAGE_DIR:./data/evidencias}
     gcs:

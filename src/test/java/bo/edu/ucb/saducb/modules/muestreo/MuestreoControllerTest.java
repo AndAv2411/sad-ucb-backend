@@ -434,17 +434,67 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.detail").value(containsString(".xlsx")));
 	}
 
-	/** Un MIME correcto ya no alcanza para colar cualquier cosa: lo que manda es el contenido. */
+	/**
+	 * Un CSV se acepta desde el 2026-10-01, aunque venga con nombre o tipo de Excel: lo que manda es el contenido. Se
+	 * convierte a una hoja y se ve igual que un Excel.
+	 */
 	@Test
-	void unCsvDisfrazadoDeXlsxRechaza400() throws Exception {
+	void unCsvSeAceptaYSeVeComoUnaHoja() throws Exception {
 		Escenario e = armarEscenario();
-		byte[] csv = "Nro,Cliente,Saldo\n1,Uno,1000.00\n".getBytes(StandardCharsets.UTF_8);
+		byte[] csv = "Código;Cliente;Saldo\nC1;Uno;1.000,00\n".getBytes(StandardCharsets.UTF_8);
 
 		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
 						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, csv))
 						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hojas[0].nombre").value("CSV"))
+				.andExpect(jsonPath("$.filas[0].celdas[1]").value("Cliente"))
+				.andExpect(jsonPath("$.filas[1].celdas[0]").value("C1"));
+	}
+
+	/**
+	 * Un CSV exportado por un sistema en español: Windows-1252, punto y coma, coma decimal, un código con ceros
+	 * adelante y un código de cuenta con puntos. Se importa con las tildes bien, el importe como número y los códigos
+	 * como texto.
+	 */
+	@Test
+	void unCsvDeUnSistemaContableSeImporta() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] csv = ("Cuenta;Código;Descripción;Saldo\r\n"
+				+ "1.1.01;0012;Peñaranda y Cía.;1.234,50\r\n"
+				+ "1.1.02;0013;\"Bancos; cuenta corriente\";-\r\n").getBytes(java.nio.charset.Charset.forName("windows-1252"));
+
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
+						.file(new MockMultipartFile("archivo", "mayor.csv", "text/csv", csv))
+						.param("filaHeader", "1")
+						.param("colCodigo", "1")
+						.param("colCliente", "2")
+						.param("colSaldo", "3")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(2));
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.columnas[2]").value("Descripción"))
+				.andExpect(jsonPath("$.elementos[0].codigo").value("0012"))
+				.andExpect(jsonPath("$.elementos[0].cliente").value("Peñaranda y Cía."))
+				.andExpect(jsonPath("$.elementos[0].saldo").value(1234.50))
+				.andExpect(jsonPath("$.elementos[0].datos[0]").value("1.1.01"))
+				.andExpect(jsonPath("$.elementos[1].cliente").value("Bancos; cuenta corriente"))
+				.andExpect(jsonPath("$.elementos[1].saldo").value(0));
+	}
+
+	/** Lo que no es ni Excel ni texto se rechaza diciendo qué se acepta. */
+	@Test
+	void unArchivoBinarioQueNoEsExcelNiCsvDa400() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] binario = {0x25, 0x50, 0x44, 0x46, 0x00, 0x01, 0x02};
+
+		mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
+						.file(new MockMultipartFile("archivo", "algo.pdf", "application/pdf", binario))
+						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(containsString(".csv")));
+				.andExpect(jsonPath("$.detail").value(containsString("ni un CSV")));
 	}
 
 	/**
@@ -788,9 +838,10 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.elementos[0].codigo").value(org.hamcrest.Matchers.nullValue()));
 	}
 
-	// Un cliente más largo que la columna era un 500 al insertar; ahora es un 400 que dice la fila.
+	// Un cliente más largo que la columna era un 500 al insertar; después, un 400 que rechazaba el archivo entero. Desde
+	// el 2026-10-01 (activos fijos con descripciones largas) se recorta, se avisa, y la fila completa queda entera.
 	@Test
-	void unClienteDemasiadoLargoDevuelve400ConLaFila() throws Exception {
+	void unClienteDemasiadoLargoSeRecortaYSeAvisa() throws Exception {
 		Escenario e = armarEscenario();
 		byte[] excel = construirExcelPoblacion(
 				List.<Object[]>of(new Object[] {1, "C001", "x".repeat(201), new BigDecimal("1000.00")}));
@@ -804,8 +855,11 @@ class MuestreoControllerTest {
 						.param("colCliente", "4")
 						.param("colSaldo", "6")
 						.header("Authorization", "Bearer " + e.token()))
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value("Fila 4 del Excel: el cliente tiene 201 caracteres y el máximo es 200"));
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.valoresRecortados").value(1));
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.elementos[0].cliente").value("x".repeat(199) + "…"))
+				.andExpect(jsonPath("$.elementos[0].datos[4]").value("x".repeat(201)));
 	}
 
 	// --- La ficha de la prueba (V31, 2026-09-23) ----------------------------------------------------
@@ -1070,7 +1124,8 @@ class MuestreoControllerTest {
 		assertThat(texto)
 				.contains("OBSERVACIONES SOBRE LA POBLACIÓN")
 				.contains("Muestreo:  Cuentas por cobrar")
-				.contains("Registros sin saldo (1)")
+				// La columna del Excel se llama «Saldo»: el título usa su nombre (V42).
+				.contains("Registros sin «Saldo» (1)")
 				.contains("Comextro")
 				.contains("Bs 100,00");
 	}
@@ -1128,6 +1183,15 @@ class MuestreoControllerTest {
 		return new XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx));
 	}
 
+	private static int columna(Row cabecera, String titulo) {
+		for (org.apache.poi.ss.usermodel.Cell c : cabecera) {
+			if (titulo.equals(c.getStringCellValue())) {
+				return c.getColumnIndex();
+			}
+		}
+		throw new AssertionError("No hay una columna «" + titulo + "»");
+	}
+
 	private static int filaQueEmpiezaCon(Sheet hoja, String texto) {
 		for (Row r : hoja) {
 			org.apache.poi.ss.usermodel.Cell c = r.getCell(0);
@@ -1157,6 +1221,8 @@ class MuestreoControllerTest {
 			assertThat(muestra.getRow(filaQueEmpiezaCon(muestra, "Semilla")).getCell(2).getStringCellValue())
 					.isEqualTo("20260930");
 			int cabecera = filaQueEmpiezaCon(muestra, "N°");
+			// Desde V42 la tabla trae las columnas del Excel de la población, después de N°, Tipo y Reg.
+			int colSaldo = columna(muestra.getRow(cabecera), "Saldo");
 			List<Integer> posiciones = new ArrayList<>();
 			double suma = 0;
 			for (int i = 1; i <= 7; i++) {
@@ -1164,17 +1230,17 @@ class MuestreoControllerTest {
 				int posicion = (int) r.getCell(2).getNumericCellValue();
 				posiciones.add(posicion);
 				// El saldo es un número (posición × 100 en la población de prueba), no un texto.
-				assertThat(r.getCell(6).getNumericCellValue()).isEqualTo(posicion * 100.0);
-				suma += r.getCell(6).getNumericCellValue();
+				assertThat(r.getCell(colSaldo).getNumericCellValue()).isEqualTo(posicion * 100.0);
+				suma += r.getCell(colSaldo).getNumericCellValue();
 			}
 			assertThat(posiciones.subList(0, 2)).containsExactly(3, 7);
 			assertThat(posiciones.subList(2, 7)).isEqualTo(sorteados);
-			assertThat(muestra.getRow(cabecera + 8).getCell(6).getNumericCellValue()).isEqualTo(suma);
+			assertThat(muestra.getRow(cabecera + 8).getCell(colSaldo).getNumericCellValue()).isEqualTo(suma);
 
 			Sheet poblacion = libro.getSheet("Población");
 			assertThat(poblacion.getLastRowNum()).isEqualTo(31); // cabecera + 30 registros + total
 			long marcados = java.util.stream.IntStream.rangeClosed(1, 30)
-					.filter(i -> !poblacion.getRow(i).getCell(5).getStringCellValue().isEmpty())
+					.filter(i -> !poblacion.getRow(i).getCell(columna(poblacion.getRow(0), "En la muestra")).getStringCellValue().isEmpty())
 					.count();
 			assertThat(marcados).isEqualTo(7);
 		}
@@ -1203,5 +1269,108 @@ class MuestreoControllerTest {
 						.accept(MediaType.APPLICATION_JSON))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Type", containsString("text/plain")));
+	}
+
+	// --- Poblaciones de cualquier tipo (V42, 2026-10-01) ---------------------------------------------------
+
+	/** Un inventario: código, artículo, cantidad, costo unitario y valor total, con encabezado en la fila 1. */
+	private byte[] construirInventario(List<Object[]> filas, boolean conValor) throws IOException {
+		try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+			Sheet sheet = workbook.createSheet("Inventario");
+			Row header = sheet.createRow(0);
+			String[] titulos = conValor
+					? new String[] {"Código", "Artículo", "Cantidad", "Costo unitario", "Valor total"}
+					: new String[] {"Código", "Artículo", "Cantidad"};
+			for (int c = 0; c < titulos.length; c++) {
+				header.createCell(c).setCellValue(titulos[c]);
+			}
+			int i = 1;
+			for (Object[] f : filas) {
+				Row r = sheet.createRow(i++);
+				r.createCell(0).setCellValue((String) f[0]);
+				r.createCell(1).setCellValue((String) f[1]);
+				r.createCell(2).setCellValue(((Number) f[2]).doubleValue());
+				if (conValor) {
+					r.createCell(3).setCellValue(((Number) f[3]).doubleValue());
+					r.createCell(4).setCellValue(((Number) f[2]).doubleValue() * ((Number) f[3]).doubleValue());
+				}
+			}
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			workbook.write(out);
+			return out.toByteArray();
+		}
+	}
+
+	private void importarInventario(Escenario e, byte[] excel, boolean conValor) throws Exception {
+		var pedido = multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
+				.file(new MockMultipartFile("archivo", "inventario.xlsx", MIME_XLSX, excel))
+				.param("filaHeader", "1")
+				.param("colCodigo", "0")
+				.param("colCliente", "1")
+				.header("Authorization", "Bearer " + e.token());
+		if (conValor) {
+			pedido.param("colSaldo", "4");
+		}
+		mockMvc.perform(pedido).andExpect(status().isCreated());
+	}
+
+	// Un inventario no es una cartera: se guardan todas sus columnas, con sus nombres, y lo que el sistema decía
+	// «cliente» y «saldo» se dice como en el Excel.
+	@Test
+	void unaPoblacionDeOtroTipoGuardaSusColumnasYLasUsaConSuNombre() throws Exception {
+		Escenario e = armarEscenario();
+		importarInventario(e, construirInventario(List.of(
+				new Object[] {"INV-1", "Tornillos", 12, 2.5},
+				new Object[] {"INV-2", "Tuercas", 0, 1},
+				new Object[] {"INV-3", "Arandelas", 4, 3}), true), true);
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.columnas[3]").value("Costo unitario"))
+				.andExpect(jsonPath("$.etiquetas.importe").value("Valor total"))
+				.andExpect(jsonPath("$.etiquetas.descripcion").value("Artículo"))
+				.andExpect(jsonPath("$.etiquetas.numero").doesNotExist())
+				.andExpect(jsonPath("$.elementos[0].datos[1]").value("Tornillos"))
+				.andExpect(jsonPath("$.elementos[0].datos[4]").value(30));
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/observaciones").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.grupos[?(@.clave == 'CERO')].titulo").value("«Valor total» en cero"));
+
+		configurar(e, "\"tamanoMuestra\":2,\"semilla\":7");
+		ejecutar(e).andExpect(status().isOk()).andExpect(jsonPath("$.elementos[0].datos").isArray())
+				.andExpect(jsonPath("$.etiquetas.importe").value("Valor total"));
+
+		try (XSSFWorkbook libro = new XSSFWorkbook(new java.io.ByteArrayInputStream(mockMvc.perform(
+						get("/api/v1/muestreos/" + e.muestreoId() + "/resultado.xlsx").header("Authorization", "Bearer " + e.token()))
+				.andReturn().getResponse().getContentAsByteArray()))) {
+			Sheet muestra = libro.getSheet("Muestra");
+			Row cabecera = muestra.getRow(filaQueEmpiezaCon(muestra, "N°"));
+			assertThat(cabecera.getCell(6).getStringCellValue()).isEqualTo("Costo unitario");
+			assertThat(cabecera.getCell(7).getStringCellValue()).isEqualTo("Valor total");
+		}
+	}
+
+	// Sin columna de monto (un muestreo de atributos) las observaciones de monto no se aplican: marcaban todos los
+	// registros como «sin saldo».
+	@Test
+	void sinColumnaDeImporteNoHayObservacionesDeMonto() throws Exception {
+		Escenario e = armarEscenario();
+		importarInventario(e, construirInventario(List.<Object[]>of(new Object[] {"C-1", "Contrato", 1}), false), false);
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/observaciones").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.grupos[*].clave").value(org.hamcrest.Matchers.contains("CODIGO_REPETIDO")));
+	}
+
+	// Dos filas idénticas del Excel son dos registros, cada uno con su número.
+	@Test
+	void dosFilasIdenticasSonDosRegistros() throws Exception {
+		Escenario e = armarEscenario();
+		importarInventario(e, construirInventario(List.of(
+				new Object[] {"INV-1", "Tornillos", 12, 2.5},
+				new Object[] {"INV-1", "Tornillos", 12, 2.5}), true), true);
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.elementos.length()").value(2))
+				.andExpect(jsonPath("$.elementos[1].posicion").value(2));
 	}
 }

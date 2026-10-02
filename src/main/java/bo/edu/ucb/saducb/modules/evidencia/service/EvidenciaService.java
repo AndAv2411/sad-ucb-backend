@@ -29,6 +29,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
+import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
+import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -125,7 +128,7 @@ public class EvidenciaService {
 	 * Los contextos que llevan su propio manejo de versiones, y por eso no admiten "versión nueva": la población del
 	 * muestreo se vuelve a cargar por su flujo (se parsea), y el MPA ya es una lista de versiones subidas.
 	 */
-	private static final Set<ContextoEvidencia> SIN_VERSIONES =
+	public static final Set<ContextoEvidencia> SIN_VERSIONES =
 			EnumSet.of(ContextoEvidencia.POBLACION_MUESTREO, ContextoEvidencia.MPA_BORRADOR, ContextoEvidencia.MPA_FINAL);
 
 	/**
@@ -232,6 +235,7 @@ public class EvidenciaService {
 			String nombreArchivo,
 			String tipoMime,
 			Evidencia anterior) {
+		nombreArchivo = NombreArchivoSeguro.limpiar(nombreArchivo);
 		String rutaObjeto =
 				"proyecto/%d/fase/%s/%s-%s".formatted(fase.getProyectoId(), fase.getCodigo(), UUID.randomUUID(), nombreArchivo);
 		String urlStorage = storageService.subir(rutaObjeto, contenido, tipoMime);
