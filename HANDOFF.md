@@ -682,6 +682,10 @@ intervalo, factor de confiabilidad, arranque aleatorio) y `/confirmar`. Hay **va
 se direcciona por su id. Detalle y motivos en `NEXT_STEPS.md` (2026-09-30, V39); contrato en `GUIA_FRONTEND.md` del
 frontend.
 
+**[ACTUALIZACIÓN 2026-10-02, V44] Notificaciones con autor.** Cada notificación guarda quién hizo la acción
+(`notificacion.actor_id`, el usuario de la sesión cuando se generó) y la respuesta lo trae como `actorId`/`actorNombre`.
+Detalle en `NEXT_STEPS.md`.
+
 **[ACTUALIZACIÓN 2026-10-01, V43] Enfoque y justificación del nivel.** 2.1 suma «Enfoque de la auditoría»
 (`alcance_objetivo.enfoque_auditoria`) y 4.3 la justificación del nivel de riesgo (`riesgo.justificacion_nivel`): por
 qué ese impacto y esa probabilidad. La IA de riesgos también la propone. «Estrategia de control» se muestra como

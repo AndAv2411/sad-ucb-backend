@@ -52,7 +52,7 @@ definida el 1 de octubre (B7 del plan). Además,
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 538 tests, 0 fallos** (2026-10-01). La migración más alta aplicada es **V43**; la próxima libre es **V44**.
+**Suite completa: 539 tests, 0 fallos** (2026-10-02). La migración más alta aplicada es **V44**; la próxima libre es **V45**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -2621,3 +2621,17 @@ frontend).
 Tests: `AlcanceControllerTest` y `RiesgoControllerTest` (+1 cada uno: se guarda, se edita y tiene tope),
 `SugerenciaRiesgoIaTest` (la justificación del nivel vuelve con el nombre real) y `MpaControllerTest` (el borrador
 imprime las dos). Suite: **538 tests, 0 fallas**.
+
+### 2026-10-02 — V44: quién hizo la acción de cada notificación
+
+Pedido del autor («que se pueda ver cuál es el usuario que hizo la acción presentada en una notificación»).
+
+- `V44__notificacion_actor.sql`: `notificacion.actor_id` (`REFERENCES usuario ON DELETE SET NULL`).
+- `NotificacionService.notificar` lo toma **del usuario de la sesión** (`SecurityContextHolder`), así que ninguno de
+  los servicios que notifican cambió; lo que no viene de una petición queda sin autor. Las notificaciones anteriores
+  quedan en `NULL`.
+- `NotificacionResponse` suma `actorId` y `actorNombre`; `listarPropias` busca los nombres con una sola consulta por
+  página (`findAllById`), no una por notificación.
+
+Test: `FaseControllerTest.laNotificacionDiceQuienHizoLaAccion` (la de «espera tu aprobación» la firma el revisor).
+Suite: **539 tests, 0 fallas**.

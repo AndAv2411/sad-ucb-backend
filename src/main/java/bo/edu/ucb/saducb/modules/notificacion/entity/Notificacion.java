@@ -33,6 +33,10 @@ public class Notificacion {
 	@Column(name = "mensaje", nullable = false, length = 500)
 	private String mensaje;
 
+	/** Quién hizo la acción que se avisa (V44); null en las anteriores y en las del propio sistema. */
+	@Column(name = "actor_id")
+	private Long actorId;
+
 	@Column(name = "leido", nullable = false)
 	private boolean leido = false;
 

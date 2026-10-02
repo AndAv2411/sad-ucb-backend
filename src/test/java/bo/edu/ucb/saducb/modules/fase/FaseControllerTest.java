@@ -309,6 +309,24 @@ class FaseControllerTest {
 		assertThat(notificaciones).contains("fue revisada y espera tu aprobación");
 	}
 
+	// Cada notificación dice quién hizo la acción (V44, 2026-10-02): la del socio la firma el revisor que revisó.
+	@Test
+	void laNotificacionDiceQuienHizoLaAccion() throws Exception {
+		Escenario e = armarEscenario();
+		transicion(e.faseId(), "preparar", e.tokenOperativo());
+		String revisor = JsonPath.read(
+				transicion(e.faseId(), "revisar", e.tokenRevisor()).andReturn().getResponse().getContentAsString(),
+				"$.revisadoPorNombre");
+		java.util.List<java.util.Map<String, Object>> avisos = JsonPath.read(notificacionesDe(e.tokenSocio()), "$.content");
+		assertThat(avisos)
+				.filteredOn(n -> String.valueOf(n.get("mensaje")).contains("espera tu aprobación"))
+				.singleElement()
+				.satisfies(n -> {
+					assertThat(n.get("actorNombre")).isEqualTo(revisor);
+					assertThat(n.get("actorId")).isNotNull();
+				});
+	}
+
 	// Aprobar/observar son acciones exclusivas de revisor — un operativo que lo intenta recibe 403.
 	@Test
 	void aprobarPorOperativoDevuelve403() throws Exception {
