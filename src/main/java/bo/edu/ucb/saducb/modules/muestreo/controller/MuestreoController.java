@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.modules.muestreo.controller;
 
+import bo.edu.ucb.saducb.modules.muestreo.dto.PruebaMuestreoResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.EjecutarPruebaRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoConfiguracionResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoCrearRequest;
@@ -206,6 +208,29 @@ public class MuestreoController {
 					+ "más registros de los que hay.")
 	public ResultadoMuestreoResponse ejecutar(@PathVariable Long id) {
 		return muestreoService.ejecutar(id);
+	}
+
+	@PostMapping("/api/v1/muestreos/{id}/prueba")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(
+			summary = "Sorteo de prueba",
+			description = "Los mismos parámetros que la muestra con otra semilla (o la misma, para comprobar que se "
+					+ "reproduce), sin tocar la muestra ni la versión del muestreo. Se guarda, y la siguiente prueba la "
+					+ "reemplaza. Sin semilla, se genera una. Mismas validaciones que «Sortear» (400); 409 si la sub-fase "
+					+ "está revisada o aprobada.")
+	public PruebaMuestreoResponse ejecutarPrueba(
+			@PathVariable Long id, @Valid @RequestBody(required = false) EjecutarPruebaRequest request) {
+		return muestreoService.ejecutarPrueba(id, request == null ? null : request.semilla());
+	}
+
+	@GetMapping("/api/v1/muestreos/{id}/prueba")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(
+			summary = "El sorteo de prueba guardado, comparado con la muestra",
+			description = "`ejecutadoEn` en null y `elementos` vacío si no hay prueba (o si un cambio de parámetros la "
+					+ "dejó sin efecto). `coincidenConLaMuestra`: cuántos de la prueba están en la muestra.")
+	public PruebaMuestreoResponse prueba(@PathVariable Long id) {
+		return muestreoService.prueba(id);
 	}
 
 	@GetMapping("/api/v1/muestreos/{id}/resultado.xlsx")

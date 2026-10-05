@@ -1229,6 +1229,168 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.tamanoMuestra").value(3));
 	}
 
+	// --- Sorteo de prueba (B6 del Dr. Mendoza, V47) -------------------------------------------------------------------
+	// Una semilla principal por muestreo (la de la muestra) y una de prueba que se guarda y la siguiente reemplaza, sin
+	// tocar nunca la muestra.
+
+	private org.springframework.test.web.servlet.ResultActions probar(Escenario e, String cuerpo) throws Exception {
+		var pedido = post("/api/v1/muestreos/" + e.muestreoId() + "/prueba").header("Authorization", "Bearer " + e.token());
+		if (cuerpo != null) {
+			pedido = pedido.contentType(MediaType.APPLICATION_JSON).content(cuerpo);
+		}
+		return mockMvc.perform(pedido);
+	}
+
+	private String version(Escenario e) throws Exception {
+		String cuerpo = mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(cuerpo, "$.version");
+	}
+
+	/** Lo que el método IDEA promete: con la semilla principal, la prueba da exactamente la misma muestra. */
+	@Test
+	void unaPruebaConLaSemillaPrincipalReproduceLaMuestraEntera() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(40));
+		configurar(e, "\"tamanoMuestra\":6,\"semilla\":12345");
+		List<Integer> muestra = sortear(e);
+
+		String cuerpo = probar(e, "{\"semilla\":12345}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.mismaSemilla").value(true))
+				.andExpect(jsonPath("$.coincidenConLaMuestra").value(6))
+				.andExpect(jsonPath("$.sorteadosEnLaMuestra").value(6))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		List<Integer> prueba = JsonPath.read(cuerpo, "$.elementos[*].posicion");
+		assertThat(prueba).isEqualTo(muestra);
+	}
+
+	/** Con otra semilla sale otra selección, y la muestra, su semilla, su fecha y la versión del muestreo no cambian. */
+	@Test
+	void unaPruebaConOtraSemillaNoTocaLaMuestraNiLaVersion() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(40));
+		configurar(e, "\"tamanoMuestra\":6,\"semilla\":12345");
+		List<Integer> muestra = sortear(e);
+		String antes = mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+
+		String cuerpo = probar(e, "{\"semilla\":999}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.semilla").value(999))
+				.andExpect(jsonPath("$.semillaPrincipal").value(12345))
+				.andExpect(jsonPath("$.mismaSemilla").value(false))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		assertThat(JsonPath.<List<Integer>>read(cuerpo, "$.elementos[*].posicion")).hasSize(6).isNotEqualTo(muestra);
+
+		String despues = mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		assertThat(JsonPath.<String>read(despues, "$.version")).isEqualTo(JsonPath.<String>read(antes, "$.version"));
+		assertThat(JsonPath.<Object>read(despues, "$.semilla")).isEqualTo(12345);
+		assertThat(JsonPath.<String>read(despues, "$.ejecutadoEn")).isEqualTo(JsonPath.<String>read(antes, "$.ejecutadoEn"));
+		String resultado = mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/resultado")
+						.header("Authorization", "Bearer " + e.token()))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		assertThat(JsonPath.<List<Integer>>read(resultado, "$.elementos[?(@.tipo == 'ALEATORIO')].posicion")).isEqualTo(muestra);
+		// Y la configuración se sigue guardando con la versión que se tenía antes de probar: nada de «Conflicto de edición».
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Cuentas por cobrar\",\"tamanoMuestra\":6,\"semilla\":12345,\"version\":\""
+								+ JsonPath.read(antes, "$.version") + "\"}"))
+				.andExpect(status().isOk());
+	}
+
+	/** Se guarda una sola prueba por muestreo: la siguiente reemplaza a la anterior. Sin semilla, se genera una. */
+	@Test
+	void laSiguientePruebaReemplazaALaAnteriorYSinSemillaSeGeneraUna() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(20));
+		configurar(e, "\"tamanoMuestra\":4");
+		probar(e, "{\"semilla\":7}").andExpect(status().isOk());
+		String cuerpo = probar(e, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		Object semilla = JsonPath.read(cuerpo, "$.semilla");
+		assertThat(semilla).isNotNull().isNotEqualTo(7);
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/prueba").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.semilla").value(semilla))
+				.andExpect(jsonPath("$.elementos.length()").value(4))
+				// Sin muestra todavía: no hay con qué comparar.
+				.andExpect(jsonPath("$.coincidenConLaMuestra").value(org.hamcrest.Matchers.nullValue()));
+		assertThat(jdbcTemplate.queryForObject(
+						"SELECT COUNT(*) FROM muestreo_prueba WHERE muestreo_id = ?", Long.class, e.muestreoId()))
+				.isEqualTo(1L);
+	}
+
+	/** La prueba usa los mismos parámetros que la muestra: si cambian, queda sin efecto como la muestra. */
+	@Test
+	void cambiarUnParametroDejaSinEfectoLaPrueba() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":5");
+		probar(e, "{\"semilla\":8}").andExpect(status().isOk());
+		configurar(e, "\"tamanoMuestra\":4,\"semilla\":5");
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/prueba").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.ejecutadoEn").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.elementos.length()").value(0));
+	}
+
+	/** Las partidas específicas tampoco entran al sorteo de prueba. */
+	@Test
+	void lasPartidasEspecificasNoEntranALaPrueba() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		configurar(e, "\"tamanoMuestra\":8,\"semilla\":3");
+		marcarEspecificas(e, 2, 5);
+		String cuerpo = probar(e, "{\"semilla\":44}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.partidasEspecificas").value(2))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		assertThat(JsonPath.<List<Integer>>read(cuerpo, "$.elementos[*].posicion")).hasSize(8).doesNotContain(2, 5);
+	}
+
+	/** Mismas validaciones que el sorteo; y en una sub-fase revisada no se escribe, tampoco una prueba. */
+	@Test
+	void laPruebaValidaComoElSorteoYNoSeHaceEnUnaSubFaseRevisada() throws Exception {
+		Escenario e = armarEscenario();
+		probar(e, null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(containsString("importar la población")));
+		subirPoblacion(e, filas(5));
+		probar(e, null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(containsString("tamaño")));
+		probar(e, "{\"semilla\":-1}").andExpect(status().isBadRequest());
+
+		configurar(e, "\"tamanoMuestra\":2");
+		var fase = faseRepository.findById(e.faseId()).orElseThrow();
+		fase.setEstado(bo.edu.ucb.saducb.modules.fase.entity.EstadoFase.REVISADO);
+		faseRepository.save(fase);
+		probar(e, "{\"semilla\":1}").andExpect(status().isConflict());
+	}
+
+	/** La intersección cuenta repeticiones: con duplicados, un registro que sale dos veces en las dos cuenta dos. */
+	@Test
+	void lasCoincidenciasCuentanRepeticiones() {
+		assertThat(bo.edu.ucb.saducb.modules.muestreo.service.MuestreoService.coincidencias(
+						List.of(3, 3, 5, 9), List.of(3, 5, 5, 7)))
+				.isEqualTo(2);
+		assertThat(bo.edu.ucb.saducb.modules.muestreo.service.MuestreoService.coincidencias(
+						List.of(3, 3), List.of(3, 3)))
+				.isEqualTo(2);
+	}
+
 	@Test
 	void ejecutarSinPoblacionOSinTamanoRechaza400() throws Exception {
 		Escenario e = armarEscenario();

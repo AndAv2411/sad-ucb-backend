@@ -26,12 +26,15 @@ import bo.edu.ucb.saducb.modules.muestreo.dto.ColumnaFiltrable;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionPaginadaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.PruebaMuestreoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.ResultadoMuestreoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
 import bo.edu.ucb.saducb.modules.muestreo.entity.MuestreoElemento;
+import bo.edu.ucb.saducb.modules.muestreo.entity.MuestreoPrueba;
 import bo.edu.ucb.saducb.modules.muestreo.entity.PoblacionElemento;
 import bo.edu.ucb.saducb.modules.muestreo.entity.TipoMuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
+import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoPruebaRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionConsulta;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoLotes;
@@ -98,6 +101,7 @@ public class MuestreoService {
 	private final MuestreoRepository muestreoRepository;
 	private final PoblacionElementoRepository poblacionElementoRepository;
 	private final MuestreoElementoRepository muestreoElementoRepository;
+	private final MuestreoPruebaRepository muestreoPruebaRepository;
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
 	private final ProyectoRepository proyectoRepository;
@@ -115,6 +119,7 @@ public class MuestreoService {
 			MuestreoRepository muestreoRepository,
 			PoblacionElementoRepository poblacionElementoRepository,
 			MuestreoElementoRepository muestreoElementoRepository,
+			MuestreoPruebaRepository muestreoPruebaRepository,
 			FaseRepository faseRepository,
 			FaseService faseService,
 			ProyectoRepository proyectoRepository,
@@ -127,6 +132,7 @@ public class MuestreoService {
 		this.muestreoRepository = muestreoRepository;
 		this.poblacionElementoRepository = poblacionElementoRepository;
 		this.muestreoElementoRepository = muestreoElementoRepository;
+		this.muestreoPruebaRepository = muestreoPruebaRepository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.proyectoRepository = proyectoRepository;
@@ -437,6 +443,33 @@ public class MuestreoService {
 	public ResultadoMuestreoResponse ejecutar(Long muestreoId) {
 		Muestreo m = obtener(muestreoId);
 		faseService.registrarEdicion(m.getFaseId());
+		ParaSortear datos = paraSortear(m);
+		if (m.getSemilla() == null) {
+			m.setSemilla(SorteoAleatorio.nuevaSemilla());
+		}
+
+		List<PoblacionElemento> sorteados = SorteoAleatorio.seleccionar(
+				datos.elegibles(), PoblacionElemento::getPosicion, m.getTamanoMuestra(), m.getSemilla(), m.isPermitirDuplicados());
+
+		muestreoElementoRepository.deleteByMuestreoId(muestreoId);
+		List<MuestreoElemento> muestra = new ArrayList<>();
+		datos.todos().stream()
+				.filter(PoblacionElemento::isSeleccionado)
+				.forEach(e -> muestra.add(new MuestreoElemento(muestreoId, TipoMuestreoElemento.PARTIDA_ESPECIFICA, e)));
+		sorteados.forEach(e -> muestra.add(new MuestreoElemento(muestreoId, TipoMuestreoElemento.ALEATORIO, e)));
+		muestreoElementoRepository.saveAll(muestra);
+
+		m.setEjecutadoEn(OffsetDateTime.now());
+		muestreoRepository.save(m);
+		return resultado(muestreoId);
+	}
+
+	/** La población y los registros que pueden salir, validados: lo mismo para la muestra que para una prueba. */
+	private record ParaSortear(List<PoblacionElemento> todos, List<PoblacionElemento> elegibles) {
+	}
+
+	private ParaSortear paraSortear(Muestreo m) {
+		Long muestreoId = m.getId();
 		List<PoblacionElemento> todos = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId);
 		if (todos.isEmpty()) {
 			throw new MuestreoConfiguracionInvalidaException("Primero hay que importar la población de este muestreo.");
@@ -461,24 +494,102 @@ public class MuestreoService {
 			throw new MuestreoConfiguracionInvalidaException(
 					"En el rango no queda ningún registro que pueda salir: todos son partidas específicas.");
 		}
-		if (m.getSemilla() == null) {
-			m.setSemilla(SorteoAleatorio.nuevaSemilla());
+		return new ParaSortear(todos, elegibles);
+	}
+
+	// --- Sorteo de prueba (B6, V47) ------------------------------------------------------------------
+
+	/**
+	 * Un sorteo de prueba: los mismos parámetros que la muestra (tamaño, rango, duplicados, partidas específicas) con
+	 * otra semilla —o la misma, para comprobar que se reproduce—, sin tocar la muestra (B6 del Dr. Mendoza; decisión del
+	 * autor: la prueba se guarda y la siguiente la reemplaza). Sin semilla, se genera una.
+	 *
+	 * <p>No toca la fila del muestreo, así que su versión no cambia y nadie se lleva un «Conflicto de edición» por
+	 * haber probado. Probar no es contenido de la sub-fase: no la pasa a «En proceso», pero tampoco se puede en una
+	 * revisada o aprobada, como cualquier escritura.
+	 */
+	@Transactional
+	public PruebaMuestreoResponse ejecutarPrueba(Long muestreoId, Long semilla) {
+		Muestreo m = obtener(muestreoId);
+		faseService.validarNoAprobada(m.getFaseId());
+		ParaSortear datos = paraSortear(m);
+		long semillaPrueba = semilla != null ? semilla : SorteoAleatorio.nuevaSemilla();
+		List<Integer> posiciones = SorteoAleatorio.seleccionar(
+						datos.elegibles(), PoblacionElemento::getPosicion, m.getTamanoMuestra(), semillaPrueba, m.isPermitirDuplicados())
+				.stream()
+				.map(PoblacionElemento::getPosicion)
+				.toList();
+		MuestreoPrueba prueba = muestreoPruebaRepository.findById(muestreoId)
+				.orElseGet(() -> new MuestreoPrueba(muestreoId, semillaPrueba, posiciones, OffsetDateTime.now()));
+		prueba.setSemilla(semillaPrueba);
+		prueba.setPosiciones(new ArrayList<>(posiciones));
+		prueba.setEjecutadoEn(OffsetDateTime.now());
+		muestreoPruebaRepository.save(prueba);
+		return prueba(muestreoId);
+	}
+
+	/** El sorteo de prueba guardado, comparado con la muestra; vacío si no hay. */
+	@Transactional(readOnly = true)
+	public PruebaMuestreoResponse prueba(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		List<MuestreoElemento> muestra = m.getEjecutadoEn() == null
+				? List.of()
+				: muestreoElementoRepository.findByMuestreoIdOrderByTipoDescPosicionAscIdAsc(muestreoId);
+		int partidas = (int) poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId).stream()
+				.filter(PoblacionElemento::isSeleccionado)
+				.count();
+		List<Integer> deLaMuestra = muestra.stream()
+				.filter(e -> e.getTipo() == TipoMuestreoElemento.ALEATORIO)
+				.map(MuestreoElemento::getPosicion)
+				.toList();
+		MuestreoPrueba prueba = muestreoPruebaRepository.findById(muestreoId).orElse(null);
+		if (prueba == null) {
+			return new PruebaMuestreoResponse(
+					null, null, m.getSemilla(), false, m.getTamanoMuestra(), partidas, List.of(), null,
+					deLaMuestra.size(), m.getColumnasPoblacion(), EtiquetasPoblacion.de(m));
 		}
 
-		List<PoblacionElemento> sorteados = SorteoAleatorio.seleccionar(
-				elegibles, PoblacionElemento::getPosicion, m.getTamanoMuestra(), m.getSemilla(), m.isPermitirDuplicados());
+		// Los registros de la prueba, armados como los de la muestra para mostrarlos igual (sin guardarlos).
+		Map<Integer, PoblacionElemento> porPosicion = new HashMap<>();
+		poblacionElementoRepository.findByMuestreoIdAndPosicionIn(muestreoId, new HashSet<>(prueba.getPosiciones()))
+				.forEach(p -> porPosicion.put(p.getPosicion(), p));
+		List<MuestreoElemento> sorteados = prueba.getPosiciones().stream()
+				.map(porPosicion::get)
+				.filter(Objects::nonNull)
+				.map(p -> new MuestreoElemento(muestreoId, TipoMuestreoElemento.ALEATORIO, p))
+				.toList();
+		Map<Integer, List<Object>> datos = datosPorPosicion(muestreoId, sorteados);
+		List<MuestreoElementoResponse> elementos = sorteados.stream()
+				.map(e -> MuestreoElementoResponse.desde(e, datos.get(e.getPosicion())))
+				.toList();
 
-		muestreoElementoRepository.deleteByMuestreoId(muestreoId);
-		List<MuestreoElemento> muestra = new ArrayList<>();
-		todos.stream()
-				.filter(PoblacionElemento::isSeleccionado)
-				.forEach(e -> muestra.add(new MuestreoElemento(muestreoId, TipoMuestreoElemento.PARTIDA_ESPECIFICA, e)));
-		sorteados.forEach(e -> muestra.add(new MuestreoElemento(muestreoId, TipoMuestreoElemento.ALEATORIO, e)));
-		muestreoElementoRepository.saveAll(muestra);
+		return new PruebaMuestreoResponse(
+				prueba.getEjecutadoEn(),
+				prueba.getSemilla(),
+				m.getSemilla(),
+				Objects.equals(prueba.getSemilla(), m.getSemilla()),
+				m.getTamanoMuestra(),
+				partidas,
+				elementos,
+				m.getEjecutadoEn() == null ? null : coincidencias(prueba.getPosiciones(), deLaMuestra),
+				deLaMuestra.size(),
+				m.getColumnasPoblacion(),
+				EtiquetasPoblacion.de(m));
+	}
 
-		m.setEjecutadoEn(OffsetDateTime.now());
-		muestreoRepository.save(m);
-		return resultado(muestreoId);
+	/** Cuántos de la prueba están también en la muestra, contando repeticiones (intersección de multiconjuntos). */
+	public static int coincidencias(List<Integer> prueba, List<Integer> muestra) {
+		Map<Integer, Integer> disponibles = new HashMap<>();
+		muestra.forEach(p -> disponibles.merge(p, 1, Integer::sum));
+		int coinciden = 0;
+		for (Integer p : prueba) {
+			Integer quedan = disponibles.get(p);
+			if (quedan != null && quedan > 0) {
+				coinciden++;
+				disponibles.put(p, quedan - 1);
+			}
+		}
+		return coinciden;
 	}
 
 	@Transactional(readOnly = true)
@@ -576,6 +687,8 @@ public class MuestreoService {
 	private void olvidarSorteo(Muestreo m) {
 		m.setEjecutadoEn(null);
 		muestreoElementoRepository.deleteByMuestreoId(m.getId());
+		// La prueba también: se hizo con los parámetros de antes (B6).
+		muestreoPruebaRepository.borrar(m.getId());
 	}
 
 	private MuestreoConfiguracionResponse responder(Muestreo m) {
