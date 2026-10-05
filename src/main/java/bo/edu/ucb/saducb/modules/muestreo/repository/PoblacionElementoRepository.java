@@ -3,8 +3,6 @@ package bo.edu.ucb.saducb.modules.muestreo.repository;
 import bo.edu.ucb.saducb.modules.muestreo.entity.PoblacionElemento;
 import java.util.Collection;
 import java.util.List;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -12,9 +10,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface PoblacionElementoRepository extends JpaRepository<PoblacionElemento, Long> {
 
-	/** En el orden del número de registro (la posición de importación, V39): el mismo que usa el sorteo. */
-	Page<PoblacionElemento> findByMuestreoIdOrderByPosicion(Long muestreoId, Pageable pageable);
-
+	/**
+	 * En el orden del número de registro (la posición de importación, V39): el mismo que usa el sorteo. La página que
+	 * se muestra, con búsqueda, filtros y orden, la arma {@code PoblacionConsulta} (2026-10-02).
+	 */
 	List<PoblacionElemento> findByMuestreoIdOrderByPosicion(Long muestreoId);
 
 	/**

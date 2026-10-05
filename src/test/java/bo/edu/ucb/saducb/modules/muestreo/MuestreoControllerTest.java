@@ -44,6 +44,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -76,6 +77,9 @@ class MuestreoControllerTest {
 
 	@Autowired
 	private MuestreoElementoRepository muestreoElementoRepository;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	private Usuario crearUsuario() {
 		Usuario usuario = new Usuario();
@@ -258,6 +262,188 @@ class MuestreoControllerTest {
 		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evidencias?contexto=POBLACION_MUESTREO")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	// --- La población filtrada y ordenada para mostrarla (2026-10-02, B6) ------------------------------------------
+
+	private org.springframework.test.web.servlet.ResultActions verPoblacion(Escenario e, String... parametros) throws Exception {
+		var pedido = get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token());
+		for (int i = 0; i + 1 < parametros.length; i += 2) pedido = pedido.param(parametros[i], parametros[i + 1]);
+		return mockMvc.perform(pedido);
+	}
+
+	// Un número encuentra ese registro; un texto, el código o la descripción, sin distinguir mayúsculas.
+	@Test
+	void laPoblacionSeBuscaPorNumeroDeRegistroCodigoODescripcion() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(25));
+
+		verPoblacion(e, "buscar", " 12 ")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElementos").value(1))
+				.andExpect(jsonPath("$.elementos[0].posicion").value(12));
+		// "Cliente 2" y "Cliente 20" a "Cliente 25".
+		verPoblacion(e, "buscar", "CLIENTE 2").andExpect(jsonPath("$.totalElementos").value(7));
+		verPoblacion(e, "buscar", "c01").andExpect(jsonPath("$.totalElementos").value(10));
+		// El total de la población no cambia con el filtro: es el de toda la población.
+		verPoblacion(e, "buscar", "c01").andExpect(jsonPath("$.totalRegistrosPoblacion").value(25));
+	}
+
+	// Lo que se escribe se busca literal: un % o un _ no son comodines.
+	@Test
+	void losComodinesDelLikeSeBuscanLiterales() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(5));
+
+		verPoblacion(e, "buscar", "%").andExpect(jsonPath("$.totalElementos").value(0));
+		verPoblacion(e, "buscar", "_").andExpect(jsonPath("$.totalElementos").value(0));
+		verPoblacion(e, "buscar", "!").andExpect(jsonPath("$.totalElementos").value(0));
+	}
+
+	@Test
+	void laPoblacionSeFiltraPorPartidasEspecificas() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		marcarEspecificas(e, 3, 7);
+
+		verPoblacion(e, "soloPartidas", "true")
+				.andExpect(jsonPath("$.totalElementos").value(2))
+				.andExpect(jsonPath("$.elementos[0].posicion").value(3))
+				.andExpect(jsonPath("$.elementos[1].posicion").value(7));
+		verPoblacion(e)
+				.andExpect(jsonPath("$.totalElementos").value(10))
+				.andExpect(jsonPath("$.partidasEspecificas").value(2));
+	}
+
+	// Por cualquier columna, en los dos sentidos y con las celdas vacías al final en los dos: la del Excel (c6, en el
+	// JSONB) y la columna real (saldo) dan lo mismo.
+	@Test
+	void laPoblacionSeOrdenaPorCualquierColumnaConLosVaciosAlFinal() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(6));
+		PoblacionElemento sinSaldo = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(e.muestreoId()).get(5);
+		sinSaldo.setSaldo(null);
+		List<Object> datos = new ArrayList<>(sinSaldo.getDatos());
+		datos.set(6, null);
+		sinSaldo.setDatos(datos);
+		poblacionElementoRepository.save(sinSaldo);
+
+		for (String columna : List.of("c6", "saldo")) {
+			verPoblacion(e, "ordenarPor", columna, "direccion", "DESC")
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.elementos[0].posicion").value(5))
+					.andExpect(jsonPath("$.elementos[4].posicion").value(1))
+					.andExpect(jsonPath("$.elementos[5].posicion").value(6));
+			verPoblacion(e, "ordenarPor", columna, "direccion", "ASC")
+					.andExpect(jsonPath("$.elementos[0].posicion").value(1))
+					.andExpect(jsonPath("$.elementos[5].posicion").value(6));
+		}
+		verPoblacion(e).andExpect(jsonPath("$.elementos[0].posicion").value(1));
+	}
+
+	// Una columna de texto se ordena como texto («Cliente 10» antes que «Cliente 2») y una numérica como número.
+	@Test
+	void cadaColumnaSeOrdenaSegunSuTipo() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(12));
+
+		verPoblacion(e, "ordenarPor", "c4")
+				.andExpect(jsonPath("$.elementos[0].posicion").value(1))
+				.andExpect(jsonPath("$.elementos[1].posicion").value(10));
+		verPoblacion(e, "ordenarPor", "c1", "direccion", "DESC").andExpect(jsonPath("$.elementos[0].posicion").value(12));
+	}
+
+	// La importación dice qué columnas son numéricas (V45): al menos un número y ningún texto.
+	@Test
+	void laRespuestaDiceQueColumnasSonNumericas() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(3));
+
+		verPoblacion(e)
+				.andExpect(jsonPath("$.columnasNumericas[0]").value(false)) // «X»: guiones
+				.andExpect(jsonPath("$.columnasNumericas[1]").value(true)) // «Nro»
+				.andExpect(jsonPath("$.columnasNumericas[3]").value(false)) // «Fecha», escrita como texto
+				.andExpect(jsonPath("$.columnasNumericas[4]").value(false)) // «Cliente»
+				.andExpect(jsonPath("$.columnasNumericas[6]").value(true)); // «Saldo»
+	}
+
+	// Los filtros por columna, de texto y numéricos, combinados con Y: dos sobre la misma columna arman un rango.
+	@Test
+	void laPoblacionSeFiltraPorColumna() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(12));
+
+		// Saldos de 100 a 1.200: entre 500 y 800 quedan cuatro.
+		verPoblacion(e, "filtro", "c6:MAYOR_O_IGUAL:500", "filtro", "c6:MENOR_O_IGUAL:800")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElementos").value(4))
+				.andExpect(jsonPath("$.elementos[0].posicion").value(5));
+		verPoblacion(e, "filtro", "c6:MAYOR:1000").andExpect(jsonPath("$.totalElementos").value(2));
+		verPoblacion(e, "filtro", "c6:IGUAL:300").andExpect(jsonPath("$.elementos[0].posicion").value(3));
+		// «Cliente 1», «Cliente 10», «Cliente 11» y «Cliente 12», sin distinguir mayúsculas.
+		verPoblacion(e, "filtro", "c4:CONTIENE:CLIENTE 1").andExpect(jsonPath("$.totalElementos").value(4));
+		verPoblacion(e, "filtro", "c4:NO_CONTIENE:cliente 1").andExpect(jsonPath("$.totalElementos").value(8));
+		verPoblacion(e, "filtro", "c4:EMPIEZA:cliente 2").andExpect(jsonPath("$.totalElementos").value(1));
+		verPoblacion(e, "filtro", "c2:IGUAL:c005").andExpect(jsonPath("$.elementos[0].posicion").value(5));
+		// Lo que se escribe se busca literal: un % no es un comodín.
+		verPoblacion(e, "filtro", "c4:CONTIENE:%").andExpect(jsonPath("$.totalElementos").value(0));
+		// Las columnas de siempre y el número de registro también se filtran.
+		verPoblacion(e, "filtro", "saldo:MENOR:300").andExpect(jsonPath("$.totalElementos").value(2));
+		verPoblacion(e, "filtro", "posicion:MAYOR:10").andExpect(jsonPath("$.totalElementos").value(2));
+		// Un filtro se suma a las partidas específicas (y a la búsqueda).
+		marcarEspecificas(e, 2, 10, 11);
+		verPoblacion(e, "filtro", "c4:CONTIENE:cliente 1", "soloPartidas", "true")
+				.andExpect(jsonPath("$.totalElementos").value(2));
+		verPoblacion(e, "filtro", "c4:CONTIENE:cliente 1", "buscar", "C011")
+				.andExpect(jsonPath("$.totalElementos").value(1));
+	}
+
+	// Lo que no tiene sentido se rechaza con 400 y dice por qué, en vez de devolver una tabla vacía o un 500.
+	@Test
+	void unFiltroOUnOrdenSinSentidoDevuelven400() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(2));
+
+		verPoblacion(e, "ordenarPor", "c99")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("ordenarPor")));
+		verPoblacion(e, "direccion", "AL_AZAR").andExpect(status().isBadRequest());
+		verPoblacion(e, "filtro", "c99:CONTIENE:x").andExpect(status().isBadRequest());
+		verPoblacion(e, "filtro", "c4:MAYOR:5")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("no es una columna numérica")));
+		verPoblacion(e, "filtro", "c6:MAYOR:abc").andExpect(status().isBadRequest());
+		verPoblacion(e, "filtro", "c4:PARECIDO:x").andExpect(status().isBadRequest());
+		verPoblacion(e, "filtro", "sin-formato").andExpect(status().isBadRequest());
+		verPoblacion(e, "filtro", "c4:CONTIENE: ").andExpect(status().isBadRequest());
+	}
+
+	// V45 completa qué columnas son numéricas en las poblaciones ya importadas, con la misma regla que la importación.
+	// Se prueba borrando el dato de una población recién importada y corriendo otra vez el UPDATE de la migración.
+	@Test
+	void laMigracionV45CompletaLasColumnasNumericasDeLasPoblacionesAnteriores() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(3));
+		List<Boolean> alImportar = muestreoRepository.findById(e.muestreoId()).orElseThrow().getColumnasNumericasPoblacion();
+		jdbcTemplate.update("UPDATE muestreo SET columnas_numericas_poblacion = NULL WHERE id = ?", e.muestreoId());
+
+		String migracion;
+		try (var entrada = getClass().getResourceAsStream("/db/migration/V45__poblacion_columnas_numericas.sql")) {
+			migracion = new String(entrada.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		String sinComentarios = migracion.lines()
+				.filter(l -> !l.strip().startsWith("--"))
+				.collect(java.util.stream.Collectors.joining("\n"));
+		String update = java.util.Arrays.stream(sinComentarios.split(";"))
+				.map(String::strip)
+				.filter(s -> s.startsWith("UPDATE"))
+				.findFirst()
+				.orElseThrow();
+		jdbcTemplate.update(update);
+
+		assertThat(muestreoRepository.findById(e.muestreoId()).orElseThrow().getColumnasNumericasPoblacion())
+				.isEqualTo(alImportar)
+				.containsExactly(false, true, false, false, false, false, true);
 	}
 
 	// Una celda de saldo no numérica ("N/A") rechaza con 400, y el mensaje trae el número de fila del Excel

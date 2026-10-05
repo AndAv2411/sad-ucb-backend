@@ -19,6 +19,7 @@ import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -138,9 +139,24 @@ public class MuestreoController {
 
 	@GetMapping("/api/v1/muestreos/{id}/poblacion")
 	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
-	@Operation(summary = "La población importada, paginada por número de registro")
-	public PoblacionPaginadaResponse obtenerPoblacion(@PathVariable Long id, Pageable pageable) {
-		return muestreoService.obtenerPoblacion(id, pageable);
+	@Operation(
+			summary = "La población importada, paginada, buscada, filtrada y ordenada",
+			description = "`buscar`: en el código y la descripción, y si es un número también el registro con ese número. "
+					+ "`soloPartidas`: solo las partidas específicas guardadas. `ordenarPor`: la clave de una columna "
+					+ "(`posicion`, `numero`, `codigo`, `cliente`, `saldo`, o `c0`, `c1`… las del Excel) y `direccion` "
+					+ "`ASC` o `DESC`; por defecto, por número de registro. `filtro` (repetible): `columna:modo:valor`, "
+					+ "con modo `CONTIENE`, `EMPIEZA`, `NO_CONTIENE` o `IGUAL` en cualquier columna, y `MAYOR`, "
+					+ "`MAYOR_O_IGUAL`, `MENOR` o `MENOR_O_IGUAL` en las numéricas (`columnasNumericas`); se combinan "
+					+ "con Y. Solo cambian la vista: el sorteo siempre usa el número de registro.")
+	public PoblacionPaginadaResponse obtenerPoblacion(
+			@PathVariable Long id,
+			@RequestParam(required = false) String buscar,
+			@RequestParam(defaultValue = "false") boolean soloPartidas,
+			@RequestParam(required = false) String ordenarPor,
+			@RequestParam(defaultValue = "ASC") Sort.Direction direccion,
+			@RequestParam(required = false) List<String> filtro,
+			Pageable pageable) {
+		return muestreoService.obtenerPoblacion(id, buscar, soloPartidas, ordenarPor, direccion, filtro, pageable);
 	}
 
 	@PostMapping("/api/v1/muestreos/{id}/partidas-especificas")

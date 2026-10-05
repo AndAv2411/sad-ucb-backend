@@ -22,6 +22,7 @@ import bo.edu.ucb.saducb.modules.muestreo.dto.MuestreoResumenResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.ObservacionesResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PartidasEspecificasRequest;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionElementoResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.ColumnaFiltrable;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionPaginadaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
@@ -32,6 +33,7 @@ import bo.edu.ucb.saducb.modules.muestreo.entity.PoblacionElemento;
 import bo.edu.ucb.saducb.modules.muestreo.entity.TipoMuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
+import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionConsulta;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoLotes;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
@@ -54,8 +56,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -103,6 +105,7 @@ public class MuestreoService {
 	private final EvidenciaService evidenciaService;
 	private final PoblacionExcelParser poblacionExcelParser;
 	private final PoblacionElementoLotes poblacionElementoLotes;
+	private final PoblacionConsulta poblacionConsulta;
 	private final long maxTamanoBytes;
 
 	@PersistenceContext
@@ -119,6 +122,7 @@ public class MuestreoService {
 			EvidenciaService evidenciaService,
 			PoblacionExcelParser poblacionExcelParser,
 			PoblacionElementoLotes poblacionElementoLotes,
+			PoblacionConsulta poblacionConsulta,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes) {
 		this.muestreoRepository = muestreoRepository;
 		this.poblacionElementoRepository = poblacionElementoRepository;
@@ -130,6 +134,7 @@ public class MuestreoService {
 		this.evidenciaService = evidenciaService;
 		this.poblacionExcelParser = poblacionExcelParser;
 		this.poblacionElementoLotes = poblacionElementoLotes;
+		this.poblacionConsulta = poblacionConsulta;
 		this.maxTamanoBytes = maxTamanoBytes;
 	}
 
@@ -226,6 +231,9 @@ public class MuestreoService {
 		muestreo.setRegistroHasta(null);
 		// V42: las columnas del Excel y cuál cumple cada papel, para mostrarlas con su nombre.
 		muestreo.setColumnasPoblacion(resultado.columnas());
+		// V45: qué columnas son numéricas, para ofrecer en cada una los filtros que tienen sentido.
+		muestreo.setColumnasNumericasPoblacion(FiltrosDePoblacion.columnasNumericas(
+				resultado.columnas(), filas.stream().map(FilaPoblacionDto::datos).toList()));
 		Map<String, Integer> mapeo = new HashMap<>();
 		mapeo.put("numero", colNumeroFila);
 		mapeo.put("codigo", colCodigo);
@@ -252,20 +260,54 @@ public class MuestreoService {
 				resultado.celdasCompletadas());
 	}
 
+	/** Largo máximo del texto de búsqueda: lo que entra en un código o una descripción, con margen. */
+	private static final int MAX_BUSQUEDA_POBLACION = 100;
+
+	/**
+	 * La población para mostrar, buscada, filtrada y ordenada (2026-10-02, B6 del Dr. Mendoza: «filtrar y ordenar la
+	 * población»). {@code buscar} busca en el código y la descripción sin distinguir mayúsculas, y si es un número
+	 * también el registro con ese número. {@code ordenarPor} es la clave de una columna —{@code posicion} si no viene—
+	 * y {@code filtros}, condiciones {@code columna:modo:valor} que se combinan con Y (ver {@link FiltrosDePoblacion}).
+	 * Solo cambian la vista: el sorteo siempre usa el número de registro.
+	 */
 	@Transactional(readOnly = true)
-	public PoblacionPaginadaResponse obtenerPoblacion(Long muestreoId, Pageable pageable) {
+	public PoblacionPaginadaResponse obtenerPoblacion(
+			Long muestreoId,
+			String buscar,
+			boolean soloPartidas,
+			String ordenarPor,
+			Sort.Direction direccion,
+			List<String> filtros,
+			Pageable pageable) {
 		Muestreo m = obtener(muestreoId);
-		Page<PoblacionElemento> pagina = poblacionElementoRepository.findByMuestreoIdOrderByPosicion(muestreoId, pageable);
+		List<String> columnas = m.getColumnasPoblacion();
+		List<Boolean> numericas = m.getColumnasNumericasPoblacion();
+		String texto = buscar == null ? "" : buscar.strip();
+		if (texto.length() > MAX_BUSQUEDA_POBLACION) texto = texto.substring(0, MAX_BUSQUEDA_POBLACION);
+		ColumnaFiltrable orden = FiltrosDePoblacion.columna(
+				ordenarPor == null || ordenarPor.isBlank() ? "posicion" : ordenarPor, columnas, numericas, "ordenarPor");
+		PoblacionConsulta.Pagina pagina = poblacionConsulta.buscar(new PoblacionConsulta.Pedido(
+				muestreoId,
+				soloPartidas,
+				texto,
+				FiltrosDePoblacion.leer(filtros, columnas, numericas),
+				orden,
+				direccion == Sort.Direction.DESC,
+				pageable.getPageNumber(),
+				pageable.getPageSize()));
+		int tamano = Math.max(1, pageable.getPageSize());
 		return new PoblacionPaginadaResponse(
-				pagina.getContent().stream().map(PoblacionElementoResponse::desde).toList(),
-				pagina.getNumber(),
-				pagina.getTotalPages(),
-				pagina.getTotalElements(),
+				pagina.elementos(),
+				pageable.getPageNumber(),
+				(int) ((pagina.total() + tamano - 1) / tamano),
+				pagina.total(),
 				m.getPoblacionNombre(),
 				m.getTotalRegistrosPoblacion(),
 				m.getTotalMontoPoblacion(),
-				m.getColumnasPoblacion(),
-				EtiquetasPoblacion.de(m));
+				columnas,
+				EtiquetasPoblacion.de(m),
+				poblacionElementoRepository.countByMuestreoIdAndSeleccionadoTrue(muestreoId),
+				numericas);
 	}
 
 	/**

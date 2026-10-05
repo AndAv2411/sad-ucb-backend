@@ -52,7 +52,7 @@ definida el 1 de octubre (B7 del plan). Además,
 3. **Bitácora.** `AuditoriaService` registra el alta, el cambio de rol, la suspensión y la reactivación de usuarios; `GET /auditoria` la expone paginada y filtrable (por autor —texto parcial sobre nombre o correo—, `soloAdministradores`, acción, proyecto y rango de fechas); y cuando la acción recae sobre un **administrador**, los demás administradores activos reciben una notificación.
 4. **Documentación y tesis** al día, incluida la limitación declarada de AU-9.
 
-**Suite completa: 539 tests, 0 fallos** (2026-10-02). La migración más alta aplicada es **V44**; la próxima libre es **V45**.
+**Suite completa: 563 tests, 0 fallos** (2026-10-04). La migración más alta aplicada es **V46**; la próxima libre es **V47**.
 
 Ver "Notas de la última sesión". El PDF del perfil de tesis está en la raíz, ignorado por git (`.gitignore`): queda disponible para consultarlo sin subirlo. Deuda técnica de código: **completamente cerrada** salvo el ítem anotado el 2026-09-03 (pruebas unitarias del backend — ya tiene un primer precedente real, `AdminBootstrapRunnerTest`, ver "Deuda técnica y pendientes"; no depende de IA/GCP, queda para cuando se decida seguir). Los mockups viven en un canvas de diseño publicado aparte (no hay archivo local en este repo). `mvnw` ya quedó con el bit ejecutable commiteado en git (`1483cef`) — cerrado.
 
@@ -2635,3 +2635,64 @@ Pedido del autor («que se pueda ver cuál es el usuario que hizo la acción pre
 
 Test: `FaseControllerTest.laNotificacionDiceQuienHizoLaAccion` (la de «espera tu aprobación» la firma el revisor).
 Suite: **539 tests, 0 fallas**.
+
+### 2026-10-02 — La población del muestreo: búsqueda, filtros y orden por cualquier columna (B6, V45)
+
+Pedidos del autor («que sea más fácil moverse en la población, buscar por número de registro»; «el sorting y filtros
+en la población importada») y el punto de B6 del Dr. Mendoza («filtrar y ordenar la población, resuelto en el
+servidor: hay poblaciones de 50.000 registros»).
+
+- `GET /muestreos/{id}/poblacion` suma `buscar` (código y descripción sin mayúsculas, y si es un número también la
+  `posicion`), `soloPartidas`, `ordenarPor` + `direccion` (cualquier columna: `posicion`, `numero`, `codigo`,
+  `cliente`, `saldo` o `c0`, `c1`… las del Excel) y `filtro` repetible `columna:modo:valor` (`ModoFiltroPoblacion`:
+  `CONTIENE`, `EMPIEZA`, `NO_CONTIENE`, `IGUAL` en cualquier columna; `MAYOR`, `MAYOR_O_IGUAL`, `MENOR`,
+  `MENOR_O_IGUAL` en las numéricas), combinados con Y, hasta 10. Lo que no tiene sentido da 400 con el motivo
+  (`CampoInvalidoException`): una columna que no existe, un modo numérico en una de texto, un número que no lo es, un
+  formato roto. Solo cambian la vista: el sorteo sigue usando la `posicion`.
+- **`PoblacionConsulta`** (repositorio, `NamedParameterJdbcTemplate`): SQL armado a mano porque las columnas del Excel
+  viven en el JSONB `datos` (`->`, `->>`, `jsonb_typeof`). **Nada de lo que escribe el usuario entra al texto del
+  SQL**: valores, índices y patrones van como parámetros; solo se concatenan columnas reales de una lista fija
+  (`FiltrosDePoblacion.columna`) y `ASC`/`DESC`. Texto con `LOWER(COALESCE(…, ''))` y `LIKE … ESCAPE '!'`
+  (`escaparLike`: `%`, `_` y `!` literales); números con `CASE WHEN jsonb_typeof(…) = 'number' THEN CAST(…) END`
+  —PostgreSQL no garantiza el orden de un `AND`, y sin el `CASE` podría intentar convertir un texto—; el orden por el
+  valor JSONB (números como números, textos como textos) con las vacías al final en los dos sentidos.
+- **V45** `muestreo.columnas_numericas_poblacion` (JSONB): cuáles columnas del Excel son numéricas —al menos un número
+  y ningún otro valor—. Lo calcula la importación (`FiltrosDePoblacion.columnasNumericas`) y la migración lo completa
+  para las poblaciones ya importadas con la misma regla (verificado también en la base de desarrollo: «Cantidad»,
+  «Costo unitario» y «Valor total» de un inventario cargado antes salieron numéricas). La respuesta lo trae como
+  `columnasNumericas`, junto a `partidasEspecificas` (cuántas hay guardadas en toda la población).
+- Se quitaron la consulta paginada derivada que ya no se usaba y el `OrdenPoblacion` de la primera versión (que solo
+  ordenaba por importe y no llegó a commitearse).
+
+Tests: `FiltrosDePoblacionTest` (5, sin Spring) y en `MuestreoControllerTest` la búsqueda, los comodines literales,
+solo partidas, el orden por cualquier columna con las vacías al final (JSONB y columna real), el orden según el tipo,
+`columnasNumericas`, los filtros de texto y numéricos combinados (rango), los 400, y la migración V45 corrida otra vez
+sobre una población ya importada. Suite: **553 tests, 0 fallas**.
+
+### 2026-10-04 — Marcas de «Completo» en las fichas de texto (V46), y un 500 al volver a guardar la 2.2
+
+Pedido del autor, del lado del frontend: las fichas 1.1, 1.2 y 2.1 se presentan por apartados (un campo o una lista
+cada uno), y un apartado se da por completo **cuando lo marca una persona**, no cuando la pantalla lo deduce —deducirlo
+dejaba borradores como «Completo» y era fácil olvidarse de volver—.
+
+- **V46** `apartado_completo (fase_id, clave, huella, marcado_por, marcado_en)`, UNIQUE(fase_id, clave), en cascada con
+  la fase. `huella` es un resumen del contenido del apartado al marcarlo, que calcula el frontend (FNV-1a): si después
+  el contenido cambia, deja de coincidir y la pantalla lo vuelve a mostrar «En redacción», sin que el backend tenga que
+  saber cómo se compone cada apartado. Para el backend es opaca (hexadecimal, hasta 64).
+- `GET /fases/{id}/apartados` (las marcas, con `marcadoPorNombre`), `PUT /fases/{id}/apartados/{clave}` `{huella}`
+  (marca o reemplaza la marca, con un upsert `ON CONFLICT` para que dos marcas a la vez no choquen) y `DELETE` (no
+  falla si no estaba). Las claves válidas por sub-fase están en `ApartadosDeFicha` (los nombres de los campos de cada
+  DTO); otra clave, o una sub-fase sin ficha, da 400. Marcar usa `registrarEdicion` (no en revisada o aprobada: 409;
+  «Por iniciar» pasa a «En proceso»); desmarcar, `validarNoAprobada`. Miembros del proyecto; el administrador no
+  miembro solo ve.
+- **Defecto encontrado de paso: volver a guardar la 2.2 con los mismos entregables respondía 500.** El reemplazo de
+  la lista borraba con el `deleteBy…` derivado de Spring Data y volvía a insertar, pero Hibernate ejecuta las
+  inserciones **antes** que los borrados al hacer flush, y `tiempo_recurso_entregable` tiene
+  UNIQUE(tiempo_recurso_id, tipo_entregable). Ahora es un `DELETE` directo (`@Modifying`), como ya hacía la población
+  del muestreo por la misma razón. Las demás listas que se reemplazan (sucursales, competidores, equipo, materialidades
+  específicas) no tienen restricción única y no fallaban. Salió al cargar dos veces el proyecto de prueba de las
+  auditorías del frontend: ningún test guardaba dos veces con entregables.
+
+Tests: `ApartadoControllerTest` (9: marca con quién y cuándo, reemplazo, desmarcar, claves de otra sub-fase, huella
+inválida, «En proceso», revisada 409, no miembro 403, administrador solo lee) y en `AlcanceControllerTest` la
+regresión de la 2.2, que falló antes del arreglo. Suite: **563 tests, 0 fallos**.

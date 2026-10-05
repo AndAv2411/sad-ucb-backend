@@ -155,6 +155,32 @@ class AlcanceControllerTest {
 				.andExpect(jsonPath("$.entregables.length()").value(2));
 	}
 
+	/**
+	 * REGRESIÓN (2026-10-04): volver a guardar la 2.2 con los mismos entregables daba 500. El reemplazo borraba y
+	 * volvía a insertar, pero Hibernate ejecuta las inserciones antes que los borrados al hacer flush, y
+	 * {@code tiempo_recurso_entregable} tiene UNIQUE(tiempo_recurso_id, tipo_entregable): la fila nueva chocaba con la
+	 * vieja, que todavía estaba. Las sucursales no fallaban solo porque no tienen restricción única. Salió al cargar
+	 * dos veces el proyecto de prueba de las auditorías; ningún test guardaba dos veces con entregables.
+	 */
+	@Test
+	void tiempoRecursoSeVuelveAGuardarConLosMismosEntregables() throws Exception {
+		Escenario e = armarEscenario();
+		String body = """
+				{"sucursales":[{"nombreSucursal":"La Paz","orden":1}],"entregables":["DICTAMEN","INFORME_FISCAL"]}""";
+		for (int vez = 0; vez < 2; vez++) {
+			mockMvc.perform(put("/api/v1/fases/" + e.faseTiempoRecursoId() + "/tiempo-recurso")
+							.header("Authorization", "Bearer " + e.token())
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.entregables.length()").value(2));
+		}
+		mockMvc.perform(get("/api/v1/fases/" + e.faseTiempoRecursoId() + "/tiempo-recurso")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.entregables.length()").value(2))
+				.andExpect(jsonPath("$.sucursales.length()").value(1));
+	}
+
 	// Mismo mecanismo de bloqueo optimista que en Conocimiento (ver ConocimientoControllerTest): version
 	// correcta funciona y sube, version vieja reusada da 409 sin alterar los datos ni la lista hija.
 	@Test

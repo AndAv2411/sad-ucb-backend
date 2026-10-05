@@ -60,6 +60,14 @@ public class Muestreo {
 	private List<String> columnasPoblacion;
 
 	/**
+	 * Cuáles de {@link #columnasPoblacion} son numéricas (V45): al menos un número y ningún texto. Decide qué filtros
+	 * ofrece cada columna. {@code null} en las poblaciones anteriores a V42.
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "columnas_numericas_poblacion")
+	private List<Boolean> columnasNumericasPoblacion;
+
+	/**
 	 * Qué columna del Excel cumple cada papel para el sistema (V42): {@code numero}, {@code codigo}, {@code descripcion}
 	 * e {@code importe}, con su índice en {@link #columnasPoblacion} o {@code null} si no se eligió.
 	 */

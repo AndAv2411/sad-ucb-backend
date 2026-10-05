@@ -33,6 +33,7 @@ build/
 .vscode/
 
 .claude/
+CLAUDE.md
 
 ### SAD-UCB ###
 /data/

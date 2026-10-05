@@ -682,6 +682,15 @@ intervalo, factor de confiabilidad, arranque aleatorio) y `/confirmar`. Hay **va
 se direcciona por su id. Detalle y motivos en `NEXT_STEPS.md` (2026-09-30, V39); contrato en `GUIA_FRONTEND.md` del
 frontend.
 
+**[ACTUALIZACIÓN 2026-10-04, V46] Marcas de «Completo».** Los apartados de las fichas de texto (1.1, 1.2 y 2.1) se
+marcan como completos a mano (`apartado_completo`, `/fases/{id}/apartados`), con quién y cuándo, y una huella del
+contenido que pone el frontend: si el contenido cambia, la marca deja de valer sola. Detalle en `NEXT_STEPS.md`.
+
+**[ACTUALIZACIÓN 2026-10-02, V45] Población filtrable y ordenable.** La tabla de la población del muestreo se busca,
+se filtra por cualquier columna (texto o número, combinables) y se ordena por cualquier columna, en el servidor
+(`PoblacionConsulta`, sobre el JSONB `datos`). `muestreo.columnas_numericas_poblacion` dice cuáles columnas son
+numéricas. Detalle en `NEXT_STEPS.md`.
+
 **[ACTUALIZACIÓN 2026-10-02, V44] Notificaciones con autor.** Cada notificación guarda quién hizo la acción
 (`notificacion.actor_id`, el usuario de la sesión cuando se generó) y la respuesta lo trae como `actorId`/`actorNombre`.
 Detalle en `NEXT_STEPS.md`.
