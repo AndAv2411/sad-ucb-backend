@@ -46,3 +46,12 @@ CLAUDE.md
 # Viven fuera del repo (Documentos/SAD-UCB-credenciales); el Client ID va en las variables de entorno.
 OAuth.json
 client_secret*.json
+
+# Documentación de trabajo y notas para Claude: viven solo en local, sincronizadas por OneDrive (decisión del
+# autor, 2026-10-04). El README.md sí se versiona.
+HANDOFF.md
+NEXT_STEPS.md
+GUIA_ENDPOINTS_FRONTEND.md
+PARA_FRONTEND_CLAUDE.md
+sad_ucb_cambios.md
+docs/
