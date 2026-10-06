@@ -1,0 +1,42 @@
+package bo.edu.ucb.saducb.modules.cuestionario.dto;
+
+import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
+import bo.edu.ucb.saducb.modules.cuestionario.entity.PreguntaCuestionario;
+import java.time.OffsetDateTime;
+import java.util.function.Function;
+
+/** Una pregunta de la 3.1 con los nombres de quien la escribió y quien la revisó. {@code version} va en el próximo PUT. */
+public record PreguntaCuestionarioResponse(
+		Long id,
+		Long faseId,
+		Long cicloId,
+		String cicloNombre,
+		String texto,
+		EstadoPregunta estado,
+		String motivoRechazo,
+		Long revisadoPor,
+		String revisadoPorNombre,
+		OffsetDateTime revisadoEn,
+		Long creadoPor,
+		String creadoPorNombre,
+		OffsetDateTime creadoEn,
+		OffsetDateTime version) {
+
+	public static PreguntaCuestionarioResponse desde(PreguntaCuestionario p, Function<Long, String> nombreDe) {
+		return new PreguntaCuestionarioResponse(
+				p.getId(),
+				p.getFaseId(),
+				p.getCicloId(),
+				p.getCicloNombre(),
+				p.getTexto(),
+				p.getEstado(),
+				p.getMotivoRechazo(),
+				p.getRevisadoPor(),
+				p.getRevisadoPor() == null ? null : nombreDe.apply(p.getRevisadoPor()),
+				p.getRevisadoEn(),
+				p.getCreadoPor(),
+				nombreDe.apply(p.getCreadoPor()),
+				p.getCreadoEn(),
+				p.getActualizadoEn());
+	}
+}

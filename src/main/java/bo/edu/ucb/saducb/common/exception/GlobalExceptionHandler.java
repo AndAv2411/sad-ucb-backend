@@ -226,6 +226,21 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Riesgo no encontrado", ex.getMessage());
 	}
 
+	@ExceptionHandler(PreguntaNoEncontradaException.class)
+	public ProblemDetail manejarPreguntaNoEncontrada(PreguntaNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Pregunta no encontrada", ex.getMessage());
+	}
+
+	@ExceptionHandler(CicloConPreguntasException.class)
+	public ProblemDetail manejarCicloConPreguntas(CicloConPreguntasException ex) {
+		return problema(HttpStatus.CONFLICT, "Ciclo en uso", ex.getMessage());
+	}
+
+	@ExceptionHandler(FirmaBloqueadaException.class)
+	public ProblemDetail manejarFirmaBloqueada(FirmaBloqueadaException ex) {
+		return problema(HttpStatus.CONFLICT, "Firma bloqueada", ex.getMessage());
+	}
+
 	@ExceptionHandler(DiccionarioDocumentoNoEncontradoException.class)
 	public ProblemDetail manejarDiccionarioDocumentoNoEncontrado(DiccionarioDocumentoNoEncontradoException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Documento no encontrado", ex.getMessage());

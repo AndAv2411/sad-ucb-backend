@@ -358,6 +358,50 @@ class SugerenciaRiesgoIaTest {
 				.header("Authorization", "Bearer " + e.token()));
 	}
 
+	/**
+	 * Las preguntas aprobadas de la 3.1 (V48) llegan a la IA como un cuestionario por ciclo, enmascaradas; las pendientes
+	 * y las rechazadas no, porque todavía no pasaron por un revisor.
+	 */
+	@Test
+	void soloLasPreguntasAprobadasLleganALaIa() throws Exception {
+		Escenario e = armarEscenario();
+		String ciclo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Ventas\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(ciclo, "$.id")).longValue();
+		Map<String, Long> ids = new java.util.LinkedHashMap<>();
+		for (String texto : List.of(
+				"¿Embotelladora Andina concilia las ventas cada mes?", "¿Hay segregación en caja?", "¿Se aprueban los descuentos?")) {
+			String creada = mockMvc.perform(post("/api/v1/fases/" + e.fase("3.1") + "/preguntas-cuestionario")
+							.header("Authorization", "Bearer " + e.token())
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"cicloId\":%d,\"texto\":\"%s\"}".formatted(cicloId, texto)))
+					.andExpect(status().isCreated())
+					.andReturn().getResponse().getContentAsString();
+			ids.put(texto, ((Number) JsonPath.read(creada, "$.id")).longValue());
+		}
+		// El creador es SENIOR y no revisa: los estados se ponen directo, que acá lo que se prueba es lo que viaja.
+		jdbcTemplate.update("UPDATE cuestionario_pregunta SET estado = 'APROBADA' WHERE id = ?",
+				ids.get("¿Embotelladora Andina concilia las ventas cada mes?"));
+		jdbcTemplate.update("UPDATE cuestionario_pregunta SET estado = 'RECHAZADA', motivo_rechazo = 'Ambigua' WHERE id = ?",
+				ids.get("¿Se aprueban los descuentos?"));
+
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos/sugerencias-ia")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.cuestionariosLeidos[0]").value("Preguntas aprobadas de Ventas (1)"));
+
+		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
+		assertThat(enviado)
+				.contains("Preguntas aprobadas de Ventas", "1. ¿ENTIDAD_01 concilia las ventas cada mes?")
+				.doesNotContain("Andina")
+				.doesNotContain("segregación")
+				.doesNotContain("descuentos");
+	}
+
 	/** Cada cuestionario en su propio ciclo: el primero se llama "Ventas", los demás llevan el nombre del archivo. */
 	private void subirCuestionario(Escenario e, String nombre, String mime) throws Exception {
 		String nombreCiclo = nombre.startsWith("cuestionario-ventas") ? "Ventas" : "Ciclo " + nombre;

@@ -52,6 +52,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * Quien elaboró puede revisar (decisión del usuario): lo que lo hace visible es que cada firma queda con su nombre y
  * su fecha en la sub-fase y en el historial.
+ *
+ * <p>Desde V48, preparar, revisar y aprobar también preguntan al contenido ({@link CondicionDeFirma}): en la 3.1, las
+ * preguntas del cuestionario sin resolver bloquean la firma con un 409 «Firma bloqueada» que dice qué falta.
  */
 @Service
 public class FaseService {
@@ -62,6 +65,7 @@ public class FaseService {
 	private final ProyectoMiembroRepository proyectoMiembroRepository;
 	private final NotificacionService notificacionService;
 	private final UsuarioRepository usuarioRepository;
+	private final List<CondicionDeFirma> condicionesDeFirma;
 
 	public FaseService(
 			FaseRepository faseRepository,
@@ -69,13 +73,15 @@ public class FaseService {
 			ProyectoRepository proyectoRepository,
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			NotificacionService notificacionService,
-			UsuarioRepository usuarioRepository) {
+			UsuarioRepository usuarioRepository,
+			List<CondicionDeFirma> condicionesDeFirma) {
 		this.faseRepository = faseRepository;
 		this.faseHistorialRepository = faseHistorialRepository;
 		this.proyectoRepository = proyectoRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
 		this.notificacionService = notificacionService;
 		this.usuarioRepository = usuarioRepository;
+		this.condicionesDeFirma = condicionesDeFirma;
 	}
 
 	public FaseResponse obtener(Long id) {
@@ -111,6 +117,7 @@ public class FaseService {
 		if (anterior != null && anterior != EstadoFase.EN_PROCESO && anterior != EstadoFase.OBSERVADO) {
 			throw new TransicionInvalidaException(anterior, "preparar");
 		}
+		verificarCondiciones(fase, CondicionDeFirma.Firma.PREPARAR);
 		fase.setEstado(EstadoFase.PREPARADO);
 		fase.setPreparadoPor(usuarioId);
 		fase.setPreparadoEn(OffsetDateTime.now());
@@ -135,6 +142,7 @@ public class FaseService {
 		if (anterior != EstadoFase.PREPARADO) {
 			throw new TransicionInvalidaException(anterior, "revisar");
 		}
+		verificarCondiciones(fase, CondicionDeFirma.Firma.REVISAR);
 		fase.setEstado(EstadoFase.REVISADO);
 		fase.setRevisadoPor(usuarioId);
 		fase.setRevisadoEn(OffsetDateTime.now());
@@ -177,6 +185,7 @@ public class FaseService {
 		if (anterior != EstadoFase.REVISADO) {
 			throw new TransicionInvalidaException(anterior, "aprobar");
 		}
+		verificarCondiciones(fase, CondicionDeFirma.Firma.APROBAR);
 		fase.setEstado(EstadoFase.APROBADO);
 		fase.setAprobadoPor(usuarioId);
 		fase.setAprobadoEn(OffsetDateTime.now());
@@ -308,6 +317,11 @@ public class FaseService {
 			faseHistorialRepository.save(new FaseHistorial(faseId, null, EstadoFase.EN_PROCESO, null, usuarioId));
 		}
 		recalcularEstadoProyecto(fase.getProyectoId());
+	}
+
+	/** Lo que el contenido de la sub-fase exige antes de esta firma (V48: las preguntas de la 3.1). */
+	private void verificarCondiciones(Fase fase, CondicionDeFirma.Firma firma) {
+		condicionesDeFirma.forEach(c -> c.verificar(fase, firma));
 	}
 
 	private static void validarEditable(Fase fase) {

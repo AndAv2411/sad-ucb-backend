@@ -8,6 +8,8 @@ import bo.edu.ucb.saducb.common.exception.DocumentoNoProcesableException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
+import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
+import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.conocimiento.repository.EntornoExternoRepository;
@@ -81,6 +83,7 @@ public class SugerenciaRiesgoService {
 	private final ContextoDelProyecto contextoDelProyecto;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 	private final ConsultasIaEnCurso consultasEnCurso;
+	private final PreguntaCuestionarioRepository preguntaCuestionarioRepository;
 
 	public SugerenciaRiesgoService(
 			FaseRepository faseRepository,
@@ -97,7 +100,8 @@ public class SugerenciaRiesgoService {
 			ConsultasIaEnCurso consultasEnCurso,
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
 			ContextoDelProyecto contextoDelProyecto,
-			RagConsultaLogRepository ragConsultaLogRepository) {
+			RagConsultaLogRepository ragConsultaLogRepository,
+			PreguntaCuestionarioRepository preguntaCuestionarioRepository) {
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.proyectoRepository = proyectoRepository;
@@ -113,6 +117,7 @@ public class SugerenciaRiesgoService {
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
+		this.preguntaCuestionarioRepository = preguntaCuestionarioRepository;
 	}
 
 	public SugerenciasRiesgoResponse sugerir(Long faseId, Long usuarioId) {
@@ -158,8 +163,10 @@ public class SugerenciaRiesgoService {
 
 			List<String> leidos = new ArrayList<>();
 			List<CuestionarioOmitido> omitidos = new ArrayList<>();
+			// Primero las preguntas aprobadas de la 3.1 (V48), que ya pasaron por un revisor; después los archivos.
 			List<SolicitudSugerenciasRiesgo.Cuestionario> cuestionarios =
-					leerCuestionarios(proyectoId, enmascarador, leidos, omitidos);
+					new ArrayList<>(preguntasAprobadas(faseIdPorCodigo.get("3.1"), enmascarador, leidos));
+			cuestionarios.addAll(leerCuestionarios(proyectoId, enmascarador, leidos, omitidos));
 
 			ContextoDelProyecto.Contexto adicional = contextoDelProyecto.armar(proyecto, fases, enmascarador, false);
 
@@ -204,6 +211,33 @@ public class SugerenciaRiesgoService {
 		} finally {
 			consultasEnCurso.soltar(faseId);
 		}
+	}
+
+	/**
+	 * Las preguntas <b>aprobadas</b> del cuestionario de la 3.1 (V48, B4), una entrada por ciclo, numeradas y
+	 * enmascaradas. Las pendientes y las rechazadas no van: todavía no pasaron por un revisor. Viajan como un cuestionario
+	 * más, así que el contrato con el servicio de IA no cambia.
+	 */
+	private List<SolicitudSugerenciasRiesgo.Cuestionario> preguntasAprobadas(
+			Long fase31, Enmascarador enmascarador, List<String> leidos) {
+		if (fase31 == null) {
+			return List.of();
+		}
+		Map<String, List<String>> porCiclo = new LinkedHashMap<>();
+		preguntaCuestionarioRepository.findByFaseIdAndEstadoOrderByCreadoEnAscIdAsc(fase31, EstadoPregunta.APROBADA)
+				.forEach(p -> porCiclo.computeIfAbsent(p.getCicloNombre(), c -> new ArrayList<>()).add(p.getTexto()));
+		List<SolicitudSugerenciasRiesgo.Cuestionario> resultado = new ArrayList<>();
+		porCiclo.forEach((ciclo, textos) -> {
+			StringBuilder texto = new StringBuilder();
+			for (int i = 0; i < textos.size(); i++) {
+				texto.append(i + 1).append(". ").append(textos.get(i)).append('\n');
+			}
+			String nombre = "Preguntas aprobadas de " + ciclo;
+			resultado.add(new SolicitudSugerenciasRiesgo.Cuestionario(
+					enmascarador.enmascarar(nombre), enmascarador.enmascarar(texto.toString().strip())));
+			leidos.add(nombre + " (" + textos.size() + ")");
+		});
+		return resultado;
 	}
 
 	/**
