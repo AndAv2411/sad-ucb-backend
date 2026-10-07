@@ -6,9 +6,13 @@ import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.NotaNoEncontradaException;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.nota.dto.CambioDeNotaRequest;
+import bo.edu.ucb.saducb.modules.nota.dto.NotaEventoResponse;
 import bo.edu.ucb.saducb.modules.nota.dto.NotaRequest;
 import bo.edu.ucb.saducb.modules.nota.dto.NotaResponse;
+import bo.edu.ucb.saducb.modules.nota.entity.NotaEvento;
 import bo.edu.ucb.saducb.modules.nota.entity.NotaSubfase;
+import bo.edu.ucb.saducb.modules.nota.repository.NotaEventoRepository;
 import bo.edu.ucb.saducb.modules.nota.repository.NotaSubfaseRepository;
 import bo.edu.ucb.saducb.modules.notificacion.service.NotificacionService;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
@@ -21,6 +25,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +52,9 @@ import org.springframework.transaction.annotation.Transactional;
  *       pasan a «En proceso» (no pasan por {@code FaseService}).
  *   <li>Avisos a la campana: a quien la recibe, cuando se la mandan; a quien la escribió, cuando el otro la marca como
  *       lista. Nunca a uno mismo.
+ *   <li><b>Devolver y reasignar</b> (V51, decisión del autor del 2026-10-06): quien la escribió la devuelve cuando el otro
+ *       la marcó como lista (vuelve a «Pendiente», motivo obligatorio) o la pasa a otro miembro (motivo opcional). Quien
+ *       la recibe no la rechaza: si no le corresponde, se lo dice con una nota. Cada vuelta queda en {@code nota_evento}.
  * </ul>
  */
 @Service
@@ -56,6 +64,7 @@ public class NotaSubfaseService {
 	static final int LARGO_EN_AVISO = 120;
 
 	private final NotaSubfaseRepository notaRepository;
+	private final NotaEventoRepository eventoRepository;
 	private final FaseRepository faseRepository;
 	private final ProyectoRepository proyectoRepository;
 	private final ProyectoMiembroRepository proyectoMiembroRepository;
@@ -67,12 +76,14 @@ public class NotaSubfaseService {
 
 	public NotaSubfaseService(
 			NotaSubfaseRepository notaRepository,
+			NotaEventoRepository eventoRepository,
 			FaseRepository faseRepository,
 			ProyectoRepository proyectoRepository,
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			UsuarioRepository usuarioRepository,
 			NotificacionService notificacionService) {
 		this.notaRepository = notaRepository;
+		this.eventoRepository = eventoRepository;
 		this.faseRepository = faseRepository;
 		this.proyectoRepository = proyectoRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
@@ -86,20 +97,15 @@ public class NotaSubfaseService {
 		obtenerFase(faseId);
 		Long yo = usuarioAutenticado().getId();
 		List<NotaSubfase> notas = notaRepository.visiblesEnFase(faseId, yo);
-		Map<Long, String> nombres = nombres(notas.stream().flatMap(n -> Stream.of(n.getAutorId(), n.getDestinatarioId())));
-		return notas.stream().map(n -> NotaResponse.desde(n, nombres::get, yo)).toList();
+		Datos datos = datosDe(notas);
+		return notas.stream().map(n -> NotaResponse.desde(n, datos.nombres()::get, yo, datos.historial(n))).toList();
 	}
 
 	@Transactional
 	public NotaResponse crear(Long faseId, NotaRequest request) {
 		Fase fase = obtenerFase(faseId);
 		Usuario yo = usuarioAutenticado();
-		if (request.destinatarioId() == null) {
-			throw new CampoInvalidoException("destinatarioId", "elige para quién es la nota");
-		}
-		if (!proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(fase.getProyectoId(), request.destinatarioId())) {
-			throw new CampoInvalidoException("destinatarioId", "no es un miembro de este proyecto");
-		}
+		validarDestinatario(fase, request.destinatarioId());
 		FechasRazonables.validar("La fecha límite", request.fechaLimite());
 		NotaSubfase n = new NotaSubfase();
 		n.setFaseId(faseId);
@@ -168,6 +174,89 @@ public class NotaSubfaseService {
 	}
 
 	/**
+	 * Quien la escribió la **devuelve**: estaba lista y vuelve a «Pendiente», con un motivo obligatorio que ve quien la
+	 * tiene. Con {@code destinatarioId} distinto, además se la pasa a otra persona. No es para una nota personal: esa la
+	 * reabre uno mismo.
+	 */
+	@Transactional
+	public NotaResponse devolver(Long notaId, CambioDeNotaRequest request) {
+		Usuario yo = usuarioAutenticado();
+		NotaSubfase n = obtenerParaCambiar(notaId, yo, request, "devolverla");
+		if (n.getListaEn() == null) {
+			throw new CampoInvalidoException("nota", "solo se devuelve una tarea que se marcó como lista");
+		}
+		if (n.getDestinatarioId().equals(yo.getId())) {
+			throw new CampoInvalidoException("nota", "una nota personal no se devuelve: se reabre");
+		}
+		if (request.motivo() == null || request.motivo().isBlank()) {
+			throw new CampoInvalidoException("motivo", "escribe por qué la devuelves");
+		}
+		Long nuevo = request.destinatarioId() == null ? n.getDestinatarioId() : request.destinatarioId();
+		return cambiar(n, yo, NotaEvento.Tipo.DEVUELTA, nuevo, request.motivo().strip());
+	}
+
+	/** Quien la escribió la **reasigna** a otro miembro (o a sí mismo), con un motivo opcional. Vuelve a «Pendiente». */
+	@Transactional
+	public NotaResponse reasignar(Long notaId, CambioDeNotaRequest request) {
+		Usuario yo = usuarioAutenticado();
+		NotaSubfase n = obtenerParaCambiar(notaId, yo, request, "reasignarla");
+		if (request.destinatarioId() == null) {
+			throw new CampoInvalidoException("destinatarioId", "elige a quién se la pasas");
+		}
+		if (request.destinatarioId().equals(n.getDestinatarioId())) {
+			throw new CampoInvalidoException("destinatarioId", "ya es de esa persona");
+		}
+		String motivo = request.motivo() == null || request.motivo().isBlank() ? null : request.motivo().strip();
+		return cambiar(n, yo, NotaEvento.Tipo.REASIGNADA, request.destinatarioId(), motivo);
+	}
+
+	private NotaSubfase obtenerParaCambiar(Long notaId, Usuario yo, CambioDeNotaRequest request, String accion) {
+		NotaSubfase n = obtenerVisible(notaId, yo.getId());
+		exigir(n.getAutorId().equals(yo.getId()), "Solo quien escribió la tarea puede " + accion + ".");
+		if (request.version() != null && !Objects.equals(request.version(), n.getActualizadoEn())) {
+			throw new OptimisticLockingFailureException("La versión enviada para la nota " + notaId + " no coincide.");
+		}
+		return n;
+	}
+
+	/**
+	 * Devuelve o reasigna: vuelve a «Pendiente», los recordatorios empiezan de nuevo (para quien la tiene ahora), queda la
+	 * vuelta en el historial y se avisa. A la persona nueva se le dice qué le llegó; a la anterior, que ya no es suya
+	 * (deja de verla: la nota es privada entre quien la escribió y quien la tiene).
+	 */
+	private NotaResponse cambiar(NotaSubfase n, Usuario yo, NotaEvento.Tipo tipo, Long nuevo, String motivo) {
+		Fase fase = obtenerFase(n.getFaseId());
+		Long anterior = n.getDestinatarioId();
+		if (!nuevo.equals(anterior)) {
+			validarDestinatario(fase, nuevo);
+		}
+		n.setDestinatarioId(nuevo);
+		n.setListaEn(null);
+		n.setRecordadaAntesEn(null);
+		n.setRecordadaDiaEn(null);
+		notaRepository.saveAndFlush(n);
+		eventoRepository.save(new NotaEvento(n.getId(), tipo, motivo, anterior, nuevo, yo.getId()));
+		entityManager.refresh(n);
+
+		String tarea = "«" + recortar(n.getTexto()) + "»";
+		String conMotivo = motivo == null ? "" : ". Motivo: " + recortar(motivo);
+		Map<Long, String> nombres = nombres(Stream.of(anterior, nuevo));
+		if (nuevo.equals(anterior)) {
+			avisar(nuevo, fase, yo.getNombre() + " devolvió tu tarea " + tarea + " (sub-fase " + fase.getCodigo() + ")" + conMotivo);
+		} else {
+			if (!nuevo.equals(yo.getId())) {
+				avisar(nuevo, fase, yo.getNombre() + " te " + (tipo == NotaEvento.Tipo.DEVUELTA ? "devolvió y pasó" : "reasignó")
+						+ " una tarea en la sub-fase " + fase.getCodigo() + ": " + tarea + conMotivo);
+			}
+			if (!anterior.equals(yo.getId())) {
+				avisar(anterior, fase, yo.getNombre() + " reasignó a " + nombres.get(nuevo) + " la tarea " + tarea
+						+ " de la sub-fase " + fase.getCodigo() + ".");
+			}
+		}
+		return responder(n, yo.getId());
+	}
+
+	/**
 	 * «Mis tareas»: las abiertas que recibió quien pide, en todos sus proyectos (solo los que sigue integrando), primero
 	 * las que tienen fecha límite —la más cercana arriba— y después las demás, de la más vieja a la más nueva.
 	 */
@@ -183,7 +272,7 @@ public class NotaSubfaseService {
 				.stream()
 				.filter(p -> proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(p.getId(), yo))
 				.collect(Collectors.toMap(Proyecto::getId, Function.identity()));
-		Map<Long, String> nombres = nombres(notas.stream().flatMap(n -> Stream.of(n.getAutorId(), n.getDestinatarioId())));
+		Datos datos = datosDe(notas);
 		return notas.stream()
 				.filter(n -> fases.containsKey(n.getFaseId()) && proyectos.containsKey(fases.get(n.getFaseId()).getProyectoId()))
 				.sorted(Comparator.comparing(NotaSubfase::getFechaLimite, Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
@@ -192,7 +281,8 @@ public class NotaSubfaseService {
 				.map(n -> {
 					Fase f = fases.get(n.getFaseId());
 					Proyecto p = proyectos.get(f.getProyectoId());
-					return NotaResponse.desde(n, nombres::get, yo, p.getId(), p.getNombre(), f.getCodigo(), f.getNombre());
+					return NotaResponse.desde(
+							n, datos.nombres()::get, yo, datos.historial(n), p.getId(), p.getNombre(), f.getCodigo(), f.getNombre());
 				})
 				.toList();
 	}
@@ -205,8 +295,39 @@ public class NotaSubfaseService {
 	}
 
 	private NotaResponse responder(NotaSubfase n, Long yo) {
-		Map<Long, String> nombres = nombres(Stream.of(n.getAutorId(), n.getDestinatarioId()));
-		return NotaResponse.desde(n, nombres::get, yo);
+		Datos datos = datosDe(List.of(n));
+		return NotaResponse.desde(n, datos.nombres()::get, yo, datos.historial(n));
+	}
+
+	/** Los nombres y el historial de varias notas, con una consulta para cada cosa (no una por nota). */
+	private record Datos(Map<Long, String> nombres, Map<Long, List<NotaEventoResponse>> historiales) {
+
+		List<NotaEventoResponse> historial(NotaSubfase n) {
+			return historiales.getOrDefault(n.getId(), List.of());
+		}
+	}
+
+	private Datos datosDe(Collection<NotaSubfase> notas) {
+		List<Long> ids = notas.stream().map(NotaSubfase::getId).toList();
+		List<NotaEvento> eventos = ids.isEmpty() ? List.of() : eventoRepository.findByNotaIdInOrderByCreadoEnAscIdAsc(ids);
+		Map<Long, String> nombres = nombres(Stream.concat(
+				notas.stream().flatMap(n -> Stream.of(n.getAutorId(), n.getDestinatarioId())),
+				eventos.stream().flatMap(e -> Stream.of(e.getDeId(), e.getAId(), e.getActorId()))));
+		Map<Long, List<NotaEventoResponse>> historiales = eventos.stream()
+				.collect(Collectors.groupingBy(
+						NotaEvento::getNotaId,
+						Collectors.mapping(e -> NotaEventoResponse.desde(e, nombres::get), Collectors.toList())));
+		return new Datos(nombres, historiales);
+	}
+
+	/** Un miembro del proyecto (o uno mismo): si no, 400 nombrando el campo. */
+	private void validarDestinatario(Fase fase, Long destinatarioId) {
+		if (destinatarioId == null) {
+			throw new CampoInvalidoException("destinatarioId", "elige para quién es la nota");
+		}
+		if (!proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(fase.getProyectoId(), destinatarioId)) {
+			throw new CampoInvalidoException("destinatarioId", "no es un miembro de este proyecto");
+		}
 	}
 
 	private void avisar(Long usuarioId, Fase fase, String mensaje) {

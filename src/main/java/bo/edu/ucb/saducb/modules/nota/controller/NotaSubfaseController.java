@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.nota.controller;
 
+import bo.edu.ucb.saducb.modules.nota.dto.CambioDeNotaRequest;
 import bo.edu.ucb.saducb.modules.nota.dto.NotaRequest;
 import bo.edu.ucb.saducb.modules.nota.dto.NotaResponse;
 import bo.edu.ucb.saducb.modules.nota.service.NotaSubfaseService;
@@ -81,6 +82,24 @@ public class NotaSubfaseController {
 	@Operation(summary = "Reabrirla (solo quien la recibió)")
 	public NotaResponse reabrir(@PathVariable Long id) {
 		return notaService.marcarLista(id, false);
+	}
+
+	@PostMapping("/api/v1/notas/{id}/devolver")
+	@Operation(
+			summary = "Devolver una tarea marcada como lista (solo quien la escribió)",
+			description = "Body {motivo, destinatarioId?, version}. Vuelve a «Pendiente»; el motivo es obligatorio. Con "
+					+ "destinatarioId distinto, además la pasa a esa persona. 400 si no estaba lista o es una nota personal.")
+	public NotaResponse devolver(@PathVariable Long id, @Valid @RequestBody CambioDeNotaRequest request) {
+		return notaService.devolver(id, request);
+	}
+
+	@PostMapping("/api/v1/notas/{id}/reasignar")
+	@Operation(
+			summary = "Reasignar una tarea a otro miembro (solo quien la escribió)",
+			description = "Body {destinatarioId, motivo?, version}. Vuelve a «Pendiente» para la persona nueva; la anterior "
+					+ "deja de verla. Avisa a las dos.")
+	public NotaResponse reasignar(@PathVariable Long id, @Valid @RequestBody CambioDeNotaRequest request) {
+		return notaService.reasignar(id, request);
 	}
 
 	@GetMapping("/api/v1/notas/mias")

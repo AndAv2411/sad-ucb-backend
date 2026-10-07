@@ -63,7 +63,8 @@ class NotaSubfaseControllerTest {
 	private bo.edu.ucb.saducb.modules.nota.service.RecordatoriosDeNotas recordatorios;
 
 	/** Ana creó el proyecto (SENIOR); Bruno es GERENTE y Carla SOCIA; Bruno tiene su id para ser destinatario. */
-	private record Escenario(Map<String, Long> fases, String ana, Long anaId, String bruno, Long brunoId, String carla) {
+	private record Escenario(
+			Map<String, Long> fases, String ana, Long anaId, String bruno, Long brunoId, String carla, Long carlaId) {
 	}
 
 	private Usuario crearUsuario(String nombre, RolSistema rol) {
@@ -109,7 +110,7 @@ class NotaSubfaseControllerTest {
 		}
 		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
 				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
-		return new Escenario(fases, tokenAna, ana.getId(), token(bruno), bruno.getId(), token(carla));
+		return new Escenario(fases, tokenAna, ana.getId(), token(bruno), bruno.getId(), token(carla), carla.getId());
 	}
 
 	private ResultActions escribir(String token, Long faseId, Long para, String texto, String fecha) throws Exception {
@@ -396,6 +397,132 @@ class NotaSubfaseControllerTest {
 		// Quien la escribió y sigue en el proyecto, sí.
 		mockMvc.perform(delete("/api/v1/notas/" + n[0]).header("Authorization", "Bearer " + e.ana()))
 				.andExpect(status().isNoContent());
+	}
+
+	// --- Devolver y reasignar (V51) ------------------------------------------------------------------------------
+
+	private ResultActions cambiar(String token, String accion, String id, String cuerpo) throws Exception {
+		return mockMvc.perform(post("/api/v1/notas/" + id + "/" + accion)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(cuerpo));
+	}
+
+	private String versionDe(String token, Long faseId, String id) throws Exception {
+		String lista = listar(token, faseId).andReturn().getResponse().getContentAsString();
+		List<String> versiones = JsonPath.read(lista, "$[?(@.id == " + id + ")].version");
+		return versiones.get(0);
+	}
+
+	@Test
+	void quienLaEscribioDevuelveUnaTareaListaConMotivoYQuienLaTieneSeEntera() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase = e.fases().get("1.1");
+		String[] n = nota(e.ana(), fase, e.brunoId(), "Completar el marco regulatorio", null);
+		// Abierta todavía: no hay nada que devolver.
+		cambiar(e.ana(), "devolver", n[0], "{\"motivo\":\"Falta la ASFI\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("marcó como lista")));
+		mockMvc.perform(post("/api/v1/notas/" + n[0] + "/lista").header("Authorization", "Bearer " + e.bruno()))
+				.andExpect(status().isOk());
+
+		cambiar(e.ana(), "devolver", n[0], "{\"motivo\":\"  \"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("motivo")));
+		cambiar(e.bruno(), "devolver", n[0], "{\"motivo\":\"No\"}").andExpect(status().isForbidden());
+
+		cambiar(e.ana(), "devolver", n[0], "{\"motivo\":\"Falta la circular de la ASFI\",\"version\":\"" + versionDe(e.ana(), fase, n[0]) + "\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.lista").value(false))
+				.andExpect(jsonPath("$.destinatarioNombre").value("Bruno Gerente"))
+				.andExpect(jsonPath("$.historial.length()").value(1))
+				.andExpect(jsonPath("$.historial[0].tipo").value("DEVUELTA"))
+				.andExpect(jsonPath("$.historial[0].motivo").value("Falta la circular de la ASFI"))
+				.andExpect(jsonPath("$.historial[0].actorNombre").value("Ana Quispe"));
+		assertThat(avisos(e.bruno())).contains(
+				"Ana Quispe devolvió tu tarea «Completar el marco regulatorio» (sub-fase 1.1). Motivo: Falta la circular de la ASFI");
+		// Vuelve a estar en «Mis tareas» de Bruno, con su historial.
+		mockMvc.perform(get("/api/v1/notas/mias").header("Authorization", "Bearer " + e.bruno()))
+				.andExpect(jsonPath("$[0].historial[0].motivo").value("Falta la circular de la ASFI"));
+	}
+
+	@Test
+	void unaNotaPersonalNoSeDevuelve() throws Exception {
+		Escenario e = armarEscenario();
+		String[] n = nota(e.ana(), e.fases().get("1.2"), e.anaId(), "Leer la NIA 315", null);
+		mockMvc.perform(post("/api/v1/notas/" + n[0] + "/lista").header("Authorization", "Bearer " + e.ana()))
+				.andExpect(status().isOk());
+		cambiar(e.ana(), "devolver", n[0], "{\"motivo\":\"Otra vez\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("se reabre")));
+	}
+
+	/** Devolverla y pasarla a otra persona de una vez: la anterior deja de verla. */
+	@Test
+	void devolverYPasarlaAOtraPersona() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase = e.fases().get("4.1");
+		String[] n = nota(e.ana(), fase, e.brunoId(), "Revisar la materialidad", null);
+		mockMvc.perform(post("/api/v1/notas/" + n[0] + "/lista").header("Authorization", "Bearer " + e.bruno()))
+				.andExpect(status().isOk());
+		cambiar(e.ana(), "devolver", n[0], "{\"motivo\":\"Mejor la ve Carla\",\"destinatarioId\":" + e.carlaId() + "}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.destinatarioNombre").value("Carla Socia"))
+				.andExpect(jsonPath("$.lista").value(false));
+		listar(e.bruno(), fase).andExpect(jsonPath("$.length()").value(0));
+		listar(e.carla(), fase).andExpect(jsonPath("$.length()").value(1));
+		assertThat(avisos(e.carla())).contains("Ana Quispe te devolvió y pasó una tarea en la sub-fase 4.1: «Revisar la materialidad». Motivo: Mejor la ve Carla");
+		assertThat(avisos(e.bruno())).contains("Ana Quispe reasignó a Carla Socia la tarea «Revisar la materialidad» de la sub-fase 4.1.");
+	}
+
+	@Test
+	void reasignarPasaLaTareaYLaAnteriorDejaDeVerla() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase = e.fases().get("2.1");
+		String[] n = nota(e.ana(), fase, e.brunoId(), "Definir el alcance", null);
+
+		cambiar(e.bruno(), "reasignar", n[0], "{\"destinatarioId\":" + e.carlaId() + "}").andExpect(status().isForbidden());
+		cambiar(e.ana(), "reasignar", n[0], "{\"destinatarioId\":" + e.brunoId() + "}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("ya es de esa persona")));
+		Long ajeno = crearUsuario("Alguien de afuera", RolSistema.USUARIO).getId();
+		cambiar(e.ana(), "reasignar", n[0], "{\"destinatarioId\":" + ajeno + "}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("no es un miembro")));
+		cambiar(e.ana(), "reasignar", n[0], "{}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("destinatarioId")));
+
+		cambiar(e.ana(), "reasignar", n[0], "{\"destinatarioId\":" + e.carlaId() + ",\"motivo\":\"Bruno está con la 4.3\",\"version\":\"" + n[1] + "\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.destinatarioNombre").value("Carla Socia"))
+				.andExpect(jsonPath("$.historial[0].tipo").value("REASIGNADA"))
+				.andExpect(jsonPath("$.historial[0].deNombre").value("Bruno Gerente"))
+				.andExpect(jsonPath("$.historial[0].aNombre").value("Carla Socia"));
+		// La versión cambió: con la vieja, 409.
+		cambiar(e.ana(), "reasignar", n[0], "{\"destinatarioId\":" + e.brunoId() + ",\"version\":\"" + n[1] + "\"}")
+				.andExpect(status().isConflict());
+
+		listar(e.bruno(), fase).andExpect(jsonPath("$.length()").value(0));
+		mockMvc.perform(post("/api/v1/notas/" + n[0] + "/lista").header("Authorization", "Bearer " + e.bruno()))
+				.andExpect(status().isNotFound());
+		listar(e.carla(), fase).andExpect(jsonPath("$[0].paraMi").value(true));
+		assertThat(avisos(e.carla())).contains("Ana Quispe te reasignó una tarea en la sub-fase 2.1: «Definir el alcance». Motivo: Bruno está con la 4.3");
+		assertThat(avisos(e.bruno())).contains("Ana Quispe reasignó a Carla Socia la tarea «Definir el alcance» de la sub-fase 2.1.");
+	}
+
+	/** Los recordatorios empiezan de nuevo para la persona nueva, aunque la anterior ya los hubiera recibido. */
+	@Test
+	void alReasignarLosRecordatoriosEmpiezanDeNuevo() throws Exception {
+		Escenario e = armarEscenario();
+		String hoy = bo.edu.ucb.saducb.common.FechasRazonables.hoy().toString();
+		String[] n = nota(e.ana(), e.fases().get("1.1"), e.brunoId(), "Cerrar el entorno", hoy);
+		abrirLaAplicacion(e.bruno());
+		assertThat(veces(avisos(e.bruno()), "«Cerrar el entorno» vence hoy")).isEqualTo(1);
+
+		cambiar(e.ana(), "reasignar", n[0], "{\"destinatarioId\":" + e.carlaId() + "}").andExpect(status().isOk());
+		abrirLaAplicacion(e.carla());
+		assertThat(veces(avisos(e.carla()), "«Cerrar el entorno» vence hoy")).isEqualTo(1);
 	}
 
 	@Test

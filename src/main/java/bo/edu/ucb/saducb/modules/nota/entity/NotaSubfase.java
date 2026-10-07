@@ -33,7 +33,8 @@ public class NotaSubfase {
 	@Column(name = "autor_id", nullable = false, updatable = false)
 	private Long autorId;
 
-	@Column(name = "destinatario_id", nullable = false, updatable = false)
+	/** Cambia al reasignar (V51); la nota sigue siendo privada entre quien la escribió y quien la tiene ahora. */
+	@Column(name = "destinatario_id", nullable = false)
 	private Long destinatarioId;
 
 	@Column(name = "texto", nullable = false)

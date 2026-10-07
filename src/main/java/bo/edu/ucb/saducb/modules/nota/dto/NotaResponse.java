@@ -3,6 +3,7 @@ package bo.edu.ucb.saducb.modules.nota.dto;
 import bo.edu.ucb.saducb.modules.nota.entity.NotaSubfase;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.function.Function;
 
 /**
@@ -14,6 +15,8 @@ import java.util.function.Function;
  *
  * <p>{@code proyectoId}, {@code proyectoNombre}, {@code faseCodigo} y {@code faseNombre} solo vienen en «Mis tareas»
  * ({@code GET /notas/mias}), que junta notas de varias sub-fases; en la lista de una sub-fase van en {@code null}.
+ *
+ * <p>{@code historial} (V51): las veces que se devolvió o se reasignó, de la más vieja a la más nueva.
  */
 public record NotaResponse(
 		Long id,
@@ -33,16 +36,19 @@ public record NotaResponse(
 		Long proyectoId,
 		String proyectoNombre,
 		String faseCodigo,
-		String faseNombre) {
+		String faseNombre,
+		List<NotaEventoResponse> historial) {
 
-	public static NotaResponse desde(NotaSubfase n, Function<Long, String> nombreDe, Long yo) {
-		return desde(n, nombreDe, yo, null, null, null, null);
+	public static NotaResponse desde(
+			NotaSubfase n, Function<Long, String> nombreDe, Long yo, List<NotaEventoResponse> historial) {
+		return desde(n, nombreDe, yo, historial, null, null, null, null);
 	}
 
 	public static NotaResponse desde(
 			NotaSubfase n,
 			Function<Long, String> nombreDe,
 			Long yo,
+			List<NotaEventoResponse> historial,
 			Long proyectoId,
 			String proyectoNombre,
 			String faseCodigo,
@@ -65,6 +71,7 @@ public record NotaResponse(
 				proyectoId,
 				proyectoNombre,
 				faseCodigo,
-				faseNombre);
+				faseNombre,
+				historial);
 	}
 }
