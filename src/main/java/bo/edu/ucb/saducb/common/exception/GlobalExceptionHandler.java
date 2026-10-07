@@ -226,6 +226,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Riesgo no encontrado", ex.getMessage());
 	}
 
+	@ExceptionHandler(NotaNoEncontradaException.class)
+	public ProblemDetail manejarNotaNoEncontrada(NotaNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Nota no encontrada", ex.getMessage());
+	}
+
 	@ExceptionHandler(PreguntaNoEncontradaException.class)
 	public ProblemDetail manejarPreguntaNoEncontrada(PreguntaNoEncontradaException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Pregunta no encontrada", ex.getMessage());

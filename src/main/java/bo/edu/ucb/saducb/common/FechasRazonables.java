@@ -27,6 +27,11 @@ public final class FechasRazonables {
 
 	private FechasRazonables() {}
 
+	/** Hoy en Bolivia: la fecha de calendario con la que se comparan las de la base, sin importar la zona del servidor. */
+	public static LocalDate hoy() {
+		return LocalDate.now(BOLIVIA);
+	}
+
 	public static LocalDate techo() {
 		return LocalDate.now(BOLIVIA).plusYears(ANIOS_HACIA_ADELANTE);
 	}

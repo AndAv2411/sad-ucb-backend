@@ -41,6 +41,22 @@ public class NotificacionService {
 		notificacionRepository.save(notificacion);
 	}
 
+	/**
+	 * Un aviso que no viene de una persona sino del sistema (V50: los recordatorios de las notas): sin actor, aunque se
+	 * genere durante la petición de alguien. Si no, el recordatorio aparecería como mandado por uno mismo.
+	 */
+	@Transactional
+	public void notificarDelSistema(Long usuarioId, Long proyectoId, Long faseId, String mensaje) {
+		Notificacion notificacion = new Notificacion();
+		notificacion.setUsuarioId(usuarioId);
+		notificacion.setProyectoId(proyectoId);
+		notificacion.setFaseId(faseId);
+		notificacion.setMensaje(mensaje);
+		notificacion.setActorId(null);
+		notificacion.setLeido(false);
+		notificacionRepository.save(notificacion);
+	}
+
 	/** Con el nombre de quien hizo cada acción: una sola consulta por página, no una por notificación. */
 	public Page<NotificacionResponse> listarPropias(Long usuarioId, Pageable pageable) {
 		Page<Notificacion> pagina = notificacionRepository.findByUsuarioIdOrderByCreadoEnDesc(usuarioId, pageable);

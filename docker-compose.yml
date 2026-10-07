@@ -15,5 +15,14 @@ services:
       timeout: 5s
       retries: 10
 
+  # Editor de flujogramas de la 3.2 (B4b, 2026-10-06): draw.io servido en local, sin salir a internet. El frontend lo
+  # embebe en un iframe (VITE_DRAWIO_URL) y guarda cada diagrama como PNG con el diagrama adentro. No guarda nada: el
+  # contenedor no tiene volumen.
+  drawio:
+    image: jgraph/drawio:32.2.0  # versión fija: la misma que se probó (2026-10-06)
+    ports:
+      - "8090:8080"
+    restart: unless-stopped
+
 volumes:
   sad_ucb_db_data:
