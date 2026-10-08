@@ -26,6 +26,11 @@ public record SugerenciasProcedimientoResponse(
 			String riesgoDescripcion,
 			/** El ciclo del riesgo (V35): el procedimiento aceptado cae en el mismo grupo del programa. */
 			Long cicloId,
+			/**
+			 * Para un riesgo sin ciclo, la cuenta que propuso la IA (V52); null con ciclo o si no la dio, y entonces
+			 * hay que escribirla antes de aceptar.
+			 */
+			String cuenta,
 			String procedimiento,
 			List<Asercion> aserciones,
 			String referenciaNia,

@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.mpa.service;
 
+import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
 import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
 import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -516,7 +518,7 @@ public class MpaBorradorGenerator {
 
 	/**
 	 * El programa de auditoría de 5.3 (2026-09-29): la respuesta del auditor a los riesgos valorados (NIA 330),
-	 * agrupado por ciclo como en la pantalla, y los procedimientos sin ciclo al final.
+	 * agrupado como en la pantalla: primero los ciclos, después las cuentas (V52) y al final los que no tienen ninguno.
 	 */
 	private void programaDeAuditoria(XWPFDocument doc, MpaBorradorDatos datos) {
 		seccion(doc, "7. Planificación detallada: programa de auditoría");
@@ -527,15 +529,21 @@ public class MpaBorradorGenerator {
 		}
 		parrafo(doc, "Cada procedimiento responde a un riesgo evaluado en la sección 6: el programa es la respuesta "
 				+ "del auditor a esos riesgos (NIA 330).");
-		Map<String, List<ProcedimientoResponse>> porCiclo = new LinkedHashMap<>();
+		// Una cuenta escrita de dos formas («Clientes» y «clientes») es un solo grupo, con el título de la primera.
+		Map<String, String> tituloPorClave = new LinkedHashMap<>();
+		Map<String, List<ProcedimientoResponse>> porGrupo = new LinkedHashMap<>();
 		procedimientos.stream()
-				.sorted((a, b) -> a.cicloNombre() == null ? (b.cicloNombre() == null ? 0 : 1)
-						: b.cicloNombre() == null ? -1 : a.cicloNombre().compareToIgnoreCase(b.cicloNombre()))
-				.forEach(p -> porCiclo.computeIfAbsent(
-						p.cicloNombre() == null ? "Sin ciclo asignado" : "Ciclo: " + p.cicloNombre(), k -> new ArrayList<>())
-						.add(p));
-		for (Map.Entry<String, List<ProcedimientoResponse>> grupo : porCiclo.entrySet()) {
-			subseccion(doc, grupo.getKey());
+				.sorted(Comparator.comparingInt(MpaBorradorGenerator::ordenDeGrupo)
+						.thenComparing(p -> NombreComparable.de(p.cicloNombre() != null ? p.cicloNombre() : p.cuenta())))
+				.forEach(p -> {
+					String clave = ordenDeGrupo(p) + ":" + NombreComparable.de(p.cicloNombre() != null ? p.cicloNombre() : p.cuenta());
+					tituloPorClave.putIfAbsent(clave, p.cicloNombre() != null
+							? "Ciclo: " + p.cicloNombre()
+							: p.cuenta() != null ? "Cuenta: " + p.cuenta() : "Sin ciclo ni cuenta");
+					porGrupo.computeIfAbsent(clave, k -> new ArrayList<>()).add(p);
+				});
+		for (Map.Entry<String, List<ProcedimientoResponse>> grupo : porGrupo.entrySet()) {
+			subseccion(doc, tituloPorClave.get(grupo.getKey()));
 			XWPFTable tabla = tablaConEncabezado(doc, new int[] {24, 38, 13, 15, 10},
 					"Riesgo", "Procedimiento", "Aserciones", "Responsable", "Ref. P/T");
 			for (ProcedimientoResponse p : grupo.getValue()) {
@@ -554,6 +562,11 @@ public class MpaBorradorGenerator {
 				.filter(ProcedimientoResponse::sugeridoPorIa)
 				.map(p -> new String[] {p.procedimiento(), p.justificacionAceptacion()})
 				.toList());
+	}
+
+	/** Ciclos primero, después cuentas, y al final los que no tienen ninguno (V52). */
+	private static int ordenDeGrupo(ProcedimientoResponse p) {
+		return p.cicloNombre() != null ? 0 : p.cuenta() != null ? 1 : 2;
 	}
 
 	/** "Alto / Moderado → Alto (RD Bajo)", o "(pendiente)" mientras el riesgo no esté valorado del todo. */

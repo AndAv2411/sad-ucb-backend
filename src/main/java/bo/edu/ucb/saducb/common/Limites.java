@@ -18,5 +18,8 @@ public final class Limites {
 	/** Tope de los campos de texto libre respaldados por columnas {@code TEXT}. */
 	public static final int MAX_TEXTO_LARGO = 5000;
 
+	/** La cuenta de un procedimiento del programa (5.3, V52): {@code procedimiento_auditoria.cuenta}. */
+	public static final int MAX_CUENTA_PROCEDIMIENTO = 200;
+
 	private Limites() {}
 }

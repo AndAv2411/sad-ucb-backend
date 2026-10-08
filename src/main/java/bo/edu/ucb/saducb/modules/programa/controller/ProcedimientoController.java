@@ -49,8 +49,10 @@ public class ProcedimientoController {
 	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
 	@Operation(
 			summary = "Agregar un procedimiento",
-			description = "riesgoId y cicloId tienen que ser del mismo proyecto (400 si no); responsable es texto (equipo de 2.1 o miembro). Con "
-					+ "sugeridoPorIa=true, justificacionAceptacion es obligatoria (al menos 10 caracteres).")
+			description = "Va en un ciclo (cicloId) o en una cuenta (texto), exactamente uno (V52): sin ninguno, 400 en cicloId; "
+					+ "con los dos, 400 en cuenta. riesgoId y cicloId tienen que ser del mismo proyecto (400 si no); responsable es "
+					+ "texto (equipo de 2.1 o miembro). Con sugeridoPorIa=true, justificacionAceptacion es obligatoria (al menos 10 "
+					+ "caracteres).")
 	public ProcedimientoResponse crear(@PathVariable Long id, @Valid @RequestBody ProcedimientoRequest request) {
 		return procedimientoService.crear(id, request);
 	}

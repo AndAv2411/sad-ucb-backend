@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -167,6 +168,44 @@ class SugerenciaProcedimientoIaTest {
 		assertThat(enviado).contains("\"contexto\"").doesNotContain("Illimani");
 	}
 
+	// Ciclo o cuenta (V52): la sugerencia de un riesgo con ciclo va en ese ciclo y no trae cuenta, aunque la IA la dé;
+	// la de un riesgo sin ciclo trae la cuenta que propuso la IA, restituida.
+	@Test
+	void laCuentaSoloVieneParaUnRiesgoSinCiclo() throws Exception {
+		Escenario e = armar();
+		String ciclo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Ventas y cobranzas\"}"))
+				.andReturn().getResponse().getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(ciclo, "$.id")).longValue();
+		String conCiclo = mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"descripcion\":\"Cartera incobrable\",\"impacto\":5,\"probabilidad\":5,\"cicloId\":%d}"
+								.formatted(cicloId)))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long riesgoConCiclo = ((Number) JsonPath.read(conCiclo, "$.id")).longValue();
+		Long riesgoSinCiclo = crearRiesgo(e, "Provisiones subestimadas", 4, 4);
+
+		IA.responder(RUTA, 200, """
+				{"sugerencias": [
+				  {"riesgo_id": %d, "procedimiento": "Analizar la antigüedad de la cartera", "asercion": "VALORACION",
+				   "cuenta": "Clientes", "referencia_nia": null, "justificacion": null},
+				  {"riesgo_id": %d, "procedimiento": "Recalcular la provisión", "asercion": "VALORACION",
+				   "cuenta": "  Provisiones   de ENTIDAD_01 ", "referencia_nia": null, "justificacion": null}],
+				 "fragmentos": [], "modelo": "m", "prompt_usado": "p", "respuesta_modelo": {}}"""
+				.formatted(riesgoConCiclo, riesgoSinCiclo));
+
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugerencias[0].cicloId").value(cicloId))
+				.andExpect(jsonPath("$.sugerencias[0].cuenta").value(Matchers.nullValue()))
+				.andExpect(jsonPath("$.sugerencias[1].cicloId").value(Matchers.nullValue()))
+				.andExpect(jsonPath("$.sugerencias[1].cuenta").value("Provisiones de " + RAZON_SOCIAL));
+	}
+
 	// Sin riesgos en 4.3 no hay a qué responder: 409 legible, y no se consulta a la IA.
 	@Test
 	void sinRiesgosEvaluadosDevuelve409() throws Exception {
@@ -218,7 +257,7 @@ class SugerenciaProcedimientoIaTest {
 		mockMvc.perform(post("/api/v1/fases/" + e.fase("5.3") + "/procedimientos")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"procedimiento\":\"%s\",\"riesgoId\":%d}".formatted(texto, riesgoId)))
+						.content("{\"procedimiento\":\"%s\",\"riesgoId\":%d,\"cuenta\":\"Inventarios\"}".formatted(texto, riesgoId)))
 				.andExpect(status().isCreated());
 	}
 

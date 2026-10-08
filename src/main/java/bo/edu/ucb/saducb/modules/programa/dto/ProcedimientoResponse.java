@@ -16,6 +16,8 @@ public record ProcedimientoResponse(
 		String riesgoDescripcion,
 		Long cicloId,
 		String cicloNombre,
+		/** La cuenta, si no va en un ciclo (V52). Uno de los dos; los dos en null solo en los anteriores a V52 o si se borró el ciclo. */
+		String cuenta,
 		String procedimiento,
 		/** En el orden del enum; vacía si no se indicó ninguna. */
 		List<Asercion> aserciones,

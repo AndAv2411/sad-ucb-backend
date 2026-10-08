@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.programa.dto;
 
+import static bo.edu.ucb.saducb.common.Limites.MAX_CUENTA_PROCEDIMIENTO;
 import static bo.edu.ucb.saducb.common.Limites.MAX_TEXTO_LARGO;
 
 import bo.edu.ucb.saducb.modules.programa.entity.Asercion;
@@ -9,7 +10,9 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Alta y edición de un procedimiento del programa (5.3). Lo único obligatorio es el procedimiento en sí.
+ * Alta y edición de un procedimiento del programa (5.3). Obligatorios: el procedimiento en sí y **el ciclo o la
+ * cuenta, exactamente uno de los dos** (V52, B7 del Dr. Mendoza): sin ninguno, 400 en {@code cicloId}; con los dos,
+ * 400 en {@code cuenta}. La cuenta es texto libre.
  *
  * <p>{@code riesgoId} tiene que ser un riesgo de la 4.3 <b>del mismo proyecto</b>, {@code cicloId} un ciclo del
  * proyecto: si no, 400 nombrando el campo. {@code responsable} es texto libre (V34): la pantalla ofrece el equipo del
@@ -25,6 +28,7 @@ public record ProcedimientoRequest(
 		@NotBlank @Size(max = MAX_TEXTO_LARGO) String procedimiento,
 		Long riesgoId,
 		Long cicloId,
+		@Size(max = MAX_CUENTA_PROCEDIMIENTO) String cuenta,
 		List<Asercion> aserciones,
 		@Size(max = 260) String responsable,
 		@Size(max = 20) String referenciaPapelTrabajo,

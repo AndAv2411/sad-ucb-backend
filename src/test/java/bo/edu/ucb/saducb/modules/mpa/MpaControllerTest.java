@@ -319,7 +319,7 @@ class MpaControllerTest {
 				{"procedimiento":"Confirmación externa de saldos","riesgoId":%d,"cicloId":%d,"aserciones":["EXISTENCIA","CORTE"],\
 				"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505","sugeridoPorIa":true,\
 				"justificacionAceptacion":"Es la prueba que pide la NIA 505 para la cartera."}""".formatted(riesgoId, cicloId),
-				"{\"procedimiento\":\"Revisión analítica general\"}")) {
+				"{\"procedimiento\":\"Revisión analítica general\",\"cuenta\":\"Ingresos por ventas\"}")) {
 			mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.3") + "/procedimientos")
 							.header("Authorization", bearer)
 							.contentType(MediaType.APPLICATION_JSON)
@@ -333,7 +333,8 @@ class MpaControllerTest {
 
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("7. Planificación detallada: programa de auditoría");
-		assertThat(texto.indexOf("Ciclo: Ventas y cobranzas")).isLessThan(texto.indexOf("Sin ciclo asignado"));
+		// Primero los ciclos, después las cuentas (V52).
+		assertThat(texto.indexOf("Ciclo: Ventas y cobranzas")).isLessThan(texto.indexOf("Cuenta: Ingresos por ventas"));
 		assertThat(texto).contains("Confirmación externa de saldos", "Existencia", "C-1", "NIA 505", "Revisión analítica general");
 		assertThat(texto).contains(" IA  Ventas registradas sin respaldo", " IA  Confirmación externa de saldos");
 		assertThat(texto).contains("Riesgos sugeridos por la IA y aceptados por el equipo");

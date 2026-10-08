@@ -1,5 +1,8 @@
 package bo.edu.ucb.saducb.modules.programa.service;
 
+import static bo.edu.ucb.saducb.common.Limites.MAX_CUENTA_PROCEDIMIENTO;
+
+import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.BaseConocimientoVaciaException;
 import bo.edu.ucb.saducb.common.exception.ConsultaIaEnCursoException;
 import bo.edu.ucb.saducb.common.exception.SinRiesgosEvaluadosException;
@@ -154,6 +157,7 @@ public class SugerenciaProcedimientoService {
 							s.riesgoId(),
 							porId.get(s.riesgoId()).getDescripcion(),
 							porId.get(s.riesgoId()).getCicloId(),
+							cuentaDe(porId.get(s.riesgoId()), s.cuenta(), enmascarador),
 							enmascarador.restituir(s.procedimiento()),
 							asercion(s.asercion()) == null ? List.<Asercion>of() : List.of(asercion(s.asercion())),
 							s.referenciaNia(),
@@ -181,6 +185,18 @@ public class SugerenciaProcedimientoService {
 				.sorted(Comparator.<Riesgo>comparingLong(r -> cubiertos.getOrDefault(r.getId(), 0L))
 						.thenComparing(r -> r.getPuntuacion() == null ? 0 : r.getPuntuacion(), Comparator.reverseOrder()))
 				.toList();
+	}
+
+	/**
+	 * La cuenta que propuso la IA, solo si el riesgo no tiene ciclo: con ciclo, el procedimiento va en el del riesgo y
+	 * mandar las dos cosas daría 400 al aceptar. Restituida y recortada al largo de la columna.
+	 */
+	static String cuentaDe(Riesgo riesgo, String cuenta, Enmascarador enmascarador) {
+		if (riesgo.getCicloId() != null || cuenta == null || cuenta.isBlank()) {
+			return null;
+		}
+		String limpia = NombreComparable.limpio(enmascarador.restituir(cuenta));
+		return limpia.length() > MAX_CUENTA_PROCEDIMIENTO ? limpia.substring(0, MAX_CUENTA_PROCEDIMIENTO).strip() : limpia;
 	}
 
 	/** El de incorrección material si ya se valoró el control; si no, el inherente. */

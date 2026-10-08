@@ -89,12 +89,68 @@ class ProcedimientoControllerTest {
 				.andExpect(jsonPath("$.length()").value(1));
 	}
 
-	// Un procedimiento general, sin riesgo ni ciclo, también es válido: lo único obligatorio es el texto.
+	// Un procedimiento general, sin riesgo, también es válido: lo obligatorio es el texto y el ciclo o la cuenta.
 	@Test
-	void soloElProcedimientoEsObligatorio() throws Exception {
+	void obligatoriosElProcedimientoYElCicloOLaCuenta() throws Exception {
 		Escenario e = armar();
-		crear(e, "{\"procedimiento\":\"Revisión analítica general\"}").andExpect(status().isCreated());
-		crear(e, "{\"procedimiento\":\"   \"}").andExpect(status().isBadRequest());
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Revisión analítica general\"}").andExpect(status().isCreated());
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"   \"}").andExpect(status().isBadRequest());
+	}
+
+	// B7 del Dr. Mendoza (V52): cada procedimiento va en un ciclo o en una cuenta, exactamente uno de los dos.
+	@Test
+	void vaEnUnCicloOEnUnaCuentaNoEnLosDosNiEnNinguno() throws Exception {
+		Escenario e = armar();
+		Long cicloId = crearCiclo(e, "Compras y cuentas por pagar");
+
+		crear(e, "{\"procedimiento\":\"Sin ciclo ni cuenta\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("cicloId: elige el ciclo o escribe la cuenta del procedimiento"));
+		// Una cuenta en blanco es como no tenerla.
+		crear(e, "{\"procedimiento\":\"Cuenta en blanco\",\"cuenta\":\"   \"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("cicloId:")));
+		crear(e, "{\"procedimiento\":\"Los dos\",\"cicloId\":%d,\"cuenta\":\"Proveedores\"}".formatted(cicloId))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value("cuenta: va en un ciclo o en una cuenta, no en los dos"));
+		crear(e, "{\"procedimiento\":\"Muy larga\",\"cuenta\":\"%s\"}".formatted("x".repeat(201)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("cuenta:")));
+
+		// La cuenta se guarda sin espacios de más; el ciclo, en null.
+		String cuerpo = crear(e, "{\"procedimiento\":\"Circularizar proveedores\",\"cuenta\":\"  Cuentas   por pagar \"}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.cuenta").value("Cuentas por pagar"))
+				.andExpect(jsonPath("$.cicloId").value(Matchers.nullValue()))
+				.andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+		String version = JsonPath.read(cuerpo, "$.version");
+
+		// Al editar vale lo mismo: pasar de la cuenta al ciclo deja la cuenta vacía.
+		editar(e, id, "{\"procedimiento\":\"Circularizar proveedores\",\"version\":\"%s\"}".formatted(version))
+				.andExpect(status().isBadRequest());
+		editar(e, id, "{\"procedimiento\":\"Circularizar proveedores\",\"cicloId\":%d,\"version\":\"%s\"}".formatted(cicloId, version))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.cicloNombre").value("Compras y cuentas por pagar"))
+				.andExpect(jsonPath("$.cuenta").value(Matchers.nullValue()));
+	}
+
+	// Borrar el ciclo deja sus procedimientos sin ninguno de los dos (ON DELETE SET NULL): no da error, y para volver
+	// a guardarlos hay que asignarles uno.
+	@Test
+	void borrarElCicloDejaElProcedimientoSinCicloNiCuenta() throws Exception {
+		Escenario e = armar();
+		Long cicloId = crearCiclo(e, "Tesorería");
+		String cuerpo = crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"cicloId\":%d}".formatted(cicloId))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+		mockMvc.perform(delete("/api/v1/ciclos/" + cicloId).header("Authorization", bearer(e)))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", bearer(e)))
+				.andExpect(jsonPath("$[0].id").value(id))
+				.andExpect(jsonPath("$[0].cicloId").value(Matchers.nullValue()))
+				.andExpect(jsonPath("$[0].cuenta").value(Matchers.nullValue()));
 	}
 
 	// Sin esto, adivinar un id permitiría colgar un procedimiento de un riesgo ajeno y leer su descripción.
@@ -105,7 +161,7 @@ class ProcedimientoControllerTest {
 		Long riesgoAjeno = crearRiesgo(otro, "Riesgo de otro proyecto");
 		Long cicloAjeno = crearCiclo(otro, "Ciclo ajeno");
 
-		crear(e, "{\"procedimiento\":\"x x x\",\"riesgoId\":%d}".formatted(riesgoAjeno))
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"x x x\",\"riesgoId\":%d}".formatted(riesgoAjeno))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("riesgoId:")));
 		crear(e, "{\"procedimiento\":\"x x x\",\"cicloId\":%d}".formatted(cicloAjeno))
@@ -118,13 +174,13 @@ class ProcedimientoControllerTest {
 	@Test
 	void elResponsableEsTextoLibreConTope() throws Exception {
 		Escenario e = armar();
-		crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"Ana Pérez · Auditora externa\"}")
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"Ana Pérez · Auditora externa\"}")
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.responsable").value("Ana Pérez · Auditora externa"));
-		crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"   \"}")
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"   \"}")
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.responsable").value(Matchers.nullValue()));
-		crear(e, "{\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"%s\"}".formatted("x".repeat(261)))
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Arqueo de caja\",\"responsable\":\"%s\"}".formatted("x".repeat(261)))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("responsable:")));
 	}
@@ -138,7 +194,7 @@ class ProcedimientoControllerTest {
 			mockMvc.perform(post("/api/v1/fases/" + e.fase(otra) + "/procedimientos")
 							.header("Authorization", bearer(e))
 							.contentType(MediaType.APPLICATION_JSON)
-							.content("{\"procedimiento\":\"Algo\"}"))
+							.content("{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Algo\"}"))
 					.andExpect(status().isBadRequest());
 			mockMvc.perform(get("/api/v1/fases/" + e.fase(otra) + "/procedimientos").header("Authorization", bearer(e)))
 					.andExpect(status().isBadRequest());
@@ -149,12 +205,12 @@ class ProcedimientoControllerTest {
 	@Test
 	void aceptarUnaSugerenciaExigeJustificacionYLaMarcaQueda() throws Exception {
 		Escenario e = armar();
-		crear(e, "{\"procedimiento\":\"Prueba de corte\",\"sugeridoPorIa\":true}")
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Prueba de corte\",\"sugeridoPorIa\":true}")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(Matchers.startsWith("justificacionAceptacion:")));
 
 		String cuerpo = crear(e, """
-				{"procedimiento":"Prueba de corte","sugeridoPorIa":true,\
+				{"cuenta":"Caja y bancos","procedimiento":"Prueba de corte","sugeridoPorIa":true,\
 				"justificacionAceptacion":"El corte no tiene procedimiento formal según 3.1."}""")
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
@@ -164,7 +220,7 @@ class ProcedimientoControllerTest {
 		mockMvc.perform(put("/api/v1/procedimientos/" + id)
 						.header("Authorization", bearer(e))
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"procedimiento\":\"Prueba de corte de los últimos cinco días\",\"sugeridoPorIa\":false}"))
+						.content("{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Prueba de corte de los últimos cinco días\",\"sugeridoPorIa\":false}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
 				.andExpect(jsonPath("$.justificacionAceptacion").value("El corte no tiene procedimiento formal según 3.1."));
@@ -174,13 +230,13 @@ class ProcedimientoControllerTest {
 	@Test
 	void editarConVersionViejaDa409YNoEscribe() throws Exception {
 		Escenario e = armar();
-		String cuerpo = crear(e, "{\"procedimiento\":\"Original\"}").andReturn().getResponse().getContentAsString();
+		String cuerpo = crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Original\"}").andReturn().getResponse().getContentAsString();
 		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
 		String version = JsonPath.read(cuerpo, "$.version");
 
-		editar(e, id, "{\"procedimiento\":\"Primera edición\",\"version\":\"%s\"}".formatted(version))
+		editar(e, id, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Primera edición\",\"version\":\"%s\"}".formatted(version))
 				.andExpect(status().isOk());
-		editar(e, id, "{\"procedimiento\":\"Pisaría la primera\",\"version\":\"%s\"}".formatted(version))
+		editar(e, id, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Pisaría la primera\",\"version\":\"%s\"}".formatted(version))
 				.andExpect(status().isConflict());
 		mockMvc.perform(get("/api/v1/fases/" + e.fase("5.3") + "/procedimientos").header("Authorization", bearer(e)))
 				.andExpect(jsonPath("$[0].procedimiento").value("Primera edición"));
@@ -191,7 +247,7 @@ class ProcedimientoControllerTest {
 	void borrarElRiesgoDejaElProcedimientoSinVinculo() throws Exception {
 		Escenario e = armar();
 		Long riesgoId = crearRiesgo(e, "Riesgo que se va a borrar");
-		crear(e, "{\"procedimiento\":\"Sigue en el programa\",\"riesgoId\":%d}".formatted(riesgoId))
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Sigue en el programa\",\"riesgoId\":%d}".formatted(riesgoId))
 				.andExpect(status().isCreated());
 		mockMvc.perform(delete("/api/v1/riesgos/" + riesgoId).header("Authorization", bearer(e)))
 				.andExpect(status().isNoContent());
@@ -203,7 +259,7 @@ class ProcedimientoControllerTest {
 	@Test
 	void borrar() throws Exception {
 		Escenario e = armar();
-		String cuerpo = crear(e, "{\"procedimiento\":\"Se va\"}").andReturn().getResponse().getContentAsString();
+		String cuerpo = crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Se va\"}").andReturn().getResponse().getContentAsString();
 		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
 		mockMvc.perform(delete("/api/v1/procedimientos/" + id).header("Authorization", bearer(e)))
 				.andExpect(status().isNoContent());
@@ -214,7 +270,7 @@ class ProcedimientoControllerTest {
 	@Test
 	void noMiembroRecibe403EnTodo() throws Exception {
 		Escenario e = armar();
-		String cuerpo = crear(e, "{\"procedimiento\":\"Propio\"}").andReturn().getResponse().getContentAsString();
+		String cuerpo = crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Propio\"}").andReturn().getResponse().getContentAsString();
 		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
 		String ajeno = "Bearer " + token(crearUsuario().getEmail());
 
@@ -223,7 +279,7 @@ class ProcedimientoControllerTest {
 		mockMvc.perform(put("/api/v1/procedimientos/" + id)
 						.header("Authorization", ajeno)
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"procedimiento\":\"Ajeno\"}"))
+						.content("{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Ajeno\"}"))
 				.andExpect(status().isForbidden());
 		mockMvc.perform(delete("/api/v1/procedimientos/" + id).header("Authorization", ajeno))
 				.andExpect(status().isForbidden());

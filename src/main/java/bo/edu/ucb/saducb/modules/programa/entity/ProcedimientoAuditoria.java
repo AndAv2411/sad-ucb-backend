@@ -38,8 +38,13 @@ public class ProcedimientoAuditoria {
 	@Column(name = "riesgo_id")
 	private Long riesgoId;
 
+	/** El ciclo o la cuenta, uno de los dos (V52): la base impide los dos a la vez y el servicio exige uno. */
 	@Column(name = "ciclo_id")
 	private Long cicloId;
+
+	/** La cuenta que examina, como texto libre (V52), cuando el procedimiento no va en un ciclo. */
+	@Column(name = "cuenta", length = 200)
+	private String cuenta;
 
 	@Column(name = "procedimiento", nullable = false)
 	private String procedimiento;

@@ -160,6 +160,7 @@ class HttpIaClient implements IaClient {
 						((Number) s.get("riesgo_id")).longValue(),
 						(String) s.get("procedimiento"),
 						(String) s.get("asercion"),
+						(String) s.get("cuenta"),
 						(String) s.get("referencia_nia"),
 						(String) s.get("justificacion")));
 			}

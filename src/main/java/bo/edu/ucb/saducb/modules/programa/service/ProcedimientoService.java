@@ -1,5 +1,6 @@
 package bo.edu.ucb.saducb.modules.programa.service;
 
+import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.ProcedimientoNoEncontradoException;
@@ -117,6 +118,20 @@ public class ProcedimientoService {
 	}
 
 	/**
+	 * El ciclo o la cuenta, exactamente uno (V52). En blanco cuenta como sin cuenta. La base solo impide los dos a la
+	 * vez: «ninguno» lo rechaza esto, al crear y al editar.
+	 */
+	private static void validarCicloOCuenta(ProcedimientoRequest request) {
+		boolean conCuenta = vacioANull(request.cuenta()) != null;
+		if (request.cicloId() == null && !conCuenta) {
+			throw new CampoInvalidoException("cicloId", "elige el ciclo o escribe la cuenta del procedimiento");
+		}
+		if (request.cicloId() != null && conCuenta) {
+			throw new CampoInvalidoException("cuenta", "va en un ciclo o en una cuenta, no en los dos");
+		}
+	}
+
+	/**
 	 * El riesgo y el ciclo tienen que ser del mismo proyecto (el responsable es texto desde V34). Sin esto, cualquiera que adivine un id podría colgar un
 	 * procedimiento de un riesgo ajeno y leer su descripción en la respuesta.
 	 */
@@ -138,12 +153,14 @@ public class ProcedimientoService {
 				throw new CampoInvalidoException("cicloId", "no es un ciclo de este proyecto");
 			}
 		}
+		validarCicloOCuenta(request);
 	}
 
 	private static void copiarCampos(ProcedimientoAuditoria p, ProcedimientoRequest request) {
 		p.setProcedimiento(request.procedimiento().strip());
 		p.setRiesgoId(request.riesgoId());
 		p.setCicloId(request.cicloId());
+		p.setCuenta(NombreComparable.limpio(vacioANull(request.cuenta())));
 		p.getAserciones().clear();
 		if (request.aserciones() != null) {
 			request.aserciones().stream().filter(Objects::nonNull).forEach(p.getAserciones()::add);
@@ -167,6 +184,7 @@ public class ProcedimientoService {
 						riesgos.get(p.getRiesgoId()),
 						p.getCicloId(),
 						ciclos.get(p.getCicloId()),
+						p.getCuenta(),
 						p.getProcedimiento(),
 						p.getAserciones().stream().sorted().toList(),
 						p.getResponsable(),
