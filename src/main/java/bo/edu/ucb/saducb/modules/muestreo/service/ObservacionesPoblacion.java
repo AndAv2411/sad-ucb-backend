@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -37,10 +38,15 @@ public final class ObservacionesPoblacion {
 	 * (poblaciones anteriores) se dice «cliente» y «saldo», como siempre. Sin importe —un muestreo de atributos, por
 	 * ejemplo de contratos— no se aplican las reglas sobre el monto: marcaban todos los registros como «sin saldo».
 	 */
-	public record Columnas(String descripcion, String importe, boolean hayImporte) {
+	public record Columnas(String descripcion, String importe, boolean hayImporte, String numero) {
+
+		/** Sin el nombre del número: la regla de números repetidos solo se aplica con una columna de número mapeada. */
+		public Columnas(String descripcion, String importe, boolean hayImporte) {
+			this(descripcion, importe, hayImporte, null);
+		}
 
 		public static Columnas deSiempre() {
-			return new Columnas(null, null, true);
+			return new Columnas(null, null, true, null);
 		}
 
 		String descripcionOSiempre() {
@@ -91,6 +97,17 @@ public final class ObservacionesPoblacion {
 		grupos.add(grupo(registros, "CODIGO_REPETIDO", "Códigos que se repiten",
 				"Un mismo código en más de un registro puede ser un duplicado.",
 				e -> e.getCodigo() != null && !e.getCodigo().isBlank() && vecesPorCodigo.getOrDefault(e.getCodigo(), 0L) > 1));
+		// El número de registro del Excel (un N° de factura) repetido, solo si hay una columna de número (2026-10-08):
+		// sin ella, el número es el de la fila y nunca se repite.
+		if (columnas.numero() != null) {
+			Map<Long, Long> vecesPorNumero = registros.stream()
+					.map(PoblacionElemento::getNumeroFila)
+					.filter(Objects::nonNull)
+					.collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+			grupos.add(grupo(registros, "NUMERO_REPETIDO", "«" + columnas.numero() + "» que se repite",
+					"Un mismo número en más de un registro puede ser un duplicado o un error de la planilla.",
+					e -> e.getNumeroFila() != null && vecesPorNumero.getOrDefault(e.getNumeroFila(), 0L) > 1));
+		}
 		return grupos;
 	}
 

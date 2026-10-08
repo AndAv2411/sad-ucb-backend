@@ -9,6 +9,8 @@ import java.util.List;
 public record RespuestaSugerenciasProcedimiento(
 		List<Sugerencia> sugerencias,
 		List<String> normasConsultadas,
+		/** Cuánto respaldo normativo tuvo la consulta (2026-10-08). */
+		RespaldoNormativo respaldo,
 		String modelo,
 		String promptUsado,
 		String respuestaModelo) {

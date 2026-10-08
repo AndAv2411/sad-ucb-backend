@@ -21,8 +21,10 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
@@ -46,6 +48,20 @@ import org.springframework.stereotype.Component;
  * </ul>
  * Código, cliente y número de registro son **opcionales** (un índice {@code null}): sin número de registro se usa el
  * de la fila del Excel, que sigue sirviendo para ordenar la población y ubicar cada cliente en el archivo.
+ *
+ * <p><b>Revisión con una batería de planillas difíciles</b> (2026-10-08):
+ * <ul>
+ *   <li>Una <b>fórmula sin resultado guardado</b> (un libro generado por un programa, que nunca abrió Excel) se leía
+ *       como 0, sin aviso: el saldo quedaba en cero. Ahora, en el número o el saldo, se rechaza con su fila; en las
+ *       demás columnas queda vacía.
+ *   <li>Un <b>error de Excel</b> guardado como resultado de una fórmula ({@code #N/A}, {@code #REF!}) se leía como celda
+ *       vacía: el registro entraba sin saldo, sin aviso, mientras el mismo error escrito como valor rechazaba el
+ *       archivo. Ahora los dos se rechazan igual, diciendo cuál es.
+ *   <li>Las <b>notas al pie</b> («Elaborado por…» en la columna del número, «Montos en Bs» en la descripción) rechazaban
+ *       el archivo entero o entraban como un registro más. Se saltan y se avisan, como los totales.
+ *   <li>El <b>importe</b> se guarda en la fila ya interpretado: un saldo escrito como texto («2.181,61») quedaba como
+ *       texto, y la columna se ordenaba alfabéticamente, no tenía filtros numéricos y no entraba en las sumas.
+ * </ul>
  */
 @Component
 public class PoblacionExcelParser {
@@ -73,6 +89,7 @@ public class PoblacionExcelParser {
 	 * @param filasOcultas filas que estaban ocultas (o filtradas) en el Excel y se importaron igual
 	 * @param valoresRecortados códigos o descripciones más largos que su columna, recortados (la fila completa queda)
 	 * @param celdasCompletadas celdas vacías por estar combinadas con la de arriba, completadas con su valor
+	 * @param filasNotas filas saltadas por ser notas o firmas, no registros (2026-10-08)
 	 */
 	public record ResultadoParseo(
 			List<String> columnas,
@@ -81,7 +98,8 @@ public class PoblacionExcelParser {
 			List<Integer> filasTotales,
 			List<Integer> filasOcultas,
 			int valoresRecortados,
-			int celdasCompletadas) {
+			int celdasCompletadas,
+			List<Integer> filasNotas) {
 	}
 
 	/**
@@ -113,11 +131,11 @@ public class PoblacionExcelParser {
 			return new PoblacionVistaPreviaResponse(
 					hojasVisibles(workbook), indiceHoja, filas, primera + 1, ultimaFila + 1, totalFilas);
 		} catch (IOException ex) {
-			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: " + ex.getMessage());
+			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: está dañado o incompleto.");
 		} catch (ArchivoInvalidoException ex) {
 			throw ex;
 		} catch (RuntimeException ex) {
-			throw new ArchivoInvalidoException("El archivo no es un Excel (.xlsx) válido: " + ex.getMessage());
+			throw new ArchivoInvalidoException("El archivo no es un libro de Excel (.xlsx) válido: no se pudo abrir.");
 		}
 	}
 
@@ -156,6 +174,7 @@ public class PoblacionExcelParser {
 			List<Integer> noDatos = new ArrayList<>();
 			List<Integer> totales = new ArrayList<>();
 			List<Integer> ocultas = new ArrayList<>();
+			List<Integer> notas = new ArrayList<>();
 			int recortados = 0;
 			// Sin ninguna columna que identifique al registro no hay forma de reconocer la fila de totales.
 			boolean hayIdentificacion = colNumeroFila != null || colCodigo != null || colCliente != null;
@@ -183,6 +202,14 @@ public class PoblacionExcelParser {
 					totales.add(numeroFilaExcel);
 					continue;
 				}
+				if (saldoTexto.isBlank()
+						&& esFilaDeNotas(colNumeroFila, colCodigo, colSaldo, numeroFilaTexto, codigoTexto, clienteTexto,
+								colNumeroFila == null ? null : celda(row, colNumeroFila, combinadas))) {
+					notas.add(numeroFilaExcel);
+					continue;
+				}
+				verificarCelda(row, colNumeroFila, numeroFilaExcel, "el número de registro", combinadas);
+				verificarCelda(row, colSaldo, numeroFilaExcel, "el saldo", combinadas);
 
 				Long numeroFila = colNumeroFila == null
 						? Long.valueOf(numeroFilaExcel)
@@ -209,17 +236,18 @@ public class PoblacionExcelParser {
 						valorONull(recortar(codigoTexto, MAX_CODIGO)),
 						valorONull(recortar(clienteTexto, MAX_CLIENTE)),
 						saldo,
-						datosDeLaFila(row, ancho, formatter, combinadas)));
+						datosDeLaFila(row, ancho, formatter, combinadas, colSaldo, saldo)));
 			}
-			return new ResultadoParseo(columnas, filas, noDatos, totales, ocultas, recortados, combinadas.completadas());
+			return new ResultadoParseo(
+					columnas, filas, noDatos, totales, ocultas, recortados, combinadas.completadas(), notas);
 		} catch (IOException ex) {
-			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: " + ex.getMessage());
+			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: está dañado o incompleto.");
 		} catch (ArchivoInvalidoException ex) {
 			throw ex;
 		} catch (RuntimeException ex) {
 			// Simetría con previsualizar: un ZIP que no es un libro de Excel reventaba acá con una excepción de
 			// POI, o sea un 500. La vista previa lo convertía en 400 desde el principio; esto no.
-			throw new ArchivoInvalidoException("El archivo no es un Excel (.xlsx) válido: " + ex.getMessage());
+			throw new ArchivoInvalidoException("El archivo no es un libro de Excel (.xlsx) válido: no se pudo abrir.");
 		}
 	}
 
@@ -239,6 +267,73 @@ public class PoblacionExcelParser {
 	}
 
 	private static final Pattern ROTULO_TOTAL = Pattern.compile("(?iu)^(sub\\s*-?\\s*)?totale?s?\\b");
+
+	/**
+	 * Una nota o una firma al pie de la tabla, sin importe (2026-10-08): «Elaborado por: Juan Pérez» escrito en la
+	 * columna del número, o «Montos expresados en bolivianos» en la de la descripción, cuando el registro se identifica
+	 * por número o código. Rechazaban el archivo entero, o entraban como un registro sin saldo. Con importe no es una
+	 * nota: es un dato con problemas, y se informa como tal.
+	 */
+	static boolean esFilaDeNotas(
+			Integer colNumero, Integer colCodigo, Integer colSaldo, String numero, String codigo, String descripcion,
+			Cell celdaNumero) {
+		// Una frase (con espacios) donde va el número, en una población con importe. Un código sin espacios («F-001»)
+		// no: es un número de factura mal mapeado, y se rechaza con su explicación más abajo.
+		boolean numeroConTexto = colNumero != null && colSaldo != null && !numero.isBlank() && !esNumerica(celdaNumero)
+				&& MontoExcel.interpretar(numero) == null && numero.strip().contains(" ");
+		boolean soloDescripcion = (colNumero != null || colCodigo != null) && numero.isBlank() && codigo.isBlank()
+				&& !descripcion.isBlank();
+		return numeroConTexto || soloDescripcion;
+	}
+
+	/**
+	 * El número o el saldo tienen que ser un valor: una fórmula sin resultado guardado se leía como 0, y un error de
+	 * Excel guardado como resultado, como una celda vacía. Los dos se rechazan diciendo la fila y qué hacer.
+	 */
+	private static void verificarCelda(Row row, Integer columna, int fila, String que, CeldasCombinadas combinadas) {
+		if (columna == null || columna < 0) {
+			return;
+		}
+		Cell cell = combinadas.para(row, columna);
+		if (sinResultado(cell)) {
+			throw new ArchivoInvalidoException(("Fila %d del Excel: %s es una fórmula sin resultado guardado (el archivo no "
+					+ "se abrió nunca en Excel). Ábrelo en Excel, guárdalo y vuelve a subirlo.").formatted(fila, que));
+		}
+		String error = errorDeExcel(cell);
+		if (error != null) {
+			throw new ArchivoInvalidoException("Fila %d del Excel: %s tiene un error de Excel (%s). Corrígelo en el archivo y vuelve a subirlo."
+					.formatted(fila, que, error));
+		}
+	}
+
+	/**
+	 * Una fórmula que Excel nunca calculó: el archivo no guarda su resultado ({@code <v>}), o lo guarda vacío, como hacen
+	 * algunos programas que generan planillas. Un texto vacío como resultado de una fórmula de texto sí es un resultado.
+	 */
+	static boolean sinResultado(Cell cell) {
+		if (cell == null || cell.getCellType() != CellType.FORMULA || !(cell instanceof XSSFCell x)) {
+			return false;
+		}
+		String v = x.getCTCell().isSetV() ? x.getCTCell().getV() : null;
+		return v == null || (v.isEmpty() && cell.getCachedFormulaResultType() != CellType.STRING);
+	}
+
+	/** «#N/A», «#DIV/0!»…: escrito como valor o guardado como resultado de una fórmula; {@code null} si no es un error. */
+	private static String errorDeExcel(Cell cell) {
+		if (cell == null) {
+			return null;
+		}
+		boolean esError = cell.getCellType() == CellType.ERROR
+				|| (cell.getCellType() == CellType.FORMULA && !sinResultado(cell) && cell.getCachedFormulaResultType() == CellType.ERROR);
+		if (!esError) {
+			return null;
+		}
+		try {
+			return FormulaError.forInt(cell.getErrorCellValue()).getString();
+		} catch (IllegalArgumentException ex) {
+			return "#ERROR";
+		}
+	}
 
 	/** Hasta dónde llega la tabla: la última columna con algo, entre el encabezado y los datos. */
 	private static int anchoDeLaTabla(Sheet sheet, int filaHeader) {
@@ -262,10 +357,18 @@ public class PoblacionExcelParser {
 		return nombres;
 	}
 
-	/** La fila completa: números como números (salvo fechas), lo demás como se ve. */
-	private List<Object> datosDeLaFila(Row row, int ancho, DataFormatter formatter, CeldasCombinadas combinadas) {
+	/**
+	 * La fila completa: números como números (salvo fechas), lo demás como se ve. El importe, ya interpretado
+	 * (2026-10-08): escrito como texto quedaba como texto, y su columna no se podía ordenar ni sumar.
+	 */
+	private List<Object> datosDeLaFila(
+			Row row, int ancho, DataFormatter formatter, CeldasCombinadas combinadas, Integer colSaldo, BigDecimal saldo) {
 		List<Object> datos = new ArrayList<>(ancho);
 		for (int c = 0; c < ancho; c++) {
+			if (colSaldo != null && c == colSaldo) {
+				datos.add(saldo == null ? null : saldo.stripTrailingZeros());
+				continue;
+			}
 			Cell cell = celda(row, c, combinadas);
 			if (esNumerica(cell) && !DateUtil.isCellDateFormatted(cell)) {
 				datos.add(BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros());
@@ -412,6 +515,12 @@ public class PoblacionExcelParser {
 		if (cell == null) {
 			return "";
 		}
+		if (sinResultado(cell)) {
+			return ""; // nunca calculada: no hay qué mostrar (en el número y el saldo, se rechaza aparte)
+		}
+		if (cell.getCellType() == CellType.BOOLEAN) {
+			return cell.getBooleanCellValue() ? "VERDADERO" : "FALSO";
+		}
 		if (cell.getCellType() == CellType.FORMULA) {
 			return switch (cell.getCachedFormulaResultType()) {
 				case NUMERIC -> esFormatoGeneral(cell)
@@ -423,7 +532,8 @@ public class PoblacionExcelParser {
 								cell.getCellStyle().getDataFormat(),
 								cell.getCellStyle().getDataFormatString());
 				case STRING -> cell.getStringCellValue();
-				case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
+				case BOOLEAN -> cell.getBooleanCellValue() ? "VERDADERO" : "FALSO";
+				case ERROR -> errorDeExcel(cell);
 				default -> "";
 			};
 		}
@@ -453,7 +563,8 @@ public class PoblacionExcelParser {
 	private static boolean esNumerica(Cell cell) {
 		return cell != null
 				&& (cell.getCellType() == CellType.NUMERIC
-						|| (cell.getCellType() == CellType.FORMULA && cell.getCachedFormulaResultType() == CellType.NUMERIC));
+						|| (cell.getCellType() == CellType.FORMULA && !sinResultado(cell)
+								&& cell.getCachedFormulaResultType() == CellType.NUMERIC));
 	}
 
 	/**

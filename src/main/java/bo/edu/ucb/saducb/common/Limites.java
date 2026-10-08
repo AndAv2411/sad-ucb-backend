@@ -21,5 +21,8 @@ public final class Limites {
 	/** La cuenta de un procedimiento del programa (5.3, V52): {@code procedimiento_auditoria.cuenta}. */
 	public static final int MAX_CUENTA_PROCEDIMIENTO = 200;
 
+	/** El título de un asunto clave de la 5.1 (V53): {@code asunto_clave.titulo}. */
+	public static final int MAX_TITULO_ASUNTO_CLAVE = 200;
+
 	private Limites() {}
 }

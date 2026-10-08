@@ -75,6 +75,7 @@ public class ProcedimientoService {
 		p.setFaseId(faseId);
 		// Solo al crear: al editar, copiarCampos no la toca y el procedimiento conserva su procedencia.
 		p.setSugeridoPorIa(Boolean.TRUE.equals(request.sugeridoPorIa()));
+		p.setSinRespaldoNormativo(p.isSugeridoPorIa() && Boolean.TRUE.equals(request.sinRespaldoNormativo()));
 		p.setJustificacionAceptacion(
 				JustificacionAceptacion.alCrear(p.isSugeridoPorIa(), request.justificacionAceptacion()));
 		copiarCampos(p, request);
@@ -191,6 +192,7 @@ public class ProcedimientoService {
 						p.getReferenciaPapelTrabajo(),
 						p.getReferenciaNia(),
 						p.isSugeridoPorIa(),
+						p.isSinRespaldoNormativo(),
 						p.getJustificacionAceptacion(),
 						p.getCreadoEn(),
 						p.getActualizadoEn()))

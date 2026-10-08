@@ -10,6 +10,7 @@ import bo.edu.ucb.saducb.modules.alcance.repository.EquipoEncargoRepository;
 import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoEntregableRepository;
 import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoRepository;
 import bo.edu.ucb.saducb.modules.alcance.repository.TiempoRecursoSucursalRepository;
+import bo.edu.ucb.saducb.modules.asunto.service.AsuntoClaveService;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
@@ -52,6 +53,7 @@ public class MpaBorradorService {
 	private final MaterialidadRepository materialidadRepository;
 	private final MaterialidadEspecificaRepository materialidadEspecificaRepository;
 	private final ProcedimientoService procedimientoService;
+	private final AsuntoClaveService asuntoClaveService;
 	private final RiesgoRepository riesgoRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
@@ -72,6 +74,7 @@ public class MpaBorradorService {
 			MaterialidadEspecificaRepository materialidadEspecificaRepository,
 			RiesgoRepository riesgoRepository,
 			ProcedimientoService procedimientoService,
+			AsuntoClaveService asuntoClaveService,
 			EvidenciaRepository evidenciaRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			MpaBorradorGenerator mpaBorradorGenerator) {
@@ -89,6 +92,7 @@ public class MpaBorradorService {
 		this.materialidadEspecificaRepository = materialidadEspecificaRepository;
 		this.riesgoRepository = riesgoRepository;
 		this.procedimientoService = procedimientoService;
+		this.asuntoClaveService = asuntoClaveService;
 		this.evidenciaRepository = evidenciaRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.mpaBorradorGenerator = mpaBorradorGenerator;
@@ -136,6 +140,7 @@ public class MpaBorradorService {
 				fase43 == null ? List.of() : riesgoRepository.findByFaseIdOrderByCreadoEnDesc(fase43);
 
 		Long fasePrograma = faseIdPorCodigo.get(ProcedimientoService.CODIGO_FASE);
+		Long faseAsuntos = faseIdPorCodigo.get(AsuntoClaveService.CODIGO_FASE);
 
 		long cantidadCuestionarios =
 				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null, null).size();
@@ -166,6 +171,7 @@ public class MpaBorradorService {
 				materialidad,
 				materialidad == null ? List.of() : materialidadEspecificaRepository.findByMaterialidadIdOrderByOrden(materialidad.getId()),
 				riesgos,
+				faseAsuntos == null ? List.of() : asuntoClaveService.listar(faseAsuntos),
 				fasePrograma == null ? List.of() : procedimientoService.listar(fasePrograma),
 				cantidadCuestionarios,
 				flujogramas,

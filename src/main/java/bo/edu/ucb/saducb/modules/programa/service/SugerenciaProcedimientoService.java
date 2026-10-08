@@ -3,11 +3,7 @@ package bo.edu.ucb.saducb.modules.programa.service;
 import static bo.edu.ucb.saducb.common.Limites.MAX_CUENTA_PROCEDIMIENTO;
 
 import bo.edu.ucb.saducb.common.NombreComparable;
-import bo.edu.ucb.saducb.common.exception.BaseConocimientoVaciaException;
-import bo.edu.ucb.saducb.common.exception.ConsultaIaEnCursoException;
 import bo.edu.ucb.saducb.common.exception.SinRiesgosEvaluadosException;
-import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
-import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
@@ -66,7 +62,6 @@ public class SugerenciaProcedimientoService {
 	private final FaseService faseService;
 	private final ProyectoRepository proyectoRepository;
 	private final RiesgoRepository riesgoRepository;
-	private final DiccionarioDocumentoRepository diccionarioDocumentoRepository;
 	private final EnmascaradoDelProyecto enmascaradoDelProyecto;
 	private final ContextoDelProyecto contextoDelProyecto;
 	private final IaClient iaClient;
@@ -80,7 +75,6 @@ public class SugerenciaProcedimientoService {
 			FaseService faseService,
 			ProyectoRepository proyectoRepository,
 			RiesgoRepository riesgoRepository,
-			DiccionarioDocumentoRepository diccionarioDocumentoRepository,
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
 			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
@@ -92,7 +86,6 @@ public class SugerenciaProcedimientoService {
 		this.faseService = faseService;
 		this.proyectoRepository = proyectoRepository;
 		this.riesgoRepository = riesgoRepository;
-		this.diccionarioDocumentoRepository = diccionarioDocumentoRepository;
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.iaClient = iaClient;
@@ -111,14 +104,9 @@ public class SugerenciaProcedimientoService {
 		if (riesgos.isEmpty()) {
 			throw new SinRiesgosEvaluadosException();
 		}
-		if (!diccionarioDocumentoRepository.existsByEstadoIa(EstadoIndexacionIa.INDEXADO)) {
-			throw new BaseConocimientoVaciaException();
-		}
-		// Una consulta a la vez por sub-fase: la segunda quedaría en cola detrás de la primera en el modelo, que atiende
-		// de a una, para dar las mismas sugerencias el doble de tarde (ver ConsultasIaEnCurso).
-		if (!consultasEnCurso.tomar(faseId)) {
-			throw new ConsultaIaEnCursoException();
-		}
+		// Sin base de conocimientos ya no se corta (2026-10-08): la IA sugiere con lo del proyecto, sin citar, y lo dice
+		// en `respaldo`. Una consulta a la vez por sub-fase y en todo el sistema (ver ConsultasIaEnCurso).
+		consultasEnCurso.tomar(faseId);
 		try {
 			List<ProcedimientoAuditoria> existentes = procedimientoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
 			List<Riesgo> elegidos = priorizar(riesgos, existentes).stream().limit(MAXIMO_RIESGOS).toList();
@@ -168,6 +156,7 @@ public class SugerenciaProcedimientoService {
 					elegidos.stream().map(r -> new RiesgoConsultado(r.getId(), r.getDescripcion())).toList(),
 					riesgos.size() - elegidos.size(),
 					respuesta.normasConsultadas().stream().distinct().toList(),
+					respuesta.respaldo(),
 					adicional.fuentes(),
 					respuesta.modelo());
 		} finally {

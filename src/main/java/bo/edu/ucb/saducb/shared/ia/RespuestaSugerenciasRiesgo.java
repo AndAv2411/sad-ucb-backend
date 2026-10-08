@@ -13,6 +13,8 @@ public record RespuestaSugerenciasRiesgo(
 		List<Sugerencia> sugerencias,
 		List<String> normasConsultadas,
 		boolean contextoRecortado,
+		/** Cuánto respaldo normativo tuvo la consulta (2026-10-08). */
+		RespaldoNormativo respaldo,
 		String modelo,
 		String promptUsado,
 		String respuestaModelo) {

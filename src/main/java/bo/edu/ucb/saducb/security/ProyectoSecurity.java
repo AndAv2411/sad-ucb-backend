@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.security;
 
+import bo.edu.ucb.saducb.modules.asunto.entity.AsuntoClave;
+import bo.edu.ucb.saducb.modules.asunto.repository.AsuntoClaveRepository;
 import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
@@ -49,6 +51,7 @@ public class ProyectoSecurity {
 	private final InvitacionProyectoRepository invitacionProyectoRepository;
 	private final MuestreoRepository muestreoRepository;
 	private final PreguntaCuestionarioRepository preguntaCuestionarioRepository;
+	private final AsuntoClaveRepository asuntoClaveRepository;
 
 	public ProyectoSecurity(
 			ProyectoMembresiaCache proyectoMembresiaCache,
@@ -60,7 +63,8 @@ public class ProyectoSecurity {
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			InvitacionProyectoRepository invitacionProyectoRepository,
 			MuestreoRepository muestreoRepository,
-			PreguntaCuestionarioRepository preguntaCuestionarioRepository) {
+			PreguntaCuestionarioRepository preguntaCuestionarioRepository,
+			AsuntoClaveRepository asuntoClaveRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
@@ -71,6 +75,7 @@ public class ProyectoSecurity {
 		this.invitacionProyectoRepository = invitacionProyectoRepository;
 		this.muestreoRepository = muestreoRepository;
 		this.preguntaCuestionarioRepository = preguntaCuestionarioRepository;
+		this.asuntoClaveRepository = asuntoClaveRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -171,6 +176,16 @@ public class ProyectoSecurity {
 		return preguntaCuestionarioRepository.findById(preguntaId)
 				.map(PreguntaCuestionario::getFaseId)
 				.flatMap(this::proyectoIdDeFase);
+	}
+
+	/** Un asunto clave de la 5.1 (V53). Inexistente da false (403), como uno ajeno. */
+	public boolean esMiembroDeAsuntoClave(Long asuntoId, Authentication authentication) {
+		return asuntoClaveRepository
+				.findById(asuntoId)
+				.map(AsuntoClave::getFaseId)
+				.flatMap(this::proyectoIdDeFase)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
 	}
 
 	public boolean esMiembroDeProcedimiento(Long procedimientoId, Authentication authentication) {

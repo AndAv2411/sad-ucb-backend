@@ -226,6 +226,25 @@ class ProcedimientoControllerTest {
 				.andExpect(jsonPath("$.justificacionAceptacion").value("El corte no tiene procedimiento formal según 3.1."));
 	}
 
+	// V54: como en los riesgos, «sin respaldo normativo» se fija al crear uno sugerido y no cambia al editar.
+	@Test
+	void sinRespaldoNormativoSeFijaAlCrearUnoSugerido() throws Exception {
+		Escenario e = armar();
+		String cuerpo = crear(e, """
+				{"cuenta":"Caja y bancos","procedimiento":"Arqueo","sugeridoPorIa":true,\
+				"justificacionAceptacion":"Responde al riesgo de caja.","sinRespaldoNormativo":true}""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(true))
+				.andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+		editar(e, id, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Arqueo sorpresivo\",\"sinRespaldoNormativo\":false}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(true));
+		crear(e, "{\"cuenta\":\"Caja y bancos\",\"procedimiento\":\"Propio\",\"sinRespaldoNormativo\":true}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(false));
+	}
+
 	// Bloqueo optimista, como en la matriz de riesgos.
 	@Test
 	void editarConVersionViejaDa409YNoEscribe() throws Exception {

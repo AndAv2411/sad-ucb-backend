@@ -164,9 +164,11 @@ class HttpIaClient implements IaClient {
 						(String) s.get("referencia_nia"),
 						(String) s.get("justificacion")));
 			}
+			List<String> normas = normasDe(respuesta);
 			return new RespuestaSugerenciasProcedimiento(
 					sugerencias,
-					normasDe(respuesta),
+					normas,
+					RespaldoNormativo.de(respuesta.get("respaldo"), !normas.isEmpty()),
 					(String) respuesta.get("modelo"),
 					(String) respuesta.get("prompt_usado"),
 					JSON.writeValueAsString(respuesta.get("respuesta_modelo")));
@@ -224,10 +226,12 @@ class HttpIaClient implements IaClient {
 					// Un servicio de IA anterior al 2026-10-01 no lo manda: queda null, no rompe.
 					(String) s.get("justificacion_nivel")));
 		}
+		List<String> normas = normasDe(r);
 		return new RespuestaSugerenciasRiesgo(
 				sugerencias,
-				normasDe(r),
+				normas,
 				Boolean.TRUE.equals(r.get("contexto_recortado")),
+				RespaldoNormativo.de(r.get("respaldo"), !normas.isEmpty()),
 				(String) r.get("modelo"),
 				(String) r.get("prompt_usado"),
 				JSON.writeValueAsString(r.get("respuesta_modelo")));
@@ -254,6 +258,24 @@ class HttpIaClient implements IaClient {
 		MultiValueMap<String, Object> partes = new LinkedMultiValueMap<>();
 		partes.add("archivo", new HttpEntity<>(archivo, cabecerasArchivo));
 		return partes;
+	}
+
+	@Override
+	public EstadoBaseIa estadoBase() {
+		try {
+			Map<?, ?> r = restClient.get().uri("/ia/base").retrieve().body(Map.class);
+			if (r == null) {
+				throw new IaNoDisponibleException();
+			}
+			return new EstadoBaseIa(
+					((Number) r.get("documentos")).intValue(),
+					((Number) r.get("fragmentos")).intValue(),
+					((Number) r.get("desactualizados")).intValue(),
+					(String) r.get("modelo_embeddings"));
+		} catch (RestClientException | ClassCastException | NullPointerException ex) {
+			log.warn("El servicio de IA no informó el estado de su base: {}", ex.getMessage());
+			throw new IaNoDisponibleException();
+		}
 	}
 
 	@Override

@@ -22,5 +22,7 @@ public record PoblacionResumenResponse(
 		List<Integer> filasTotales,
 		List<Integer> filasOcultas,
 		int valoresRecortados,
-		int celdasCompletadas) {
+		int celdasCompletadas,
+		// 2026-10-08: notas o firmas al pie de la tabla, saltadas.
+		List<Integer> filasNotas) {
 }

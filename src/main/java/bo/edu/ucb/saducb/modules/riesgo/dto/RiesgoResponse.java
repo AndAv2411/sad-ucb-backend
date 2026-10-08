@@ -29,6 +29,8 @@ public record RiesgoResponse(
 		/** Por qué ese impacto y esa probabilidad (V43). */
 		String justificacionNivel,
 		boolean sugeridoPorIa,
+		/** Aceptado de una sugerencia sin respaldo normativo (V54); false en uno cargado a mano. */
+		boolean sinRespaldoNormativo,
 		/** Por qué se aceptó la sugerencia de la IA; null en un riesgo cargado a mano. */
 		String justificacionAceptacion,
 		String referenciaNia,
@@ -56,6 +58,7 @@ public record RiesgoResponse(
 				r.getComentarios(),
 				r.getJustificacionNivel(),
 				r.isSugeridoPorIa(),
+				r.isSinRespaldoNormativo(),
 				r.getJustificacionAceptacion(),
 				r.getReferenciaNia(),
 				r.getCreadoEn(),

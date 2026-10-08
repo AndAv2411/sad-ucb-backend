@@ -1,6 +1,7 @@
 package bo.edu.ucb.saducb.modules.programa.dto;
 
 import bo.edu.ucb.saducb.modules.programa.entity.Asercion;
+import bo.edu.ucb.saducb.shared.ia.RespaldoNormativo;
 import java.util.List;
 
 /**
@@ -17,6 +18,8 @@ public record SugerenciasProcedimientoResponse(
 		List<RiesgoConsultado> riesgosConsultados,
 		int riesgosSinConsultar,
 		List<String> normasConsultadas,
+		/** Cuánto respaldo normativo tuvo la consulta (2026-10-08): sin base, la IA sugiere igual y no cita. */
+		RespaldoNormativo respaldo,
 		List<String> fuentesConsultadas,
 		String modelo) {
 

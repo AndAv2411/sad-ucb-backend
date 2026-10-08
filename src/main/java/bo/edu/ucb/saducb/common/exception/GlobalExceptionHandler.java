@@ -256,6 +256,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de IA no disponible", ex.getMessage());
 	}
 
+	@ExceptionHandler(AsuntoClaveNoEncontradoException.class)
+	public ProblemDetail manejarAsuntoClaveNoEncontrado(AsuntoClaveNoEncontradoException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Asunto clave no encontrado", ex.getMessage());
+	}
+
 	@ExceptionHandler(ProcedimientoNoEncontradoException.class)
 	public ProblemDetail manejarProcedimientoNoEncontrado(ProcedimientoNoEncontradoException ex) {
 		return problema(HttpStatus.NOT_FOUND, "Procedimiento no encontrado", ex.getMessage());
@@ -264,6 +269,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(SinRiesgosEvaluadosException.class)
 	public ProblemDetail manejarSinRiesgosEvaluados(SinRiesgosEvaluadosException ex) {
 		return problema(HttpStatus.CONFLICT, "Sin riesgos evaluados", ex.getMessage());
+	}
+
+	@ExceptionHandler(IaOcupadaException.class)
+	public ProblemDetail manejarIaOcupada(IaOcupadaException ex) {
+		return problema(HttpStatus.CONFLICT, "IA ocupada", ex.getMessage());
 	}
 
 	@ExceptionHandler(ConsultaIaEnCursoException.class)

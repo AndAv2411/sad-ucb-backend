@@ -35,5 +35,7 @@ public record ProcedimientoRequest(
 		@Size(max = 50) String referenciaNia,
 		OffsetDateTime version,
 		Boolean sugeridoPorIa,
-		String justificacionAceptacion) {
+		String justificacionAceptacion,
+		/** Solo al crear y con sugeridoPorIa (V54): la sugerencia aceptada no traía una norma de la base. */
+		Boolean sinRespaldoNormativo) {
 }

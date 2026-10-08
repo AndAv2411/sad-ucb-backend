@@ -20,6 +20,9 @@ public interface IaClient {
 	/** Borra todos los fragmentos del documento. Sobre uno que no tiene fragmentos no hace nada. */
 	void retirarDocumento(long documentoId);
 
+	/** Qué hay en la base de conocimientos (2026-10-08), para el administrador del diccionario. */
+	EstadoBaseIa estadoBase();
+
 	/**
 	 * El texto de un archivo (PDF, Word .docx o Excel .xlsx), sin guardar nada. Lo usan las sugerencias de riesgos
 	 * para leer los cuestionarios de 3.1 <b>antes</b> de enmascararlos: el backend no tiene lector de PDF propio, y

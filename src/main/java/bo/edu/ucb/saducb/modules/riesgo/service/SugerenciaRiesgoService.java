@@ -1,9 +1,7 @@
 package bo.edu.ucb.saducb.modules.riesgo.service;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoNoEncontradoException;
-import bo.edu.ucb.saducb.common.exception.BaseConocimientoVaciaException;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
-import bo.edu.ucb.saducb.common.exception.ConsultaIaEnCursoException;
 import bo.edu.ucb.saducb.common.exception.DocumentoNoProcesableException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
@@ -14,8 +12,6 @@ import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.conocimiento.repository.EntornoExternoRepository;
 import bo.edu.ucb.saducb.modules.conocimiento.repository.NaturalezaEntidadRepository;
-import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
-import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
@@ -76,7 +72,6 @@ public class SugerenciaRiesgoService {
 	private final RiesgoRepository riesgoRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
-	private final DiccionarioDocumentoRepository diccionarioDocumentoRepository;
 	private final StorageService storageService;
 	private final IaClient iaClient;
 	private final EnmascaradoDelProyecto enmascaradoDelProyecto;
@@ -94,7 +89,6 @@ public class SugerenciaRiesgoService {
 			RiesgoRepository riesgoRepository,
 			EvidenciaRepository evidenciaRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
-			DiccionarioDocumentoRepository diccionarioDocumentoRepository,
 			StorageService storageService,
 			IaClient iaClient,
 			ConsultasIaEnCurso consultasEnCurso,
@@ -110,7 +104,6 @@ public class SugerenciaRiesgoService {
 		this.riesgoRepository = riesgoRepository;
 		this.evidenciaRepository = evidenciaRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
-		this.diccionarioDocumentoRepository = diccionarioDocumentoRepository;
 		this.storageService = storageService;
 		this.iaClient = iaClient;
 		this.consultasEnCurso = consultasEnCurso;
@@ -125,18 +118,11 @@ public class SugerenciaRiesgoService {
 		if (!CODIGO_FASE.equals(fase.getCodigo())) {
 			throw new CampoInvalidoException("faseId", "las sugerencias de riesgos con IA son de la sub-fase 4.3");
 		}
-		// Aprobada, no se le pueden agregar riesgos: consultar a la IA sería gastar un minuto en nada.
+		// Revisada o aprobada no se le pueden agregar riesgos (V37): consultar a la IA sería gastar un minuto en nada.
 		faseService.validarNoAprobada(faseId);
-		// Se comprueba antes de leer ningún archivo: sin normas no hay consulta posible, y el servicio de IA
-		// respondería lo mismo, pero después de extraer el texto de todos los cuestionarios.
-		if (!diccionarioDocumentoRepository.existsByEstadoIa(EstadoIndexacionIa.INDEXADO)) {
-			throw new BaseConocimientoVaciaException();
-		}
-		// Una consulta a la vez por sub-fase: la segunda quedaría en cola detrás de la primera en el modelo, que atiende
-		// de a una, para dar las mismas sugerencias el doble de tarde (ver ConsultasIaEnCurso).
-		if (!consultasEnCurso.tomar(faseId)) {
-			throw new ConsultaIaEnCursoException();
-		}
+		// Sin base de conocimientos ya no se corta (2026-10-08): la IA sugiere con lo del proyecto, sin citar, y lo dice
+		// en `respaldo`. Una consulta a la vez por sub-fase y en todo el sistema (ver ConsultasIaEnCurso).
+		consultasEnCurso.tomar(faseId);
 		try {
 			Long proyectoId = fase.getProyectoId();
 			Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
@@ -205,6 +191,7 @@ public class SugerenciaRiesgoService {
 					leidos,
 					omitidos,
 					respuesta.normasConsultadas().stream().distinct().toList(),
+					respuesta.respaldo(),
 					respuesta.contextoRecortado(),
 					adicional.fuentes(),
 					respuesta.modelo());

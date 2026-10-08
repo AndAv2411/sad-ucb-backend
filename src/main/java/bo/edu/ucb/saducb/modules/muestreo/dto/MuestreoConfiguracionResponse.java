@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.muestreo.dto;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
  * Un muestreo entero, en tres bloques: la población importada, la ficha y los parámetros del auditor, y el sorteo
@@ -34,6 +35,11 @@ public record MuestreoConfiguracionResponse(
 		Integer registroHasta,
 		boolean permitirDuplicados,
 		int registrosElegibles,
+		/**
+		 * Las posiciones de las partidas específicas (2026-10-08): la pantalla estima con ellas cuántos pueden salir con
+		 * un rango que todavía no se guardó. Antes restaba todas, aunque estuvieran fuera del rango.
+		 */
+		List<Integer> posicionesPartidas,
 		OffsetDateTime ejecutadoEn,
 		int elementosSorteados,
 		OffsetDateTime version) {

@@ -9,6 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
+import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
+import bo.edu.ucb.saducb.modules.diccionario.service.IndexacionesInterrumpidas;
 import bo.edu.ucb.saducb.shared.ia.ServicioIaFalso;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
@@ -65,6 +68,12 @@ class DiccionarioIaControllerTest {
 	@Autowired
 	private PasswordEncoder passwordEncoder;
 
+	@Autowired
+	private DiccionarioDocumentoRepository diccionarioDocumentoRepository;
+
+	@Autowired
+	private IndexacionesInterrumpidas indexacionesInterrumpidas;
+
 	private String token;
 
 	@BeforeEach
@@ -101,6 +110,35 @@ class DiccionarioIaControllerTest {
 
 		assertThat(campoEnListado(id, "estadoIa")).isEqualTo("INDEXADO");
 		assertThat(campoEnListado(id, "fragmentosIa")).isEqualTo(42);
+	}
+
+	// El estado de la base sale del propio servicio de IA (2026-10-08): es el que la usa. Solo el administrador.
+	@Test
+	void elEstadoDeLaBaseLoInformaElServicioDeIa() throws Exception {
+		IA.responder(200, """
+				{"documentos": 4, "fragmentos": 760, "desactualizados": 12,
+				 "modelo_embeddings": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"}""");
+		mockMvc.perform(get("/api/v1/diccionario/ia/base").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.documentos").value(4))
+				.andExpect(jsonPath("$.fragmentos").value(760))
+				.andExpect(jsonPath("$.desactualizados").value(12))
+				.andExpect(jsonPath("$.modeloEmbeddings").value("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"));
+		assertThat(IA.peticiones().getFirst().ruta()).isEqualTo("/ia/base");
+
+		IA.responder(500, "{}");
+		mockMvc.perform(get("/api/v1/diccionario/ia/base").header("Authorization", "Bearer " + token))
+				.andExpect(status().isServiceUnavailable());
+	}
+
+	// Una incorporación que quedó a medias porque el backend se detuvo pasa a ERROR al arrancar, con el conteo anterior.
+	@Test
+	void unaIndexacionInterrumpidaQuedaEnErrorConSuConteoAnterior() throws Exception {
+		Long id = subirDocumento("nia700.pdf", "application/pdf", "texto");
+		diccionarioDocumentoRepository.actualizarEstadoIa(id, EstadoIndexacionIa.INDEXANDO, 15);
+		indexacionesInterrumpidas.marcar();
+		assertThat(campoEnListado(id, "estadoIa")).isEqualTo("ERROR");
+		assertThat(campoEnListado(id, "fragmentosIa")).isEqualTo(15);
 	}
 
 	// Volver a incorporarlo lo reindexa: queda el conteo de la última indexación.

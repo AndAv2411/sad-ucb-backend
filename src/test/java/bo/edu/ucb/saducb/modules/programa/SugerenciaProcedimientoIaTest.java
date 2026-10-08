@@ -206,6 +206,47 @@ class SugerenciaProcedimientoIaTest {
 				.andExpect(jsonPath("$.sugerencias[1].cuenta").value("Provisiones de " + RAZON_SOCIAL));
 	}
 
+	// Sin base de conocimientos sugiere igual y lo dice (2026-10-08); y los asuntos clave de la 5.1 viajan en el contexto,
+	// enmascarados, porque los procedimientos son la respuesta del auditor a ellos.
+	@Test
+	void sinBaseSugiereIgualYLosAsuntosClaveVanEnElContexto() throws Exception {
+		Escenario e = armar();
+		crearRiesgo(e, "Ventas sin respaldo", 4, 4);
+		mockMvc.perform(post("/api/v1/fases/" + e.fase("5.1") + "/asuntos-clave")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"titulo":"Ingresos de Distribuidora Illimani","practicaEmpresa":"Reconoce al facturar.",\
+								"respuestaAuditor":"Prueba de corte."}"""))
+				.andExpect(status().isCreated());
+		IA.responder(RUTA, 200, """
+				{"sugerencias": [], "fragmentos": [], "respaldo": "BASE_VACIA", "modelo": "m", "prompt_usado": "p",
+				 "respuesta_modelo": {}}""");
+
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.respaldo").value("BASE_VACIA"))
+				.andExpect(jsonPath("$.fuentesConsultadas").value(org.hamcrest.Matchers.hasItem("1 asunto clave de 5.1")));
+		String enviado = IA.peticiones(RUTA).getFirst().cuerpoComoTexto();
+		assertThat((String) JsonPath.read(enviado, "$.contexto.asuntos_clave[0].titulo")).isEqualTo("Ingresos de ENTIDAD_01");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.asuntos_clave[0].respuesta_auditor")).isEqualTo("Prueba de corte.");
+		assertThat(enviado).doesNotContain("Illimani");
+	}
+
+	// Un muestreo de 4.2 recién creado, todavía sin tamaño, no rompe la consulta (2026-10-08: daba 500 en todas las
+	// sugerencias de la 5.3 por desempaquetar un null).
+	@Test
+	void unMuestreoSinTamanoTodaviaNoRompeLaConsulta() throws Exception {
+		Escenario e = armar();
+		crearRiesgo(e, "Un riesgo", 3, 3);
+		jdbcTemplate.update("INSERT INTO muestreo (fase_id, nombre) VALUES (?, 'Cartera de clientes')", e.fase("4.2"));
+		IA.responder(RUTA, 200, """
+				{"sugerencias": [], "fragmentos": [], "modelo": "m", "prompt_usado": "p", "respuesta_modelo": {}}""");
+		sugerir(e).andExpect(status().isOk());
+		String enviado = IA.peticiones(RUTA).getFirst().cuerpoComoTexto();
+		assertThat((String) JsonPath.read(enviado, "$.contexto.muestreos[0].cuenta_examinada")).isEqualTo("Cartera de clientes");
+	}
+
 	// Sin riesgos en 4.3 no hay a qué responder: 409 legible, y no se consulta a la IA.
 	@Test
 	void sinRiesgosEvaluadosDevuelve409() throws Exception {
@@ -262,10 +303,8 @@ class SugerenciaProcedimientoIaTest {
 	}
 
 	private Escenario armar() throws Exception {
+		// Desde el 2026-10-08 no hace falta ningún documento incorporado a la IA: sin base, sugiere igual.
 		Usuario usuario = crearUsuario();
-		jdbcTemplate.update("""
-				INSERT INTO diccionario_documento (categoria, nombre, url_storage, subido_por, estado_ia, fragmentos_ia)
-				VALUES ('DOCUMENTO', 'NIA 330', 'prueba/nia330.pdf', ?, 'INDEXADO', 10)""", usuario.getId());
 		String token = token(usuario.getEmail());
 		String response = mockMvc.perform(post("/api/v1/proyectos")
 						.header("Authorization", "Bearer " + token)

@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
 import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
 import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
 import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
+import bo.edu.ucb.saducb.modules.asunto.dto.AsuntoClaveResponse;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.programa.dto.ProcedimientoResponse;
@@ -27,6 +28,8 @@ public record MpaBorradorDatos(
 		Materialidad materialidad,
 		List<MaterialidadEspecifica> cuentasMateriales,
 		List<Riesgo> riesgos,
+		/** Los asuntos clave de auditoría de la 5.1 (V53), en el orden en que se escribieron. */
+		List<AsuntoClaveResponse> asuntosClave,
 		/** El programa de auditoría de 5.3 (2026-09-29), con los nombres ya resueltos. */
 		List<ProcedimientoResponse> procedimientos,
 		long cantidadCuestionarios,

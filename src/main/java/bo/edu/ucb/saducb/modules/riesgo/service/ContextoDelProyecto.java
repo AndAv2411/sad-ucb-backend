@@ -2,6 +2,8 @@ package bo.edu.ucb.saducb.modules.riesgo.service;
 
 import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
 import bo.edu.ucb.saducb.modules.alcance.repository.AlcanceObjetivoRepository;
+import bo.edu.ucb.saducb.modules.asunto.entity.AsuntoClave;
+import bo.edu.ucb.saducb.modules.asunto.repository.AsuntoClaveRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
@@ -33,6 +35,8 @@ import org.springframework.stereotype.Component;
  *   <li><b>Hallazgos</b> del proyecto: riesgos que ya se concretaron.
  *   <li><b>Observaciones del revisor</b> todavía vigentes: lo que el supervisor pidió considerar.
  *   <li><b>Muestreo (4.2)</b>, solo para los procedimientos de 5.3: la prueba que ya está diseñada.
+ *   <li><b>Asuntos clave (5.1)</b>, también solo para los procedimientos (2026-10-08): lo que más atención pide del
+ *       encargo, y lo que el equipo ya dijo que hará el auditor.
  * </ul>
  *
  * <p>Todo el texto pasa por el {@link Enmascarador}. Los montos van tal cual: no identifican a nadie, y sin ellos la
@@ -57,6 +61,7 @@ public class ContextoDelProyecto {
 	private final HallazgoRepository hallazgoRepository;
 	private final MuestreoRepository muestreoRepository;
 	private final MuestreoElementoRepository muestreoElementoRepository;
+	private final AsuntoClaveRepository asuntoClaveRepository;
 
 	public ContextoDelProyecto(
 			MaterialidadRepository materialidadRepository,
@@ -64,16 +69,18 @@ public class ContextoDelProyecto {
 			AlcanceObjetivoRepository alcanceObjetivoRepository,
 			HallazgoRepository hallazgoRepository,
 			MuestreoRepository muestreoRepository,
-			MuestreoElementoRepository muestreoElementoRepository) {
+			MuestreoElementoRepository muestreoElementoRepository,
+			AsuntoClaveRepository asuntoClaveRepository) {
 		this.materialidadRepository = materialidadRepository;
 		this.materialidadEspecificaRepository = materialidadEspecificaRepository;
 		this.alcanceObjetivoRepository = alcanceObjetivoRepository;
 		this.hallazgoRepository = hallazgoRepository;
 		this.muestreoRepository = muestreoRepository;
 		this.muestreoElementoRepository = muestreoElementoRepository;
+		this.asuntoClaveRepository = asuntoClaveRepository;
 	}
 
-	public Contexto armar(Proyecto proyecto, List<Fase> fases, Enmascarador enmascarador, boolean conMuestreo) {
+	public Contexto armar(Proyecto proyecto, List<Fase> fases, Enmascarador enmascarador, boolean paraProcedimientos) {
 		Map<String, Object> datos = new LinkedHashMap<>();
 		List<String> fuentes = new ArrayList<>();
 		Map<String, Long> faseIdPorCodigo = new LinkedHashMap<>();
@@ -83,8 +90,9 @@ public class ContextoDelProyecto {
 		alcance(faseIdPorCodigo.get("2.1"), enmascarador, datos, fuentes);
 		hallazgos(proyecto.getId(), enmascarador, datos, fuentes);
 		observaciones(fases, enmascarador, datos, fuentes);
-		if (conMuestreo) {
+		if (paraProcedimientos) {
 			muestreo(faseIdPorCodigo.get("4.2"), enmascarador, datos, fuentes);
+			asuntosClave(faseIdPorCodigo.get("5.1"), enmascarador, datos, fuentes);
 		}
 		return new Contexto(datos, fuentes);
 	}
@@ -174,6 +182,25 @@ public class ContextoDelProyecto {
 		}
 	}
 
+	/** Los asuntos clave de la 5.1 (V53), con lo que ya está escrito de cada uno. */
+	private void asuntosClave(Long faseId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
+		List<AsuntoClave> asuntos = faseId == null ? List.of() : asuntoClaveRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
+		if (asuntos.isEmpty()) {
+			return;
+		}
+		List<Map<String, Object>> lista = new java.util.ArrayList<>();
+		for (AsuntoClave a : asuntos) {
+			Map<String, Object> asunto = new LinkedHashMap<>();
+			asunto.put("titulo", e.enmascarar(a.getTitulo()));
+			asunto.put("practica_empresa", e.enmascarar(a.getPracticaEmpresa()));
+			asunto.put("criterio_normativo", e.enmascarar(a.getCriterioNormativo()));
+			asunto.put("respuesta_auditor", e.enmascarar(a.getRespuestaAuditor()));
+			lista.add(asunto);
+		}
+		datos.put("asuntos_clave", lista);
+		fuentes.add(asuntos.size() == 1 ? "1 asunto clave de 5.1" : asuntos.size() + " asuntos clave de 5.1");
+	}
+
 	/** Desde V39 puede haber varios muestreos en 4.2, uno por población: van todos, como lista. */
 	private void muestreo(Long faseId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
 		List<Muestreo> muestreos = faseId == null ? List.of() : muestreoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
@@ -192,7 +219,10 @@ public class ContextoDelProyecto {
 			muestreo.put("poblacion", e.enmascarar(m.getPoblacionProbada() != null ? m.getPoblacionProbada() : m.getPoblacionNombre()));
 			muestreo.put("registros_poblacion", m.getTotalRegistrosPoblacion());
 			muestreo.put("monto_poblacion", m.getTotalMontoPoblacion());
-			muestreo.put("tamano_muestra", muestra == 0 ? m.getTamanoMuestra() : muestra);
+			// Integer y no int: un muestreo recién creado no tiene tamaño todavía, y `muestra == 0 ? null : muestra`
+			// con un int desempaquetaba el null y daba 500 en todas las sugerencias de la 5.3 (2026-10-08).
+			Integer tamano = muestra == 0 ? m.getTamanoMuestra() : Integer.valueOf(muestra);
+			muestreo.put("tamano_muestra", tamano);
 			lista.add(muestreo);
 		}
 		datos.put("muestreos", lista);

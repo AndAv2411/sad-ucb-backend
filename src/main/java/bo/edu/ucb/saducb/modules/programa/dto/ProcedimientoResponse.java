@@ -26,6 +26,8 @@ public record ProcedimientoResponse(
 		String referenciaPapelTrabajo,
 		String referenciaNia,
 		boolean sugeridoPorIa,
+		/** Aceptado de una sugerencia sin respaldo normativo (V54); false en uno cargado a mano. */
+		boolean sinRespaldoNormativo,
 		String justificacionAceptacion,
 		OffsetDateTime creadoEn,
 		/** Para el bloqueo optimista al editar: se devuelve tal cual en el PUT. */

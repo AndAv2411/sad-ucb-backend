@@ -317,7 +317,7 @@ class MpaControllerTest {
 		for (String cuerpo : List.of(
 				"""
 				{"procedimiento":"Confirmación externa de saldos","riesgoId":%d,"cicloId":%d,"aserciones":["EXISTENCIA","CORTE"],\
-				"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505","sugeridoPorIa":true,\
+				"referenciaPapelTrabajo":"C-1","referenciaNia":"NIA 505","sugeridoPorIa":true,"sinRespaldoNormativo":true,\
 				"justificacionAceptacion":"Es la prueba que pide la NIA 505 para la cartera."}""".formatted(riesgoId, cicloId),
 				"{\"procedimiento\":\"Revisión analítica general\",\"cuenta\":\"Ingresos por ventas\"}")) {
 			mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.3") + "/procedimientos")
@@ -327,12 +327,23 @@ class MpaControllerTest {
 					.andExpect(status().isCreated());
 		}
 
+		// Un asunto clave de la 5.1 (V53): va al final de la sección 6, con lo que falta como «(pendiente)».
+		mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.1") + "/asuntos-clave")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"titulo\":\"Reconocimiento de ingresos\",\"practicaEmpresa\":\"Reconoce al facturar.\"}"))
+				.andExpect(status().isCreated());
+
 		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", bearer))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsByteArray();
 
 		String texto = extraerTexto(docx);
 		assertThat(texto).contains("7. Planificación detallada: programa de auditoría");
+		assertThat(texto.indexOf("6. Valoración del riesgo")).isLessThan(texto.indexOf("Asuntos clave de auditoría"));
+		assertThat(texto.indexOf("Asuntos clave de auditoría")).isLessThan(texto.indexOf("7. Planificación detallada"));
+		assertThat(texto).contains("1. Reconocimiento de ingresos", "Lo que hace la empresa: Reconoce al facturar.",
+				"Lo que dice la norma: (pendiente)", "Lo que hace el auditor: (pendiente)");
 		// Primero los ciclos, después las cuentas (V52).
 		assertThat(texto.indexOf("Ciclo: Ventas y cobranzas")).isLessThan(texto.indexOf("Cuenta: Ingresos por ventas"));
 		assertThat(texto).contains("Confirmación externa de saldos", "Existencia", "C-1", "NIA 505", "Revisión analítica general");
@@ -340,6 +351,8 @@ class MpaControllerTest {
 		assertThat(texto).contains("Riesgos sugeridos por la IA y aceptados por el equipo");
 		assertThat(texto).contains("Aceptado porque: El cuestionario de ventas lo confirma.");
 		assertThat(texto).contains("Procedimientos sugeridos por la IA y aceptados por el equipo");
+		// V54: lo aceptado sin respaldo normativo lo dice en el MPA.
+		assertThat(texto).contains("Confirmación externa de saldos (sin respaldo normativo)");
 		assertThat(texto).contains("Aceptado porque: Es la prueba que pide la NIA 505 para la cartera.");
 		assertThat(texto).contains("12. Honorarios y facturación");
 

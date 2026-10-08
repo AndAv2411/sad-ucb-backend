@@ -7,6 +7,7 @@ import bo.edu.ucb.saducb.modules.diccionario.service.DescargaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DiccionarioDocumentoService;
 import bo.edu.ucb.saducb.modules.diccionario.service.DiccionarioIaService;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
+import bo.edu.ucb.saducb.shared.ia.EstadoBaseIa;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -106,6 +107,17 @@ public class DiccionarioController {
 	@Operation(summary = "Borrar un documento o video del diccionario")
 	public void eliminar(@PathVariable Long id) {
 		diccionarioDocumentoService.eliminar(id);
+	}
+
+	@GetMapping("/ia/base")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
+	@Operation(
+			summary = "Estado de la base de conocimiento de la IA",
+			description = "{documentos, fragmentos, desactualizados, modeloEmbeddings}, según el servicio de IA. "
+					+ "desactualizados: fragmentos de otro modelo de embeddings, que la búsqueda ignora hasta reindexar. "
+					+ "503 si el servicio de IA no está disponible.")
+	public EstadoBaseIa estadoBaseIa() {
+		return diccionarioIaService.estadoBase();
 	}
 
 	@PostMapping("/{id}/ia")

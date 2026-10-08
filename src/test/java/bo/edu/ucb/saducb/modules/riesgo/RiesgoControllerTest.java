@@ -241,6 +241,36 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.puntuacion").value(25));
 	}
 
+	// V54: lo aceptado de una sugerencia sin respaldo normativo queda marcado. Solo al crear y con sugeridoPorIa; editar
+	// no lo cambia, y sin sugeridoPorIa se ignora (un riesgo propio no tiene de qué no tener respaldo).
+	@Test
+	void sinRespaldoNormativoSeFijaAlCrearUnoSugeridoYNoCambiaAlEditar() throws Exception {
+		Escenario e = armarEscenario();
+		String sugerido = crearRiesgoJson(3, 3).replace("}", ",\"sugeridoPorIa\":true,\"justificacionAceptacion\":"
+				+ "\"El cuestionario lo confirma.\",\"sinRespaldoNormativo\":true}");
+		String response = mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(sugerido))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(true))
+				.andReturn().getResponse().getContentAsString();
+		Long riesgoId = ((Number) JsonPath.read(response, "$.id")).longValue();
+		mockMvc.perform(put("/api/v1/riesgos/" + riesgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(4, 4).replace("}", ",\"sinRespaldoNormativo\":false}")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(true));
+
+		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/riesgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(crearRiesgoJson(2, 2).replace("}", ",\"sinRespaldoNormativo\":true}")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(false));
+	}
+
 	// Aceptar una sugerencia de la IA es el alta normal con sugeridoPorIa=true. La marca es de procedencia, no de
 	// aceptación: editar el riesgo después —aun mandando false— no la borra (trazabilidad pedagógica, HANDOFF §7).
 	@Test

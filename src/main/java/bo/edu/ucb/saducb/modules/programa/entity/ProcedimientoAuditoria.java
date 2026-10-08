@@ -72,6 +72,10 @@ public class ProcedimientoAuditoria {
 	@Column(name = "sugerido_por_ia", nullable = false)
 	private boolean sugeridoPorIa = false;
 
+	/** Como en {@code Riesgo} (V54): aceptado de una sugerencia sin respaldo normativo. Solo se fija al crear. */
+	@Column(name = "sin_respaldo_normativo", nullable = false)
+	private boolean sinRespaldoNormativo = false;
+
 	/** Por qué se aceptó la sugerencia de la IA. Solo con sugeridoPorIa (ver JustificacionAceptacion). */
 	@Column(name = "justificacion_aceptacion")
 	private String justificacionAceptacion;

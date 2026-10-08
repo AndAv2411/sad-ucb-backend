@@ -29,4 +29,14 @@ public interface DiccionarioDocumentoRepository extends JpaRepository<Diccionari
 	@Query("UPDATE DiccionarioDocumento d SET d.estadoIa = :estado, d.fragmentosIa = :fragmentos WHERE d.id = :id")
 	int actualizarEstadoIa(
 			@Param("id") Long id, @Param("estado") EstadoIndexacionIa estado, @Param("fragmentos") Integer fragmentos);
+
+	/**
+	 * Al arrancar (2026-10-08): una incorporación que quedó a medias porque el backend se detuvo pasa a ERROR. Conserva
+	 * el conteo de la indexación anterior, que es lo que la IA sigue usando (el reemplazo de fragmentos es atómico).
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE DiccionarioDocumento d SET d.estadoIa = bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa.ERROR "
+			+ "WHERE d.estadoIa = bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa.INDEXANDO")
+	int marcarIndexacionesInterrumpidas();
 }

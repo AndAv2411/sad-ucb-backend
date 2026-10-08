@@ -215,6 +215,10 @@ public class MuestreoService {
 		PoblacionExcelParser.ResultadoParseo resultado = poblacionExcelParser.parsearConMapeo(
 				contenido, hoja, filaHeader, colNumeroFila, colCodigo, colCliente, colSaldo);
 		List<FilaPoblacionDto> filas = resultado.filas();
+		if (filas.isEmpty() && !resultado.filasNotas().isEmpty()) {
+			throw new ArchivoInvalidoException("Todas las filas parecen notas, no registros: revisa que la fila de la cabecera "
+					+ "y las columnas elegidas (sobre todo la del número y la del código) sean las correctas.");
+		}
 		if (filas.isEmpty()) {
 			throw new ArchivoInvalidoException("El archivo no contiene filas de datos válidas");
 		}
@@ -263,7 +267,8 @@ public class MuestreoService {
 				resultado.filasTotales(),
 				resultado.filasOcultas(),
 				resultado.valoresRecortados(),
-				resultado.celdasCompletadas());
+				resultado.celdasCompletadas(),
+				resultado.filasNotas());
 	}
 
 	/** Largo máximo del texto de búsqueda: lo que entra en un código o una descripción, con margen. */
@@ -370,7 +375,8 @@ public class MuestreoService {
 		if (e == null) {
 			return ObservacionesPoblacion.Columnas.deSiempre();
 		}
-		return new ObservacionesPoblacion.Columnas(e.descripcion(), e.importe(), EtiquetasPoblacion.tieneImporte(m));
+		return new ObservacionesPoblacion.Columnas(
+				e.descripcion(), e.importe(), EtiquetasPoblacion.tieneImporte(m), e.numero());
 	}
 
 	/** La fila completa del Excel de cada registro de la muestra, por su número de registro (V42). */
@@ -403,6 +409,12 @@ public class MuestreoService {
 		if (r.registroDesde() != null && r.registroHasta() != null && r.registroDesde() > r.registroHasta()) {
 			throw new MuestreoConfiguracionInvalidaException(
 					"El registro inicial (" + r.registroDesde() + ") no puede ser mayor que el final (" + r.registroHasta() + ").");
+		}
+		// Con la población ya importada, el rango tiene que caber en ella (2026-10-08): antes se aceptaba y recién fallaba
+		// al sortear, con un mensaje que no decía por qué. Sin población no se sabe todavía; al importar se reinicia.
+		Integer total = m.getTotalRegistrosPoblacion();
+		if (total != null && total > 0) {
+			validarRangoEnLaPoblacion(r.registroDesde(), r.registroHasta(), total);
 		}
 		boolean duplicados = Boolean.TRUE.equals(r.permitirDuplicados());
 		boolean cambiaElSorteo = !Objects.equals(r.tamanoMuestra(), m.getTamanoMuestra())
@@ -479,10 +491,7 @@ public class MuestreoService {
 		}
 		int desde = m.getRegistroDesde() == null ? 1 : m.getRegistroDesde();
 		int hasta = m.getRegistroHasta() == null ? todos.size() : m.getRegistroHasta();
-		if (hasta > todos.size()) {
-			throw new MuestreoConfiguracionInvalidaException(
-					"El registro final (" + hasta + ") pasa del último de la población (" + todos.size() + ").");
-		}
+		validarRangoEnLaPoblacion(m.getRegistroDesde(), m.getRegistroHasta(), todos.size());
 		List<PoblacionElemento> elegibles = elegibles(todos, desde, hasta);
 		if (!m.isPermitirDuplicados() && m.getTamanoMuestra() > elegibles.size()) {
 			throw new MuestreoConfiguracionInvalidaException(
@@ -675,6 +684,23 @@ public class MuestreoService {
 
 	// --- Apoyo --------------------------------------------------------------------------------------
 
+	/**
+	 * El rango usa el número de registro del sistema («Reg.», 1..N en el orden del archivo), no un número propio del
+	 * Excel (un N° de factura): el mensaje lo dice, porque es la confusión más probable.
+	 */
+	private static void validarRangoEnLaPoblacion(Integer desde, Integer hasta, int total) {
+		if (desde != null && desde > total) {
+			throw new MuestreoConfiguracionInvalidaException("El registro inicial (" + desde + ") pasa del último de la "
+					+ "población (" + total + "). El rango usa el número de registro de la tabla («Reg.», del 1 al " + total
+					+ "), no un número propio del Excel.");
+		}
+		if (hasta != null && hasta > total) {
+			throw new MuestreoConfiguracionInvalidaException("El registro final (" + hasta + ") pasa del último de la "
+					+ "población (" + total + "). El rango usa el número de registro de la tabla («Reg.», del 1 al " + total
+					+ "), no un número propio del Excel.");
+		}
+	}
+
 	/** Los que pueden salir: en el rango y sin ser partida específica, en el orden de la población. */
 	private static List<PoblacionElemento> elegibles(List<PoblacionElemento> todos, int desde, int hasta) {
 		return todos.stream()
@@ -720,6 +746,7 @@ public class MuestreoService {
 				m.getRegistroHasta(),
 				m.isPermitirDuplicados(),
 				elegibles(todos, desde, hasta).size(),
+				todos.stream().filter(PoblacionElemento::isSeleccionado).map(PoblacionElemento::getPosicion).toList(),
 				m.getEjecutadoEn(),
 				sorteados,
 				m.getActualizadoEn());
@@ -759,14 +786,37 @@ public class MuestreoService {
 	private record ArchivoPoblacion(byte[] xlsx, byte[] original, String mime) {
 	}
 
+	/**
+	 * Qué es el archivo, por su contenido y no por su nombre. Además del .xlsx y el CSV, se reconocen y se rechazan
+	 * con qué hacer (2026-10-08) los que antes daban un error confuso: un .xlsx con contraseña (es un contenedor OLE2,
+	 * y se tomaba por un .xls viejo), una planilla de LibreOffice (.ods, un ZIP que no es un libro de Excel), y las
+	 * exportaciones de sistemas que se llaman .xls pero son una página HTML o un XML de Excel 2003, que entraban como
+	 * un CSV de una sola columna.
+	 */
 	private ArchivoPoblacion leerPoblacion(MultipartFile archivo) {
 		byte[] contenido = leerArchivo(archivo);
 		if (empiezaCon(contenido, FIRMA_ZIP)) {
+			if (contiene(contenido, "application/vnd.oasis.opendocument")) {
+				throw new ArchivoInvalidoException(
+						"El archivo es una planilla de LibreOffice (.ods). Ábrelo y guárdalo como Libro de Excel (.xlsx) antes de subirlo.");
+			}
 			return new ArchivoPoblacion(contenido, contenido, MIME_XLSX);
 		}
 		if (empiezaCon(contenido, FIRMA_OLE2)) {
+			if (contiene(contenido, "EncryptedPackage")) {
+				throw new ArchivoInvalidoException(
+						"El archivo está protegido con contraseña. Quítale la contraseña en Excel (Archivo > Información > Proteger libro) y vuelve a subirlo.");
+			}
 			throw new ArchivoInvalidoException(
 					"El archivo es un Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como .xlsx (Libro de Excel) antes de subirlo.");
+		}
+		String inicio = new String(contenido, 0, Math.min(contenido.length, 512), java.nio.charset.StandardCharsets.ISO_8859_1)
+				.replace("\uFEFF", "").replace("ï»¿", "").stripLeading().toLowerCase(java.util.Locale.ROOT);
+		if (inicio.startsWith("<!doctype") || inicio.startsWith("<html") || inicio.startsWith("<table")
+				|| (inicio.startsWith("<?xml") && contiene(contenido, "office:spreadsheet"))) {
+			throw new ArchivoInvalidoException(
+					"El archivo no es un Excel de verdad: es una página web o un XML con nombre .xls, como los que exportan algunos "
+							+ "sistemas. Ábrelo en Excel y guárdalo como Libro de Excel (.xlsx) antes de subirlo.");
 		}
 		if (CsvComoExcel.pareceTexto(contenido)) {
 			return new ArchivoPoblacion(CsvComoExcel.convertir(contenido), contenido, "text/csv");
@@ -788,6 +838,13 @@ public class MuestreoService {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo subido: " + ex.getMessage());
 		}
 		return contenido;
+	}
+
+	/** Si el contenido trae ese texto, en ASCII o en UTF-16 (los nombres de los flujos OLE2 van en UTF-16). */
+	private static boolean contiene(byte[] contenido, String texto) {
+		String latin = new String(contenido, java.nio.charset.StandardCharsets.ISO_8859_1);
+		String utf16 = new String(texto.getBytes(java.nio.charset.StandardCharsets.UTF_16LE), java.nio.charset.StandardCharsets.ISO_8859_1);
+		return latin.contains(texto) || latin.contains(utf16);
 	}
 
 	private static boolean empiezaCon(byte[] contenido, byte[] firma) {

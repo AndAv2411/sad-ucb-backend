@@ -68,6 +68,10 @@ sad-ucb:
     # petición (en Cloud Run la CPU se corta al responder), así que el timeout de petición del backend en
     # Cloud Run tiene que ser mayor que este.
     timeout-respuesta: ${SAD_UCB_IA_TIMEOUT_RESPUESTA:5m}
+    # Cuántas consultas de sugerencias puede atender la IA a la vez en todo el sistema (2026-10-08). 1 con el
+    # modelo local, que atiende de a una: con más, se encolan y pasan los topes de espera. Con un proveedor en la
+    # nube se puede subir: ver «Al pasar del modelo local a Gemini» en el NEXT_STEPS.md del frontend.
+    consultas-simultaneas: ${SAD_UCB_IA_CONSULTAS_SIMULTANEAS:1}
 
 # Documentación de la API (Swagger UI y /v3/api-docs): APAGADA por defecto, encendida solo en el perfil
 # dev (application-dev.yaml). No porque abra ningún endpoint —cada uno sigue exigiendo su JWT y su rol—,

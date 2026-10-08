@@ -620,6 +620,72 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.detail").value(containsString(".xlsx")));
 	}
 
+	// Formatos que antes daban un error confuso (2026-10-08): cada uno dice qué es y qué hacer.
+	@Test
+	void losFormatosQueNoSonUnaPoblacionDicenQueSonYQueHacer() throws Exception {
+		Escenario e = armarEscenario();
+		java.io.ByteArrayOutputStream ods = new java.io.ByteArrayOutputStream();
+		try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(ods)) {
+			// Como lo exige el formato: «mimetype» primero y sin comprimir.
+			byte[] tipo = "application/vnd.oasis.opendocument.spreadsheet".getBytes(StandardCharsets.US_ASCII);
+			java.util.zip.ZipEntry entrada = new java.util.zip.ZipEntry("mimetype");
+			entrada.setMethod(java.util.zip.ZipEntry.STORED);
+			entrada.setSize(tipo.length);
+			java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+			crc.update(tipo);
+			entrada.setCrc(crc.getValue());
+			z.putNextEntry(entrada);
+			z.write(tipo);
+			z.closeEntry();
+		}
+		byte[] cifrado = new byte[1024];
+		System.arraycopy(new byte[] {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1}, 0, cifrado, 0, 8);
+		byte[] nombre = "EncryptedPackage".getBytes(StandardCharsets.UTF_16LE);
+		System.arraycopy(nombre, 0, cifrado, 512, nombre.length);
+		byte[] html = "<html><body><table><tr><td>1</td></tr></table></body></html>".getBytes(StandardCharsets.UTF_8);
+
+		for (Object[] caso : new Object[][] {
+				{ods.toByteArray(), "LibreOffice"}, {cifrado, "contraseña"}, {html, "página web"}}) {
+			mockMvc.perform(multipart("/api/v1/fases/" + e.faseId() + "/muestreos/vista-previa")
+							.file(new MockMultipartFile("archivo", "poblacion.xls", MIME_XLSX, (byte[]) caso[0]))
+							.header("Authorization", "Bearer " + e.token()))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.detail").value(containsString((String) caso[1])));
+		}
+	}
+
+	// El rango usa «Reg.» (1..N): con la población importada, uno que no cabe se rechaza al guardar, explicándolo.
+	@Test
+	void unRangoQueNoCabeEnLaPoblacionSeRechazaAlGuardar() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(20));
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Cuentas por cobrar\",\"registroDesde\":25}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("«Reg.»")));
+		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Cuentas por cobrar\",\"registroHasta\":21}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("El registro final (21)")));
+	}
+
+	// La pantalla estima con las posiciones de las partidas cuántos pueden salir con un rango sin guardar (2026-10-08).
+	@Test
+	void laConfiguracionTraeLasPosicionesDeLasPartidasEspecificas() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		marcarEspecificas(e, 2, 9);
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId()).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.posicionesPartidas.length()").value(2))
+				.andExpect(jsonPath("$.posicionesPartidas[0]").value(2))
+				.andExpect(jsonPath("$.posicionesPartidas[1]").value(9));
+	}
+
 	/**
 	 * Un CSV se acepta desde el 2026-10-01, aunque venga con nombre o tipo de Excel: lo que manda es el contenido. Se
 	 * convierte a una hoja y se ve igual que un Excel.

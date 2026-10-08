@@ -63,4 +63,21 @@ class ObservacionesPoblacionTest {
 				.contains("(sin saldo)")
 				.contains("Bs -20,00");
 	}
+
+	// Un N° de factura repetido es una alerta clásica (2026-10-08). Solo con una columna de número: sin ella, el número
+	// es el de la fila del Excel y nunca se repite.
+	@Test
+	void unNumeroRepetidoSeObservaSoloConColumnaDeNumero() {
+		List<PoblacionElemento> poblacion = List.of(
+				new PoblacionElemento(1L, 1, 101L, "A", "Uno", new BigDecimal("10")),
+				new PoblacionElemento(1L, 2, 102L, "B", "Dos", new BigDecimal("20")),
+				new PoblacionElemento(1L, 3, 101L, "C", "Tres", new BigDecimal("30")));
+		List<ObservacionesPoblacion.Grupo> conNumero =
+				ObservacionesPoblacion.revisar(poblacion, null, new ObservacionesPoblacion.Columnas("Cliente", "Saldo", true, "Factura"));
+		assertThat(cantidad(conNumero, "NUMERO_REPETIDO")).isEqualTo(2);
+		assertThat(conNumero.stream().filter(g -> g.clave().equals("NUMERO_REPETIDO")).findFirst().orElseThrow().titulo())
+				.isEqualTo("«Factura» que se repite");
+		assertThat(ObservacionesPoblacion.revisar(poblacion, null, new ObservacionesPoblacion.Columnas("Cliente", "Saldo", true)))
+				.noneMatch(g -> g.clave().equals("NUMERO_REPETIDO"));
+	}
 }

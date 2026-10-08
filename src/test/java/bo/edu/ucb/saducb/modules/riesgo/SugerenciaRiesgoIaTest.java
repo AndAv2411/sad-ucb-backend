@@ -286,11 +286,62 @@ class SugerenciaRiesgoIaTest {
 		assertThat(IA.peticiones("/ia/extraer-texto")).hasSize(1);
 	}
 
+	// Sin base de conocimientos la IA responde igual (2026-10-08): sugiere con lo del proyecto, sin citar, y lo dice.
+	// El backend ya no exige ningún documento incorporado (el escenario no crea ninguno).
 	@Test
-	void sinNormasEnElServicioDevuelve409() throws Exception {
+	void sinBaseDeConocimientosSugiereIgualYDiceElRespaldo() throws Exception {
+		Escenario e = armarEscenario();
+		IA.responder("/ia/sugerir-riesgos", 200, """
+				{"sugerencias": [{"descripcion": "Ventas de ENTIDAD_01 sin respaldo", "categoria": "Ingresos",
+				  "impacto": 4, "probabilidad": 3, "referencia_nia": null, "justificacion": null,
+				  "justificacion_nivel": null}],
+				 "fragmentos": [], "contexto_recortado": false, "respaldo": "BASE_VACIA", "modelo": "m",
+				 "prompt_usado": "p", "respuesta_modelo": {}}""");
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.respaldo").value("BASE_VACIA"))
+				.andExpect(jsonPath("$.normasConsultadas.length()").value(0))
+				.andExpect(jsonPath("$.sugerencias[0].referenciaNia").value(org.hamcrest.Matchers.nullValue()));
+	}
+
+	// Un servicio de IA anterior al 2026-10-08 no manda `respaldo`: si citó normas, las tuvo.
+	@Test
+	void conUnServicioAnteriorElRespaldoSeDeduceDeLasNormas() throws Exception {
+		Escenario e = armarEscenario();
+		sugerir(e).andExpect(status().isOk()).andExpect(jsonPath("$.respaldo").value("NORMATIVO"));
+	}
+
+	// El 409 del servicio de IA sigue traduciéndose, por si un servicio anterior a esta versión lo manda.
+	@Test
+	void unServicioAnteriorSinNormasSigueDando409() throws Exception {
 		Escenario e = armarEscenario();
 		IA.responder("/ia/sugerir-riesgos", 409, "{\"detail\": \"vacía\"}");
 		sugerir(e).andExpect(status().isConflict()).andExpect(jsonPath("$.title").value("Base de conocimientos vacía"));
+	}
+
+	// Una consulta a la vez en todo el sistema (2026-10-08): el modelo local atiende de a una. La de otra sub-fase
+	// recibe enseguida 409 «IA ocupada», sin llegar al servicio; al terminar la primera, entra.
+	@Test
+	void conLaIaOcupadaPorOtraSubFaseDevuelve409IaOcupada() throws Exception {
+		Escenario a = armarEscenario();
+		Escenario b = armarEscenario();
+		IA.demorar(java.time.Duration.ofMillis(1500));
+		var hilo = java.util.concurrent.Executors.newSingleThreadExecutor();
+		try {
+			var primera = hilo.submit(() -> sugerir(a).andReturn().getResponse().getStatus());
+			for (int i = 0; i < 50 && IA.peticiones("/ia/sugerir-riesgos").isEmpty(); i++) {
+				Thread.sleep(50);
+			}
+			sugerir(b)
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.title").value("IA ocupada"));
+			assertThat(primera.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+		} finally {
+			hilo.shutdownNow();
+		}
+		assertThat(IA.peticiones("/ia/sugerir-riesgos")).hasSize(1);
+		IA.demorar(java.time.Duration.ZERO);
+		sugerir(b).andExpect(status().isOk());
 	}
 
 	// Degradación elegante: la IA caída es un 503 legible, y el resto de la matriz sigue funcionando.
@@ -422,7 +473,6 @@ class SugerenciaRiesgoIaTest {
 	}
 
 	private Escenario armarEscenario() throws Exception {
-		asegurarBaseDeConocimientos();
 		Usuario usuario = crearUsuario(NOMBRE_MIEMBRO);
 		String token = token(usuario.getEmail());
 		String crearJson = """
@@ -439,14 +489,6 @@ class SugerenciaRiesgoIaTest {
 		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
 				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
 		return new Escenario(token, proyectoId, fases);
-	}
-
-	/** La consulta exige al menos un documento incorporado a la IA: se marca uno como tal, sin llamar a nadie. */
-	private void asegurarBaseDeConocimientos() {
-		Long admin = crearUsuario("Admin Diccionario").getId();
-		jdbcTemplate.update("""
-				INSERT INTO diccionario_documento (categoria, nombre, url_storage, subido_por, estado_ia, fragmentos_ia)
-				VALUES ('DOCUMENTO', 'NIA 240', 'prueba/nia240.pdf', ?, 'INDEXADO', 10)""", admin);
 	}
 
 	private Usuario crearUsuario(String nombre) {

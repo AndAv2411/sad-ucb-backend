@@ -87,6 +87,13 @@ public class Riesgo {
 	@Column(name = "sugerido_por_ia", nullable = false)
 	private boolean sugeridoPorIa = false;
 
+	/**
+	 * Aceptado de una sugerencia que la IA no apoyó en una norma de la base (V54): procedencia, como sugeridoPorIa; se
+	 * fija al crear y no cambia al editar.
+	 */
+	@Column(name = "sin_respaldo_normativo", nullable = false)
+	private boolean sinRespaldoNormativo = false;
+
 	/** Por qué se aceptó la sugerencia de la IA (V33). Solo en riesgos con sugeridoPorIa. */
 	@Column(name = "justificacion_aceptacion")
 	private String justificacionAceptacion;

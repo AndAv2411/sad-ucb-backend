@@ -65,6 +65,7 @@ public class RiesgoService {
 		r.setFaseId(faseId);
 		// Solo al crear: al editar, copiarCampos no la toca y el riesgo conserva su procedencia.
 		r.setSugeridoPorIa(Boolean.TRUE.equals(request.sugeridoPorIa()));
+		r.setSinRespaldoNormativo(r.isSugeridoPorIa() && Boolean.TRUE.equals(request.sinRespaldoNormativo()));
 		r.setJustificacionAceptacion(
 				JustificacionAceptacion.alCrear(r.isSugeridoPorIa(), request.justificacionAceptacion()));
 		copiarCampos(r, request);

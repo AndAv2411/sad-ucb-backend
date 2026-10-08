@@ -7,6 +7,7 @@ import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.entity.DiccionarioDocumento;
 import bo.edu.ucb.saducb.modules.diccionario.entity.EstadoIndexacionIa;
 import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
+import bo.edu.ucb.saducb.shared.ia.EstadoBaseIa;
 import bo.edu.ucb.saducb.shared.ia.IaClient;
 import bo.edu.ucb.saducb.shared.storage.StorageService;
 import org.springframework.stereotype.Service;
@@ -59,6 +60,11 @@ public class DiccionarioIaService {
 			throw ex;
 		}
 		return recargar(id);
+	}
+
+	/** Qué hay en la base de conocimientos, según el servicio de IA (2026-10-08). 503 si no está disponible. */
+	public EstadoBaseIa estadoBase() {
+		return iaClient.estadoBase();
 	}
 
 	/** Retira el documento de la base de la IA. Sobre uno que no estaba incorporado no hace nada. */

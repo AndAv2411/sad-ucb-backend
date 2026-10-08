@@ -6,6 +6,7 @@ import bo.edu.ucb.saducb.modules.alcance.entity.EquipoEncargo;
 import bo.edu.ucb.saducb.modules.alcance.entity.TiempoRecurso;
 import bo.edu.ucb.saducb.modules.alcance.entity.TipoEntregable;
 import bo.edu.ucb.saducb.modules.alcance.service.ObjetivosEspecificos;
+import bo.edu.ucb.saducb.modules.asunto.dto.AsuntoClaveResponse;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
 import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
 import bo.edu.ucb.saducb.modules.programa.dto.ProcedimientoResponse;
@@ -128,6 +129,7 @@ public class MpaBorradorGenerator {
 			presupuestoYRecursos(doc, datos);
 			materialidad(doc, datos);
 			valoracionDeRiesgo(doc, datos);
+			asuntosClave(doc, datos);
 			programaDeAuditoria(doc, datos);
 			controlInterno(doc, datos);
 			origenYMetodologia(doc);
@@ -417,7 +419,7 @@ public class MpaBorradorGenerator {
 					.toList());
 			aceptadosDeIa(doc, "Riesgos sugeridos por la IA y aceptados por el equipo", riesgos.stream()
 					.filter(Riesgo::isSugeridoPorIa)
-					.map(r -> new String[] {r.getDescripcion(), r.getJustificacionAceptacion()})
+					.map(r -> new String[] {conRespaldo(r.getDescripcion(), r.isSinRespaldoNormativo()), r.getJustificacionAceptacion()})
 					.toList());
 		}
 
@@ -517,6 +519,29 @@ public class MpaBorradorGenerator {
 	}
 
 	/**
+	 * Los asuntos clave de la 5.1 (V53, B7), al final de la sección 6: salen de la valoración del riesgo, y así no se
+	 * corre la numeración de las secciones del formato. Cada uno con sus tres campos; el que falta, «(pendiente)».
+	 */
+	private void asuntosClave(XWPFDocument doc, MpaBorradorDatos datos) {
+		subseccion(doc, "Asuntos clave de auditoría");
+		if (datos.asuntosClave().isEmpty()) {
+			placeholder(doc, SIN_DATOS);
+			return;
+		}
+		int n = 1;
+		for (AsuntoClaveResponse a : datos.asuntosClave()) {
+			XWPFParagraph p = doc.createParagraph();
+			p.setSpacingBefore(120);
+			p.setSpacingAfter(60);
+			p.setKeepNext(true);
+			etiqueta(p, n++ + ". " + a.titulo());
+			campo(doc, "Lo que hace la empresa", a.practicaEmpresa());
+			campo(doc, "Lo que dice la norma", a.criterioNormativo());
+			campo(doc, "Lo que hace el auditor", a.respuestaAuditor());
+		}
+	}
+
+	/**
 	 * El programa de auditoría de 5.3 (2026-09-29): la respuesta del auditor a los riesgos valorados (NIA 330),
 	 * agrupado como en la pantalla: primero los ciclos, después las cuentas (V52) y al final los que no tienen ninguno.
 	 */
@@ -560,7 +585,7 @@ public class MpaBorradorGenerator {
 		}
 		aceptadosDeIa(doc, "Procedimientos sugeridos por la IA y aceptados por el equipo", procedimientos.stream()
 				.filter(ProcedimientoResponse::sugeridoPorIa)
-				.map(p -> new String[] {p.procedimiento(), p.justificacionAceptacion()})
+				.map(p -> new String[] {conRespaldo(p.procedimiento(), p.sinRespaldoNormativo()), p.justificacionAceptacion()})
 				.toList());
 	}
 
@@ -711,6 +736,11 @@ public class MpaBorradorGenerator {
 	}
 
 	/** Debajo de la tabla, por qué el equipo aceptó cada sugerencia de la IA. Nada si no hubo ninguna. */
+	/** Lo aceptado de una sugerencia sin respaldo normativo (V54) lo dice, para que el docente lo distinga. */
+	private static String conRespaldo(String texto, boolean sinRespaldo) {
+		return sinRespaldo ? recortar(texto, 130) + " (sin respaldo normativo)" : texto;
+	}
+
 	private void aceptadosDeIa(XWPFDocument doc, String titulo, List<String[]> aceptados) {
 		justificados(doc, titulo, "Aceptado porque: ", aceptados);
 	}

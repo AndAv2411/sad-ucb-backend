@@ -19,6 +19,11 @@ class IaNoConfiguradaClient implements IaClient {
 	}
 
 	@Override
+	public EstadoBaseIa estadoBase() {
+		throw new IaNoDisponibleException();
+	}
+
+	@Override
 	public String extraerTexto(String nombreArchivo, byte[] contenido, String tipoMime) {
 		throw new IaNoDisponibleException();
 	}
