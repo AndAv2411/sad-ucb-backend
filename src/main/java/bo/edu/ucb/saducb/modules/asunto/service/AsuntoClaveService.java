@@ -11,6 +11,7 @@ import bo.edu.ucb.saducb.modules.asunto.repository.AsuntoClaveRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.shared.ia.JustificacionAceptacion;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.List;
@@ -55,6 +56,11 @@ public class AsuntoClaveService {
 		AsuntoClave a = new AsuntoClave();
 		a.setFaseId(faseId);
 		copiarCampos(a, request);
+		// La procedencia de la IA, solo al crear (V56): editar no la cambia.
+		a.setSugeridoPorIa(Boolean.TRUE.equals(request.sugeridoPorIa()));
+		a.setSinRespaldoNormativo(a.isSugeridoPorIa() && Boolean.TRUE.equals(request.sinRespaldoNormativo()));
+		a.setJustificacionAceptacion(
+				JustificacionAceptacion.alCrear(a.isSugeridoPorIa(), request.justificacionAceptacion()));
 		repository.saveAndFlush(a);
 		// Releer por el redondeo de actualizado_en a microsegundos (mismo motivo que en ProcedimientoService).
 		entityManager.refresh(a);
@@ -70,6 +76,8 @@ public class AsuntoClaveService {
 					"La versión enviada para el asunto clave " + id + " no coincide con la actual.");
 		}
 		copiarCampos(a, request);
+		a.setJustificacionAceptacion(JustificacionAceptacion.alEditar(
+				a.isSugeridoPorIa(), a.getJustificacionAceptacion(), request.justificacionAceptacion()));
 		repository.saveAndFlush(a);
 		entityManager.refresh(a);
 		return AsuntoClaveResponse.desde(a);
@@ -96,6 +104,7 @@ public class AsuntoClaveService {
 		a.setPracticaEmpresa(vacioANull(request.practicaEmpresa()));
 		a.setCriterioNormativo(vacioANull(request.criterioNormativo()));
 		a.setRespuestaAuditor(vacioANull(request.respuestaAuditor()));
+		a.setFuente(vacioANull(request.fuente()));
 	}
 
 	private AsuntoClave obtener(Long id) {

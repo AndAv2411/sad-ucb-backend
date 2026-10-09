@@ -14,8 +14,11 @@ public interface IaClient {
 	 * Indexa un documento de la base de conocimiento: el servicio extrae el texto, lo fragmenta, calcula los
 	 * embeddings y los guarda en nia_fragmento con este documentoId. Si el documento ya tenía fragmentos, los
 	 * reemplaza de forma atómica: si falla, quedan los anteriores. Devuelve cuántos fragmentos generó.
+	 *
+	 * <p>{@code titulo} es el nombre del documento en el diccionario (2026-10-08): es la fuente que cita la IA
+	 * cuando el documento no es una norma, el mismo nombre que el estudiante ve en el diccionario.
 	 */
-	int indexarDocumento(long documentoId, String nombreArchivo, byte[] contenido, String tipoMime);
+	int indexarDocumento(long documentoId, String nombreArchivo, String titulo, byte[] contenido, String tipoMime);
 
 	/** Borra todos los fragmentos del documento. Sobre uno que no tiene fragmentos no hace nada. */
 	void retirarDocumento(long documentoId);
@@ -39,4 +42,7 @@ public interface IaClient {
 
 	/** Punto 2 del candado (5.3). Mismo contrato de enmascarado y de errores que {@link #sugerirRiesgos}. */
 	RespuestaSugerenciasProcedimiento sugerirProcedimientos(SolicitudSugerenciasProcedimiento solicitud);
+
+	/** Punto 3 del candado (5.1, B7c). Mismo contrato de enmascarado y de errores que {@link #sugerirRiesgos}. */
+	RespuestaSugerenciasAsuntoClave sugerirAsuntosClave(SolicitudSugerenciasAsuntoClave solicitud);
 }

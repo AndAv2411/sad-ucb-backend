@@ -9,7 +9,7 @@ import bo.edu.ucb.saducb.common.exception.IaNoDisponibleException;
 class IaNoConfiguradaClient implements IaClient {
 
 	@Override
-	public int indexarDocumento(long documentoId, String nombreArchivo, byte[] contenido, String tipoMime) {
+	public int indexarDocumento(long documentoId, String nombreArchivo, String titulo, byte[] contenido, String tipoMime) {
 		throw new IaNoDisponibleException();
 	}
 
@@ -35,6 +35,11 @@ class IaNoConfiguradaClient implements IaClient {
 
 	@Override
 	public RespuestaSugerenciasProcedimiento sugerirProcedimientos(SolicitudSugerenciasProcedimiento solicitud) {
+		throw new IaNoDisponibleException();
+	}
+
+	@Override
+	public RespuestaSugerenciasAsuntoClave sugerirAsuntosClave(SolicitudSugerenciasAsuntoClave solicitud) {
 		throw new IaNoDisponibleException();
 	}
 }

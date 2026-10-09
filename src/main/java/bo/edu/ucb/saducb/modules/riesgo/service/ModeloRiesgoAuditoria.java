@@ -106,6 +106,16 @@ public final class ModeloRiesgoAuditoria {
 	 *
 	 * <p>Es una <b>sugerencia</b>: lo que se guarda es lo que el auditor decide.
 	 */
+	/**
+	 * El nivel con el que la IA lee un riesgo: el de incorrección material si ya se valoró el control; si no, el
+	 * inherente; null sin valorar. Lo usan las sugerencias de 5.3 y de 5.1.
+	 */
+	public static NivelRiesgo nivelVigente(Short puntuacion, NivelRiesgo control) {
+		NivelRiesgo inherente = inherenteDe(puntuacion);
+		NivelRiesgo material = incorreccionMaterial(inherente, control);
+		return material != null ? material : inherente;
+	}
+
 	public static NivelRiesgo deteccionSugerida(NivelRiesgo incorreccionMaterial) {
 		if (incorreccionMaterial == null) {
 			return null;

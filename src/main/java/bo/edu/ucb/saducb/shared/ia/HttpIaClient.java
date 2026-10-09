@@ -28,12 +28,17 @@ import tools.jackson.databind.json.JsonMapper;
  * Cliente HTTP del servicio de IA. Contrato (HANDOFF.md §7):
  *
  * <pre>
- * POST   /ia/documentos/{documentoId}   multipart, parte "archivo"   → 200 {"fragmentos": n}
- * DELETE /ia/documentos/{documentoId}                                → 200 {"eliminados": n}
- * POST   /ia/extraer-texto              multipart, parte "archivo"   → 200 {"texto": "..."}
- * POST   /ia/sugerir-riesgos            JSON (snake_case)            → 200 {"sugerencias": [...], ...}; 409 sin normas
- * POST   /ia/sugerir-procedimientos     JSON (snake_case)            → 200 {"sugerencias": [...], ...}; 409 sin normas
+ * POST   /ia/documentos/{documentoId}   multipart, "archivo" y "titulo" → 200 {"fragmentos": n}
+ * DELETE /ia/documentos/{documentoId}                                   → 200 {"eliminados": n}
+ * POST   /ia/extraer-texto              multipart, parte "archivo"      → 200 {"texto": "..."}
+ * POST   /ia/sugerir-riesgos            JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
+ * POST   /ia/sugerir-procedimientos     JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
+ * POST   /ia/sugerir-asuntos-clave      JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
+ * GET    /ia/base                                                       → 200 {"documentos", "fragmentos", ...}
  * </pre>
+ *
+ * Desde el 2026-10-08 las sugerencias responden también sin base de conocimientos ({@code respaldo}), y no hay 409
+ * «sin normas»; si llegara de un servicio viejo, se lee como base vacía.
  *
  * Un 400/413/415/422 describe un problema del documento, y su "detail" se le muestra al usuario. Cualquier
  * otro fallo —sin conexión, timeout, 5xx, otro 4xx o una respuesta inesperada— es "IA no disponible".
@@ -66,13 +71,17 @@ class HttpIaClient implements IaClient {
 	}
 
 	@Override
-	public int indexarDocumento(long documentoId, String nombreArchivo, byte[] contenido, String tipoMime) {
+	public int indexarDocumento(long documentoId, String nombreArchivo, String titulo, byte[] contenido, String tipoMime) {
+		MultiValueMap<String, Object> partes = multipart(nombreArchivo, contenido, tipoMime);
+		if (titulo != null && !titulo.isBlank()) {
+			partes.add("titulo", titulo);
+		}
 		Map<?, ?> respuesta;
 		try {
 			respuesta = restClient.post()
 					.uri("/ia/documentos/{id}", documentoId)
 					.contentType(MediaType.MULTIPART_FORM_DATA)
-					.body(multipart(nombreArchivo, contenido, tipoMime))
+					.body(partes)
 					.retrieve()
 					.body(Map.class);
 		} catch (RestClientException ex) {
@@ -178,8 +187,56 @@ class HttpIaClient implements IaClient {
 		}
 	}
 
+	@Override
+	public RespuestaSugerenciasAsuntoClave sugerirAsuntosClave(SolicitudSugerenciasAsuntoClave solicitud) {
+		Map<String, Object> cuerpo = new LinkedHashMap<>();
+		cuerpo.put("proyecto_id", solicitud.proyectoId());
+		cuerpo.put("perfil_entidad", solicitud.perfilEntidad());
+		cuerpo.put("riesgos", solicitud.riesgos().stream()
+				.map(r -> {
+					// LinkedHashMap y no Map.of: la categoría y el nivel pueden ser null.
+					Map<String, Object> m = new LinkedHashMap<>();
+					m.put("descripcion", r.descripcion());
+					m.put("categoria", r.categoria());
+					m.put("nivel", r.nivel());
+					return m;
+				})
+				.toList());
+		cuerpo.put("asuntos_existentes", solicitud.asuntosExistentes());
+		cuerpo.put("maximo", solicitud.maximo());
+		cuerpo.put("top_k", solicitud.topK());
+		cuerpo.put("contexto", solicitud.contexto());
+
+		Map<?, ?> respuesta = consultar("/ia/sugerir-asuntos-clave", cuerpo);
+		try {
+			List<RespuestaSugerenciasAsuntoClave.Sugerencia> sugerencias = new ArrayList<>();
+			for (Object o : (List<?>) respuesta.get("sugerencias")) {
+				Map<?, ?> s = (Map<?, ?>) o;
+				sugerencias.add(new RespuestaSugerenciasAsuntoClave.Sugerencia(
+						(String) s.get("titulo"),
+						(String) s.get("practica_empresa"),
+						(String) s.get("criterio_normativo"),
+						(String) s.get("respuesta_auditor"),
+						(String) s.get("fuente"),
+						(String) s.get("justificacion")));
+			}
+			List<String> normas = normasDe(respuesta);
+			return new RespuestaSugerenciasAsuntoClave(
+					sugerencias,
+					normas,
+					RespaldoNormativo.de(respuesta.get("respaldo"), !normas.isEmpty()),
+					(String) respuesta.get("modelo"),
+					(String) respuesta.get("prompt_usado"),
+					JSON.writeValueAsString(respuesta.get("respuesta_modelo")));
+		} catch (RuntimeException ex) {
+			log.error("Respuesta inesperada del servicio de IA al sugerir asuntos clave: {}", respuesta, ex);
+			throw new IaNoDisponibleException();
+		}
+	}
+
 	/**
-	 * Un POST JSON a uno de los dos puntos del candado. 409 es la base de conocimientos vacía; un 400/422 acá no es un
+	 * Un POST JSON a uno de los puntos del candado. Un 409 solo llega de un servicio anterior al 2026-10-08 (base de
+	 * conocimientos vacía; hoy responde igual, con {@code respaldo}); un 400/422 acá no es un
 	 * documento del usuario sino una solicitud mal armada por este backend, así que no se le muestra el detalle y se
 	 * trata como una falla del servicio.
 	 */

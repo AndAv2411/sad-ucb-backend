@@ -32,7 +32,7 @@ public record ProcedimientoRequest(
 		List<Asercion> aserciones,
 		@Size(max = 260) String responsable,
 		@Size(max = 20) String referenciaPapelTrabajo,
-		@Size(max = 50) String referenciaNia,
+		@Size(max = 200) String referenciaNia,
 		OffsetDateTime version,
 		Boolean sugeridoPorIa,
 		String justificacionAceptacion,

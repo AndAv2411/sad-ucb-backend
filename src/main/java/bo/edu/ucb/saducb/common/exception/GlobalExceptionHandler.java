@@ -271,6 +271,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Sin riesgos evaluados", ex.getMessage());
 	}
 
+	@ExceptionHandler(SinDatosParaAsuntosClaveException.class)
+	public ProblemDetail manejarSinDatosParaAsuntosClave(SinDatosParaAsuntosClaveException ex) {
+		return problema(HttpStatus.CONFLICT, "Sin datos del proyecto", ex.getMessage());
+	}
+
 	@ExceptionHandler(IaOcupadaException.class)
 	public ProblemDetail manejarIaOcupada(IaOcupadaException ex) {
 		return problema(HttpStatus.CONFLICT, "IA ocupada", ex.getMessage());

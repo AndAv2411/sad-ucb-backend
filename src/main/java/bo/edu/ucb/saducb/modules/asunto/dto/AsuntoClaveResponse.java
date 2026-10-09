@@ -11,6 +11,13 @@ public record AsuntoClaveResponse(
 		String practicaEmpresa,
 		String criterioNormativo,
 		String respuestaAuditor,
+		/** La norma o el documento del diccionario que lo respalda (V56). */
+		String fuente,
+		/** Aceptado de una sugerencia de la IA (V56). */
+		boolean sugeridoPorIa,
+		/** Aceptado de una sugerencia sin una fuente de la base de conocimientos (V56). */
+		boolean sinRespaldoNormativo,
+		String justificacionAceptacion,
 		OffsetDateTime creadoEn,
 		/** Para el bloqueo optimista al editar: se devuelve tal cual en el PUT. */
 		OffsetDateTime version) {
@@ -23,6 +30,10 @@ public record AsuntoClaveResponse(
 				a.getPracticaEmpresa(),
 				a.getCriterioNormativo(),
 				a.getRespuestaAuditor(),
+				a.getFuente(),
+				a.isSugeridoPorIa(),
+				a.isSinRespaldoNormativo(),
+				a.getJustificacionAceptacion(),
 				a.getCreadoEn(),
 				a.getActualizadoEn());
 	}

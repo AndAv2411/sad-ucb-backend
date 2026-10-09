@@ -106,7 +106,9 @@ class DiccionarioIaControllerTest {
 		assertThat(peticion.ruta()).isEqualTo("/ia/documentos/" + id);
 		assertThat(peticion.tipoContenido()).startsWith("multipart/form-data");
 		assertThat(new String(peticion.cuerpo(), StandardCharsets.UTF_8))
-				.contains("name=\"archivo\"", "nia315.pdf", "application/pdf", "texto de la NIA 315");
+				.contains("name=\"archivo\"", "nia315.pdf", "application/pdf", "texto de la NIA 315")
+				// El nombre del diccionario: la IA lo cita cuando el documento no es una norma (2026-10-08).
+				.contains("name=\"titulo\"", campoEnListado(id, "nombre").toString());
 
 		assertThat(campoEnListado(id, "estadoIa")).isEqualTo("INDEXADO");
 		assertThat(campoEnListado(id, "fragmentosIa")).isEqualTo(42);

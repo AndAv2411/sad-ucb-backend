@@ -98,7 +98,7 @@ public class Riesgo {
 	@Column(name = "justificacion_aceptacion")
 	private String justificacionAceptacion;
 
-	@Column(name = "referencia_nia", length = 50)
+	@Column(name = "referencia_nia", length = 200)
 	private String referenciaNia;
 
 	@Column(name = "creado_en", nullable = false, updatable = false)

@@ -333,6 +333,14 @@ class MpaControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"titulo\":\"Reconocimiento de ingresos\",\"practicaEmpresa\":\"Reconoce al facturar.\"}"))
 				.andExpect(status().isCreated());
+		// Y uno aceptado de la IA (V56): con su fuente, y en la lista de lo aceptado con su justificación.
+		mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "5.1") + "/asuntos-clave")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"titulo":"Provisiones por juicios","fuente":"Asuntos Clave de Auditoria","sugeridoPorIa":true,\
+								"justificacionAceptacion":"Hay tres juicios laborales abiertos."}"""))
+				.andExpect(status().isCreated());
 
 		byte[] docx = mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/mpa/borrador").header("Authorization", bearer))
 				.andExpect(status().isOk())
@@ -344,6 +352,8 @@ class MpaControllerTest {
 		assertThat(texto.indexOf("Asuntos clave de auditoría")).isLessThan(texto.indexOf("7. Planificación detallada"));
 		assertThat(texto).contains("1. Reconocimiento de ingresos", "Lo que hace la empresa: Reconoce al facturar.",
 				"Lo que dice la norma: (pendiente)", "Lo que hace el auditor: (pendiente)");
+		assertThat(texto).contains("2. Provisiones por juicios", "Fuente: Asuntos Clave de Auditoria",
+				"Asuntos clave sugeridos por la IA y aceptados por el equipo", "Hay tres juicios laborales abiertos.");
 		// Primero los ciclos, después las cuentas (V52).
 		assertThat(texto.indexOf("Ciclo: Ventas y cobranzas")).isLessThan(texto.indexOf("Cuenta: Ingresos por ventas"));
 		assertThat(texto).contains("Confirmación externa de saldos", "Existencia", "C-1", "NIA 505", "Revisión analítica general");

@@ -190,9 +190,7 @@ public class SugerenciaProcedimientoService {
 
 	/** El de incorrección material si ya se valoró el control; si no, el inherente. */
 	private static String nivelDe(Riesgo r) {
-		NivelRiesgo inherente = ModeloRiesgoAuditoria.inherenteDe(r.getPuntuacion());
-		NivelRiesgo material = ModeloRiesgoAuditoria.incorreccionMaterial(inherente, r.getRiesgoControl());
-		NivelRiesgo nivel = material != null ? material : inherente;
+		NivelRiesgo nivel = ModeloRiesgoAuditoria.nivelVigente(r.getPuntuacion(), r.getRiesgoControl());
 		return nivel == null ? null : nivel.name();
 	}
 

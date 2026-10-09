@@ -25,6 +25,8 @@ public class RagConsultaLog {
 	public static final String SUGERENCIA_RIESGO = "SUGERENCIA_RIESGO";
 	/** Desde V33. */
 	public static final String SUGERENCIA_PROCEDIMIENTO = "SUGERENCIA_PROCEDIMIENTO";
+	/** Desde V56 (B7c). */
+	public static final String SUGERENCIA_ASUNTO_CLAVE = "SUGERENCIA_ASUNTO_CLAVE";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)

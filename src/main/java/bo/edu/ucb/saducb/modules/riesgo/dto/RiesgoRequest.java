@@ -36,7 +36,7 @@ public record RiesgoRequest(
 		@Size(max = MAX_TEXTO_LARGO) String estrategiaControl,
 		@Size(max = MAX_TEXTO_LARGO) String comentarios,
 		@Size(max = MAX_TEXTO_LARGO) String justificacionNivel,
-		@Size(max = 50) String referenciaNia,
+		@Size(max = 200) String referenciaNia,
 		NivelRiesgo riesgoControl,
 		NivelRiesgo riesgoDeteccion,
 		OffsetDateTime version,

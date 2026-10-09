@@ -538,7 +538,14 @@ public class MpaBorradorGenerator {
 			campo(doc, "Lo que hace la empresa", a.practicaEmpresa());
 			campo(doc, "Lo que dice la norma", a.criterioNormativo());
 			campo(doc, "Lo que hace el auditor", a.respuestaAuditor());
+			if (a.fuente() != null && !a.fuente().isBlank()) {
+				campo(doc, "Fuente", a.fuente());
+			}
 		}
+		aceptadosDeIa(doc, "Asuntos clave sugeridos por la IA y aceptados por el equipo", datos.asuntosClave().stream()
+				.filter(AsuntoClaveResponse::sugeridoPorIa)
+				.map(a -> new String[] {conRespaldo(a.titulo(), a.sinRespaldoNormativo()), a.justificacionAceptacion()})
+				.toList());
 	}
 
 	/**

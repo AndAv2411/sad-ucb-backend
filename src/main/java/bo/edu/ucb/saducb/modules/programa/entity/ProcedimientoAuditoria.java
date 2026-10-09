@@ -66,7 +66,7 @@ public class ProcedimientoAuditoria {
 	@Column(name = "referencia_papel_trabajo", length = 20)
 	private String referenciaPapelTrabajo;
 
-	@Column(name = "referencia_nia", length = 50)
+	@Column(name = "referencia_nia", length = 200)
 	private String referenciaNia;
 
 	@Column(name = "sugerido_por_ia", nullable = false)

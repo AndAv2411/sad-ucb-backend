@@ -164,6 +164,45 @@ class AsuntoClaveControllerTest {
 		listar(e).andExpect(jsonPath("$[0].titulo").value("Antes de revisar"));
 	}
 
+	// Aceptar una sugerencia de la IA (V56): la justificación es obligatoria, y la procedencia se fija al crear.
+	@Test
+	void aceptarDeLaIaExigeJustificacionYLaProcedenciaNoCambiaAlEditar() throws Exception {
+		Escenario e = armar();
+		crear(e, """
+				{"titulo":"Provisiones por juicios","sugeridoPorIa":true,"justificacionAceptacion":"corta"}""")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(Matchers.containsString("justificacionAceptacion")));
+
+		String cuerpo = crear(e, """
+				{"titulo":"Provisiones por juicios","fuente":"Asuntos Clave de Auditoria","sugeridoPorIa":true,				"sinRespaldoNormativo":false,"justificacionAceptacion":"La empresa tiene tres juicios laborales abiertos."}""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(false))
+				.andExpect(jsonPath("$.fuente").value("Asuntos Clave de Auditoria"))
+				.andExpect(jsonPath("$.justificacionAceptacion").value("La empresa tiene tres juicios laborales abiertos."))
+				.andReturn().getResponse().getContentAsString();
+		Long id = ((Number) JsonPath.read(cuerpo, "$.id")).longValue();
+
+		// Editar no le quita la marca ni se la cambia, aunque se mande otra cosa; la fuente sí se edita.
+		editar(e, id, """
+				{"titulo":"Provisiones por juicios laborales","fuente":"NIA 701","sugeridoPorIa":false,				"sinRespaldoNormativo":true,"version":"%s"}""".formatted(JsonPath.<String>read(cuerpo, "$.version")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(true))
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(false))
+				.andExpect(jsonPath("$.fuente").value("NIA 701"))
+				.andExpect(jsonPath("$.justificacionAceptacion").value("La empresa tiene tres juicios laborales abiertos."));
+
+		// A mano no hay procedencia que marcar, aunque se mande.
+		crear(e, """
+				{"titulo":"Continuidad","sinRespaldoNormativo":true,"justificacionAceptacion":"no se guarda"}""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.sugeridoPorIa").value(false))
+				.andExpect(jsonPath("$.sinRespaldoNormativo").value(false))
+				.andExpect(jsonPath("$.justificacionAceptacion").value(Matchers.nullValue()));
+		crear(e, "{\"titulo\":\"Otro\",\"fuente\":\"%s\"}".formatted("x".repeat(201)))
+				.andExpect(status().isBadRequest());
+	}
+
 	@Test
 	void noMiembroRecibe403EnTodo() throws Exception {
 		Escenario e = armar();

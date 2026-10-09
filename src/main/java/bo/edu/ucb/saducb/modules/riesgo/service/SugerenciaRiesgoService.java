@@ -8,10 +8,6 @@ import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
-import bo.edu.ucb.saducb.modules.conocimiento.entity.EntornoExterno;
-import bo.edu.ucb.saducb.modules.conocimiento.entity.NaturalezaEntidad;
-import bo.edu.ucb.saducb.modules.conocimiento.repository.EntornoExternoRepository;
-import bo.edu.ucb.saducb.modules.conocimiento.repository.NaturalezaEntidadRepository;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
@@ -38,7 +34,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
@@ -67,8 +62,7 @@ public class SugerenciaRiesgoService {
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
 	private final ProyectoRepository proyectoRepository;
-	private final EntornoExternoRepository entornoExternoRepository;
-	private final NaturalezaEntidadRepository naturalezaEntidadRepository;
+	private final PerfilDeLaEntidad perfilDeLaEntidad;
 	private final RiesgoRepository riesgoRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
@@ -84,8 +78,7 @@ public class SugerenciaRiesgoService {
 			FaseRepository faseRepository,
 			FaseService faseService,
 			ProyectoRepository proyectoRepository,
-			EntornoExternoRepository entornoExternoRepository,
-			NaturalezaEntidadRepository naturalezaEntidadRepository,
+			PerfilDeLaEntidad perfilDeLaEntidad,
 			RiesgoRepository riesgoRepository,
 			EvidenciaRepository evidenciaRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
@@ -99,8 +92,7 @@ public class SugerenciaRiesgoService {
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.proyectoRepository = proyectoRepository;
-		this.entornoExternoRepository = entornoExternoRepository;
-		this.naturalezaEntidadRepository = naturalezaEntidadRepository;
+		this.perfilDeLaEntidad = perfilDeLaEntidad;
 		this.riesgoRepository = riesgoRepository;
 		this.evidenciaRepository = evidenciaRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
@@ -128,24 +120,8 @@ public class SugerenciaRiesgoService {
 			Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
 			List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
 			Map<String, Long> faseIdPorCodigo = fases.stream().collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
-			EntornoExterno entorno = buscarPorCodigo(faseIdPorCodigo, "1.1", entornoExternoRepository::findByFaseId);
-			NaturalezaEntidad naturaleza = buscarPorCodigo(faseIdPorCodigo, "1.2", naturalezaEntidadRepository::findByFaseId);
-
 			Enmascarador enmascarador = enmascaradoDelProyecto.para(proyecto, faseIdPorCodigo);
-
-			Map<String, String> perfil = new LinkedHashMap<>();
-			if (entorno != null) {
-				agregar(perfil, "sector_economico", entorno.getSectorEconomico(), enmascarador);
-				agregar(perfil, "marco_regulatorio", entorno.getMarcoRegulatorio(), enmascarador);
-				agregar(perfil, "marco_normativo", entorno.getMarcoNormativo(), enmascarador);
-				agregar(perfil, "factores_economicos", entorno.getFactoresEconomicosActuales(), enmascarador);
-				agregar(perfil, "objetivos_estrategias", entorno.getObjetivosEstrategias(), enmascarador);
-			}
-			if (naturaleza != null) {
-				agregar(perfil, "actividad_principal", naturaleza.getActividadPrincipal(), enmascarador);
-				agregar(perfil, "estructura_propiedad", naturaleza.getEstructuraPropiedad(), enmascarador);
-				agregar(perfil, "principales_clientes", naturaleza.getPrincipalesClientes(), enmascarador);
-			}
+			Map<String, String> perfil = perfilDeLaEntidad.armar(faseIdPorCodigo, enmascarador);
 
 			List<String> leidos = new ArrayList<>();
 			List<CuestionarioOmitido> omitidos = new ArrayList<>();
@@ -273,17 +249,6 @@ public class SugerenciaRiesgoService {
 			leidos.add(archivo.getNombreArchivo());
 		}
 		return resultado;
-	}
-
-	private static void agregar(Map<String, String> perfil, String clave, String valor, Enmascarador enmascarador) {
-		if (valor != null && !valor.isBlank()) {
-			perfil.put(clave, enmascarador.enmascarar(valor));
-		}
-	}
-
-	private <T> T buscarPorCodigo(Map<String, Long> faseIdPorCodigo, String codigo, Function<Long, java.util.Optional<T>> buscador) {
-		Long id = faseIdPorCodigo.get(codigo);
-		return id == null ? null : buscador.apply(id).orElse(null);
 	}
 
 	/** El ciclo del proyecto que nombró la IA, sin mirar mayúsculas; null si no nombró ninguno de la lista. */

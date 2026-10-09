@@ -53,7 +53,8 @@ public class DiccionarioIaService {
 		Integer fragmentosAnteriores = documento.getFragmentosIa();
 		diccionarioDocumentoRepository.actualizarEstadoIa(id, EstadoIndexacionIa.INDEXANDO, fragmentosAnteriores);
 		try {
-			int fragmentos = iaClient.indexarDocumento(id, nombreArchivo(documento), contenido, documento.tipoMimeEfectivo());
+			int fragmentos = iaClient.indexarDocumento(
+					id, nombreArchivo(documento), documento.getNombre(), contenido, documento.tipoMimeEfectivo());
 			diccionarioDocumentoRepository.actualizarEstadoIa(id, EstadoIndexacionIa.INDEXADO, fragmentos);
 		} catch (RuntimeException ex) {
 			diccionarioDocumentoRepository.actualizarEstadoIa(id, EstadoIndexacionIa.ERROR, fragmentosAnteriores);
