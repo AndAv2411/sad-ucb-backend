@@ -324,6 +324,47 @@ class DiccionarioControllerTest {
 
 	// Solo PDF y Word .docx entran a la base de la IA: el listado lo anticipa con admiteIa, y un Excel o un video
 	// se rechazan con 400 antes de llamar al servicio (sin servicio configurado, llamarlo daría 503).
+	// V60 (pedido del autor, 2026-10-09): cada documento se puede limitar a algunos usos de la IA. Vacío = en todos,
+	// también los que se agreguen; por eso elegir todos los del catálogo se guarda como vacío.
+	@Test
+	void losUsosDeLaIaSeLimitanSeNormalizanYSoloLosCambiaElAdministrador() throws Exception {
+		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);
+		String tokenUsuario = crearUsuarioYObtenerToken(RolSistema.USUARIO);
+		Long guia = subirDocumento(tokenAdmin, "guia-asuntos.pdf", "application/pdf");
+
+		mockMvc.perform(get("/api/v1/diccionario/ia/usos").header("Authorization", "Bearer " + tokenUsuario))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(3))
+				.andExpect(jsonPath("$[0].codigo").value("RIESGOS"))
+				.andExpect(jsonPath("$[2].etiqueta").value("Asuntos clave (5.1)"));
+		assertThat(campoEnListado(tokenAdmin, guia, "usosIa")).isEqualTo(List.of());
+
+		String ruta = "/api/v1/diccionario/" + guia + "/ia/usos";
+		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"usos\":[\"ASUNTOS_CLAVE\",\"ASUNTOS_CLAVE\"]}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.usosIa.length()").value(1))
+				.andExpect(jsonPath("$.usosIa[0]").value("ASUNTOS_CLAVE"));
+		assertThat(campoEnListado(tokenUsuario, guia, "usosIa")).isEqualTo(List.of("ASUNTOS_CLAVE"));
+		// En el orden del catálogo, no en el de la petición.
+		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"usos\":[\"PROCEDIMIENTOS\",\"RIESGOS\"]}"))
+				.andExpect(jsonPath("$.usosIa[0]").value("RIESGOS"))
+				.andExpect(jsonPath("$.usosIa[1]").value("PROCEDIMIENTOS"));
+		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usos\":[\"RIESGOS\",\"PROCEDIMIENTOS\",\"ASUNTOS_CLAVE\"]}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.usosIa.length()").value(0));
+		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"usos\":[\"EJECUCION\"]}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("EJECUCION")));
+		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenUsuario)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"usos\":[]}"))
+				.andExpect(status().isForbidden());
+	}
+
 	@Test
 	void soloPdfYWordSePuedenIncorporarALaIa() throws Exception {
 		String tokenAdmin = crearUsuarioYObtenerToken(RolSistema.ADMINISTRADOR);

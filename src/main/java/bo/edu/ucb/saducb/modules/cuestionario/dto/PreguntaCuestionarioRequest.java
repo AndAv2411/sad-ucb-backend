@@ -9,8 +9,8 @@ import java.time.OffsetDateTime;
 /**
  * Crear o editar una pregunta de la 3.1.
  *
- * <p>{@code cicloId}: solo cuenta al crear, y tiene que ser un ciclo del proyecto; al editar se ignora (la pregunta no
- * cambia de ciclo).
+ * <p>{@code cicloId}: solo cuenta al crear; si viene, tiene que ser un ciclo del proyecto, y si no, la pregunta queda
+ * sin ciclo (V58). Al editar se ignora: la pregunta no cambia de ciclo.
  *
  * <p>{@code version}: solo cuenta al editar, como en los riesgos: la que devolvió el listado o el último guardado; si no
  * coincide, 409 «Conflicto de edición». {@code null} no compara.

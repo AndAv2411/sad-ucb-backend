@@ -24,5 +24,8 @@ public final class Limites {
 	/** El título de un asunto clave de la 5.1 (V53): {@code asunto_clave.titulo}. */
 	public static final int MAX_TITULO_ASUNTO_CLAVE = 200;
 
+	/** La categoría de una pregunta del banco de control interno (V57, V58): {@code banco_pregunta.categoria}. */
+	public static final int MAX_CATEGORIA_BANCO = 200;
+
 	private Limites() {}
 }

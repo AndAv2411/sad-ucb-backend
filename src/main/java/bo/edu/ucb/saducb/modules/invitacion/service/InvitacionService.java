@@ -6,6 +6,8 @@ import bo.edu.ucb.saducb.common.exception.InvitacionYaRespondidaException;
 import bo.edu.ucb.saducb.common.exception.MiembroYaExisteException;
 import bo.edu.ucb.saducb.common.exception.ProyectoNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoPorEmailException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.invitacion.dto.InvitacionRequest;
 import bo.edu.ucb.saducb.modules.invitacion.dto.InvitacionResponse;
 import bo.edu.ucb.saducb.modules.invitacion.entity.EstadoInvitacion;
@@ -33,6 +35,7 @@ public class InvitacionService {
 	private final UsuarioRepository usuarioRepository;
 	private final NotificacionService notificacionService;
 	private final ProyectoMembresiaCache proyectoMembresiaCache;
+	private final ActividadProyectoService actividadService;
 
 	public InvitacionService(
 			InvitacionProyectoRepository invitacionProyectoRepository,
@@ -40,13 +43,15 @@ public class InvitacionService {
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			UsuarioRepository usuarioRepository,
 			NotificacionService notificacionService,
-			ProyectoMembresiaCache proyectoMembresiaCache) {
+			ProyectoMembresiaCache proyectoMembresiaCache,
+			ActividadProyectoService actividadService) {
 		this.invitacionProyectoRepository = invitacionProyectoRepository;
 		this.proyectoRepository = proyectoRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
 		this.usuarioRepository = usuarioRepository;
 		this.notificacionService = notificacionService;
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional
@@ -71,6 +76,9 @@ public class InvitacionService {
 		invitacion.setUsuarioInvitadoId(invitado.getId());
 		invitacion.setRolPropuesto(request.rol());
 		invitacion = invitacionProyectoRepository.save(invitacion);
+		// El nombre del invitado, no su correo.
+		actividadService.registrar(proyectoId, null, TipoActividad.INVITACION_ENVIADA,
+				"nombre", invitado.getNombre(), "rol", request.rol().name());
 
 		Usuario invitadoPor = usuarioRepository.findById(invitadoPorId).orElseThrow();
 		notificacionService.notificar(
@@ -114,6 +122,8 @@ public class InvitacionService {
 			// esto, recién aceptada recibe 403 durante un minuto.
 			proyectoMembresiaCache.invalidar(invitacion.getProyectoId(), usuarioId);
 		}
+		actividadService.registrar(invitacion.getProyectoId(), null, TipoActividad.INVITACION_ACEPTADA,
+				"rol", invitacion.getRolPropuesto().name());
 
 		return enriquecer(invitacion, proyectoRepository.findById(invitacion.getProyectoId()).orElseThrow());
 	}
@@ -124,6 +134,9 @@ public class InvitacionService {
 				.findById(invitacionId)
 				.orElseThrow(() -> new InvitacionNoEncontradaException(invitacionId));
 		validarPendiente(invitacion);
+		actividadService.registrar(invitacion.getProyectoId(), null, TipoActividad.INVITACION_CANCELADA,
+				"nombre", usuarioRepository.findById(invitacion.getUsuarioInvitadoId()).map(Usuario::getNombre).orElse(null),
+				"rol", invitacion.getRolPropuesto().name());
 		invitacionProyectoRepository.delete(invitacion);
 	}
 
@@ -134,6 +147,8 @@ public class InvitacionService {
 
 		invitacion.setEstado(EstadoInvitacion.RECHAZADA);
 		invitacion.setRespondidoEn(OffsetDateTime.now());
+		actividadService.registrar(invitacion.getProyectoId(), null, TipoActividad.INVITACION_RECHAZADA,
+				"rol", invitacion.getRolPropuesto().name());
 
 		return enriquecer(invitacion, proyectoRepository.findById(invitacion.getProyectoId()).orElseThrow());
 	}

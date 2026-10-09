@@ -144,6 +144,30 @@ class SugerenciaProcedimientoIaTest {
 
 	// Lo que el equipo ya decidió sobre el riesgo en 4.3 —detección aceptada, estrategia, comentarios— viaja con él,
 	// enmascarado: es lo que más cambia qué procedimiento conviene (2026-09-29).
+	// V60: los documentos limitados a otros usos de la IA no se consultan para el programa.
+	@Test
+	void noConsultaLosDocumentosLimitadosAOtrosUsos() throws Exception {
+		Long soloAsuntos = documentoLimitadoA("[\"ASUNTOS_CLAVE\"]");
+		try {
+			Escenario e = armar();
+			crearRiesgo(e, "Cartera incobrable", 5, 4);
+			IA.responder(RUTA, 200, """
+					{"sugerencias": [], "fragmentos": [], "modelo": "m", "prompt_usado": "p", "respuesta_modelo": {}}""");
+			sugerir(e).andExpect(status().isOk());
+			List<Number> excluidos = JsonPath.read(IA.peticiones(RUTA).getFirst().cuerpoComoTexto(), "$.excluir_documentos");
+			assertThat(excluidos.stream().map(Number::longValue).toList()).contains(soloAsuntos);
+		} finally {
+			jdbcTemplate.update("DELETE FROM diccionario_documento WHERE id = ?", soloAsuntos);
+		}
+	}
+
+	/** Un documento de la base limitado a esos usos de la IA (V60), como lo deja el administrador. */
+	private Long documentoLimitadoA(String usosJson) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO diccionario_documento (categoria, nombre, url_storage, subido_por, usos_ia)
+				VALUES ('DOCUMENTO', ?, 'prueba://usos', (SELECT min(id) FROM usuario), ?::jsonb) RETURNING id""", Long.class, "Limitado " + usosJson, usosJson);
+	}
+
 	@Test
 	void cadaRiesgoLlevaSuDeteccionYSuEstrategia() throws Exception {
 		Escenario e = armar();

@@ -215,6 +215,34 @@ public class AuditoriaService {
 	}
 
 	private String escapar(String texto) {
-		return texto.replace("\\", "\\\\").replace("\"", "\\\"");
+		return escaparJson(texto);
+	}
+
+	/**
+	 * Escapa un texto para ponerlo entre comillas en un JSON. También los caracteres de control: hasta el 2026-10-09 solo
+	 * se escapaban la barra y las comillas, y un salto de línea —una observación de dos renglones— armaba un JSON
+	 * inválido que el JSONB rechazaba, y con él la operación entera (un 500 al observar). Lo usa también
+	 * {@link AuditoriaLogAspect}.
+	 */
+	static String escaparJson(String texto) {
+		StringBuilder escapado = new StringBuilder(texto.length() + 8);
+		for (int i = 0; i < texto.length(); i++) {
+			char c = texto.charAt(i);
+			switch (c) {
+				case '\\' -> escapado.append("\\\\");
+				case '"' -> escapado.append("\\\"");
+				case '\n' -> escapado.append("\\n");
+				case '\r' -> escapado.append("\\r");
+				case '\t' -> escapado.append("\\t");
+				default -> {
+					if (c < 0x20) {
+						escapado.append(String.format("\\u%04x", (int) c));
+					} else {
+						escapado.append(c);
+					}
+				}
+			}
+		}
+		return escapado.toString();
 	}
 }

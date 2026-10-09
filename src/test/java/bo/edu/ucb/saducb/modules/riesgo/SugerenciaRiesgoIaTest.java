@@ -208,6 +208,28 @@ class SugerenciaRiesgoIaTest {
 		assertThat((String) JsonPath.read(enviado, "$.contexto.observaciones[0].subfase")).startsWith("1.2 ");
 	}
 
+	// V60: los documentos limitados a otros usos de la IA (la guía de asuntos clave, por ejemplo) no se consultan.
+	@Test
+	void noConsultaLosDocumentosLimitadosAOtrosUsos() throws Exception {
+		Long soloAsuntos = documentoLimitadoA("[\"ASUNTOS_CLAVE\"]");
+		Long tambienRiesgos = documentoLimitadoA("[\"RIESGOS\", \"ASUNTOS_CLAVE\"]");
+		try {
+			sugerir(armarEscenario()).andExpect(status().isOk());
+			List<Number> excluidos = JsonPath.read(
+					IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto(), "$.excluir_documentos");
+			assertThat(excluidos.stream().map(Number::longValue).toList()).contains(soloAsuntos).doesNotContain(tambienRiesgos);
+		} finally {
+			jdbcTemplate.update("DELETE FROM diccionario_documento WHERE id IN (?, ?)", soloAsuntos, tambienRiesgos);
+		}
+	}
+
+	/** Un documento de la base limitado a esos usos de la IA (V60), como lo deja el administrador. */
+	private Long documentoLimitadoA(String usosJson) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO diccionario_documento (categoria, nombre, url_storage, subido_por, usos_ia)
+				VALUES ('DOCUMENTO', ?, 'prueba://usos', (SELECT min(id) FROM usuario), ?::jsonb) RETURNING id""", Long.class, "Limitado " + usosJson, usosJson);
+	}
+
 	// Un proyecto recién empezado no tiene nada de eso: el contexto va vacío y la consulta funciona igual.
 	@Test
 	void sinNadaMasEscritoElContextoVaVacio() throws Exception {
@@ -439,15 +461,27 @@ class SugerenciaRiesgoIaTest {
 				ids.get("¿Embotelladora Andina concilia las ventas cada mes?"));
 		jdbcTemplate.update("UPDATE cuestionario_pregunta SET estado = 'RECHAZADA', motivo_rechazo = 'Ambigua' WHERE id = ?",
 				ids.get("¿Se aprueban los descuentos?"));
+		// Una aprobada sin ciclo (V58) va aparte, con su nombre: no «de null».
+		String sinCiclo = mockMvc.perform(post("/api/v1/fases/" + e.fase("3.1") + "/preguntas-cuestionario")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"texto\":\"¿Se archivan las actas del directorio?\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		jdbcTemplate.update("UPDATE cuestionario_pregunta SET estado = 'APROBADA' WHERE id = ?",
+				((Number) JsonPath.read(sinCiclo, "$.id")).longValue());
 
 		mockMvc.perform(post("/api/v1/fases/" + e.fase("4.3") + "/riesgos/sugerencias-ia")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.cuestionariosLeidos[0]").value("Preguntas aprobadas de Ventas (1)"));
+				.andExpect(jsonPath("$.cuestionariosLeidos[0]").value("Preguntas aprobadas de Ventas (1)"))
+				.andExpect(jsonPath("$.cuestionariosLeidos[1]").value("Preguntas aprobadas sin ciclo (1)"));
 
 		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
 		assertThat(enviado)
 				.contains("Preguntas aprobadas de Ventas", "1. ¿ENTIDAD_01 concilia las ventas cada mes?")
+				.contains("Preguntas aprobadas sin ciclo", "¿Se archivan las actas del directorio?")
+				.doesNotContain("de null")
 				.doesNotContain("Andina")
 				.doesNotContain("segregación")
 				.doesNotContain("descuentos");

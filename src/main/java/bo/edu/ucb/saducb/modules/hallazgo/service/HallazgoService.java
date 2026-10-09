@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.modules.hallazgo.service;
 
 import bo.edu.ucb.saducb.common.exception.HallazgoNoEncontradoException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.hallazgo.dto.HallazgoRequest;
 import bo.edu.ucb.saducb.modules.hallazgo.dto.HallazgoResponse;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
@@ -13,9 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class HallazgoService {
 
 	private final HallazgoRepository hallazgoRepository;
+	private final ActividadProyectoService actividadService;
 
-	public HallazgoService(HallazgoRepository hallazgoRepository) {
+	public HallazgoService(HallazgoRepository hallazgoRepository, ActividadProyectoService actividadService) {
 		this.hallazgoRepository = hallazgoRepository;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional(readOnly = true)
@@ -32,6 +36,7 @@ public class HallazgoService {
 		h.setCreadoPor(usuarioId);
 		copiarCampos(h, request);
 		hallazgoRepository.save(h);
+		actividadService.registrar(proyectoId, null, TipoActividad.HALLAZGO_CREADO, "condicion", h.getCondicion());
 		return HallazgoResponse.desde(h);
 	}
 
@@ -45,7 +50,9 @@ public class HallazgoService {
 
 	@Transactional
 	public void eliminar(Long hallazgoId) {
-		hallazgoRepository.delete(obtenerHallazgo(hallazgoId));
+		Hallazgo h = obtenerHallazgo(hallazgoId);
+		actividadService.registrar(h.getProyectoId(), null, TipoActividad.HALLAZGO_BORRADO, "condicion", h.getCondicion());
+		hallazgoRepository.delete(h);
 	}
 
 	private void copiarCampos(Hallazgo h, HallazgoRequest request) {

@@ -10,10 +10,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "diccionario_documento")
@@ -78,6 +82,14 @@ public class DiccionarioDocumento {
 	/** Cuántos fragmentos tiene hoy en la base de la IA. */
 	@Column(name = "fragmentos_ia")
 	private Integer fragmentosIa;
+
+	/**
+	 * En qué sugerencias de la IA se consulta (V60): códigos de {@code UsoIa}. Vacía = en todas, también en las que se
+	 * agreguen después.
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "usos_ia", nullable = false)
+	private List<String> usosIa = new ArrayList<>();
 
 	@PrePersist
 	void alCrear() {

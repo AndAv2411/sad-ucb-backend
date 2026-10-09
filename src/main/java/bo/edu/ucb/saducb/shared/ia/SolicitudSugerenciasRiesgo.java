@@ -21,7 +21,9 @@ public record SolicitudSugerenciasRiesgo(
 		int maximo,
 		int topK,
 		Map<String, Object> contexto,
-		List<String> ciclos) {
+		List<String> ciclos,
+		/** Documentos de la base que no se consultan: los limitados a otros usos (V60). */
+		List<Long> excluirDocumentos) {
 
 	public record Cuestionario(String nombre, String texto) {
 	}

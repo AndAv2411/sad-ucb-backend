@@ -4,6 +4,8 @@ import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaYaExisteException;
 import bo.edu.ucb.saducb.common.exception.CicloConPreguntasException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.ciclo.dto.CicloAuditoriaRequest;
 import bo.edu.ucb.saducb.modules.ciclo.dto.CicloAuditoriaResponse;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
@@ -21,14 +23,17 @@ public class CicloAuditoriaService {
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final PreguntaCuestionarioRepository preguntaCuestionarioRepository;
 	private final FaseRepository faseRepository;
+	private final ActividadProyectoService actividadService;
 
 	public CicloAuditoriaService(
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			PreguntaCuestionarioRepository preguntaCuestionarioRepository,
-			FaseRepository faseRepository) {
+			FaseRepository faseRepository,
+			ActividadProyectoService actividadService) {
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.preguntaCuestionarioRepository = preguntaCuestionarioRepository;
 		this.faseRepository = faseRepository;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional(readOnly = true)
@@ -45,6 +50,7 @@ public class CicloAuditoriaService {
 		c.setProyectoId(proyectoId);
 		copiarCampos(c, request);
 		cicloAuditoriaRepository.save(c);
+		actividadService.registrar(proyectoId, null, TipoActividad.CICLO_CREADO, "nombre", c.getNombre());
 		return CicloAuditoriaResponse.desde(c);
 	}
 
@@ -52,8 +58,13 @@ public class CicloAuditoriaService {
 	public CicloAuditoriaResponse actualizar(Long cicloId, CicloAuditoriaRequest request) {
 		CicloAuditoria c = obtenerCiclo(cicloId);
 		validarNombreLibre(c.getProyectoId(), request.nombre(), c.getId());
+		String antes = c.getNombre();
 		copiarCampos(c, request);
 		cicloAuditoriaRepository.save(c);
+		// Cambiar solo la descripción no es para la bitácora.
+		if (!antes.equals(c.getNombre())) {
+			actividadService.registrar(c.getProyectoId(), null, TipoActividad.CICLO_RENOMBRADO, "de", antes, "a", c.getNombre());
+		}
 		return CicloAuditoriaResponse.desde(c);
 	}
 
@@ -65,7 +76,8 @@ public class CicloAuditoriaService {
 	@Transactional
 	public void eliminar(Long cicloId) {
 		CicloAuditoria ciclo = obtenerCiclo(cicloId);
-		if (preguntaCuestionarioRepository.countByCicloId(cicloId) > 0) {
+		long preguntas = preguntaCuestionarioRepository.countByCicloId(cicloId);
+		if (preguntas > 0) {
 			faseRepository.findByProyectoIdOrderByOrden(ciclo.getProyectoId()).stream()
 					.filter(f -> "3.1".equals(f.getCodigo()))
 					.filter(f -> f.getEstado() == EstadoFase.REVISADO || f.getEstado() == EstadoFase.APROBADO)
@@ -75,6 +87,8 @@ public class CicloAuditoriaService {
 								ciclo.getNombre(), f.getEstado() == EstadoFase.APROBADO ? "aprobada" : "revisada");
 					});
 		}
+		actividadService.registrar(ciclo.getProyectoId(), null, TipoActividad.CICLO_BORRADO,
+				"nombre", ciclo.getNombre(), "preguntas", preguntas > 0 ? preguntas : null);
 		cicloAuditoriaRepository.delete(ciclo);
 	}
 

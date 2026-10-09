@@ -4,6 +4,8 @@ import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.ProcedimientoNoEncontradoException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
@@ -43,6 +45,7 @@ public class ProcedimientoService {
 	private final FaseService faseService;
 	private final RiesgoRepository riesgoRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
+	private final ActividadProyectoService actividadService;
 
 	@PersistenceContext
 	private EntityManager entityManager;
@@ -52,12 +55,14 @@ public class ProcedimientoService {
 			FaseRepository faseRepository,
 			FaseService faseService,
 			RiesgoRepository riesgoRepository,
-			CicloAuditoriaRepository cicloAuditoriaRepository) {
+			CicloAuditoriaRepository cicloAuditoriaRepository,
+			ActividadProyectoService actividadService) {
 		this.repository = repository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.riesgoRepository = riesgoRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional(readOnly = true)
@@ -82,6 +87,11 @@ public class ProcedimientoService {
 		repository.saveAndFlush(p);
 		// Releer por el redondeo de actualizado_en a microsegundos (mismo motivo que en RiesgoService).
 		entityManager.refresh(p);
+		if (p.isSugeridoPorIa()) {
+			actividadService.registrarEnFase(faseId, TipoActividad.SUGERENCIA_IA_ACEPTADA, "que", "PROCEDIMIENTO",
+					"titulo", p.getProcedimiento(), "justificacion", p.getJustificacionAceptacion(),
+					"sinRespaldo", p.isSinRespaldoNormativo() ? true : null);
+		}
 		return responder(List.of(p)).getFirst();
 	}
 

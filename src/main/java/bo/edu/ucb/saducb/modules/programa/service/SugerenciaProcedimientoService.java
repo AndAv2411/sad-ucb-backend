@@ -4,6 +4,7 @@ import static bo.edu.ucb.saducb.common.Limites.MAX_CUENTA_PROCEDIMIENTO;
 
 import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.SinRiesgosEvaluadosException;
+import bo.edu.ucb.saducb.modules.diccionario.service.DocumentosPorUsoIa;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
@@ -28,6 +29,7 @@ import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
 import bo.edu.ucb.saducb.shared.ia.RespuestaSugerenciasProcedimiento;
 import bo.edu.ucb.saducb.shared.ia.SolicitudSugerenciasProcedimiento;
+import bo.edu.ucb.saducb.shared.ia.UsoIa;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +69,7 @@ public class SugerenciaProcedimientoService {
 	private final IaClient iaClient;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 	private final ConsultasIaEnCurso consultasEnCurso;
+	private final DocumentosPorUsoIa documentosPorUsoIa;
 
 	public SugerenciaProcedimientoService(
 			ProcedimientoService procedimientoService,
@@ -79,7 +82,8 @@ public class SugerenciaProcedimientoService {
 			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
 			ConsultasIaEnCurso consultasEnCurso,
-			RagConsultaLogRepository ragConsultaLogRepository) {
+			RagConsultaLogRepository ragConsultaLogRepository,
+			DocumentosPorUsoIa documentosPorUsoIa) {
 		this.procedimientoService = procedimientoService;
 		this.procedimientoRepository = procedimientoRepository;
 		this.faseRepository = faseRepository;
@@ -91,6 +95,7 @@ public class SugerenciaProcedimientoService {
 		this.iaClient = iaClient;
 		this.consultasEnCurso = consultasEnCurso;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
+		this.documentosPorUsoIa = documentosPorUsoIa;
 	}
 
 	public SugerenciasProcedimientoResponse sugerir(Long faseId, Long usuarioId) {
@@ -131,7 +136,7 @@ public class SugerenciaProcedimientoService {
 
 			RespuestaSugerenciasProcedimiento respuesta = iaClient.sugerirProcedimientos(new SolicitudSugerenciasProcedimiento(
 					proyectoId, paraIa, procedimientosExistentes, MAXIMO_SUGERENCIAS, POR_RIESGO, FRAGMENTOS_NORMATIVOS,
-					adicional.datos()));
+					adicional.datos(), documentosPorUsoIa.excluidosPara(UsoIa.PROCEDIMIENTOS)));
 
 			ragConsultaLogRepository.save(new RagConsultaLog(usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_PROCEDIMIENTO,
 					respuesta.promptUsado(), respuesta.respuestaModelo()));

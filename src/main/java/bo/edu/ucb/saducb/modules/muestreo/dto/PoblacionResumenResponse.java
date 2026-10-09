@@ -24,5 +24,7 @@ public record PoblacionResumenResponse(
 		int valoresRecortados,
 		int celdasCompletadas,
 		// 2026-10-08: notas o firmas al pie de la tabla, saltadas.
-		List<Integer> filasNotas) {
+		List<Integer> filasNotas,
+		// 2026-10-09: saldos que no son un monto («N/A»); esos registros entraron sin saldo (también cuentan en sinSaldo).
+		List<SaldoIlegible> saldosIlegibles) {
 }

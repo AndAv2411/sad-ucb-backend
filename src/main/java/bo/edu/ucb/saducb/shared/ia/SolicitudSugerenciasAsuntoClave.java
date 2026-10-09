@@ -19,7 +19,9 @@ public record SolicitudSugerenciasAsuntoClave(
 		List<String> asuntosExistentes,
 		int maximo,
 		int topK,
-		Map<String, Object> contexto) {
+		Map<String, Object> contexto,
+		/** Documentos de la base que no se consultan: los limitados a otros usos (V60). */
+		List<Long> excluirDocumentos) {
 
 	/** @param nivel el de incorrección material o, si falta el control, el inherente; null sin valorar */
 	public record Riesgo(String descripcion, String categoria, String nivel) {

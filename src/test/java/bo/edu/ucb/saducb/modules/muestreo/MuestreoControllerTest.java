@@ -446,10 +446,10 @@ class MuestreoControllerTest {
 				.containsExactly(false, true, false, false, false, false, true);
 	}
 
-	// Una celda de saldo no numérica ("N/A") rechaza con 400, y el mensaje trae el número de fila del Excel
-	// donde está el problema (fila 4 = primera fila de datos después del encabezado en la fila 3).
+	// Un saldo que no es un monto («N/A») entra sin saldo y se avisa (2026-10-09); pero si ninguno lo es, la columna
+	// elegida no es la de los importes: 400 con la fila del Excel (4 = la primera después del encabezado en la 3).
 	@Test
-	void subirPoblacionConSaldoNoNumericoRechaza400() throws Exception {
+	void subirPoblacionSinNingunSaldoLegibleRechaza400() throws Exception {
 		Escenario e = armarEscenario();
 		byte[] excel = construirExcelPoblacionConSaldoInvalido();
 		MockMultipartFile archivo = new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel);
@@ -463,7 +463,56 @@ class MuestreoControllerTest {
 						.param("colSaldo", "6")
 						.header("Authorization", "Bearer " + e.token()))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("Fila 4")));
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("en la fila 4 dice «N/A»")));
+	}
+
+	// Saldos que no son un monto, junto a otros que sí (decisión del autor, 2026-10-09): entran sin saldo y la respuesta
+	// dice cuáles, con su fila y lo que decían. Una columna A vacía no se guarda, y el importe sigue siendo el importe.
+	@Test
+	void losSaldosQueNoSonUnMontoEntranSinSaldoYSeAvisan() throws Exception {
+		Escenario e = armarEscenario();
+		byte[] excel;
+		try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			Sheet sheet = workbook.createSheet("Poblacion");
+			Row header = sheet.createRow(0);
+			header.createCell(1).setCellValue("Nro");
+			header.createCell(2).setCellValue("Cliente");
+			header.createCell(3).setCellValue("Saldo");
+			Object[][] filas = {{1, "Uno", 100.0}, {2, "Dos", "N/A"}, {3, "Tres", 300.0}, {4, "Cuatro", "s/d"}};
+			for (int i = 0; i < filas.length; i++) {
+				Row row = sheet.createRow(i + 1);
+				row.createCell(1).setCellValue((Integer) filas[i][0]);
+				row.createCell(2).setCellValue((String) filas[i][1]);
+				if (filas[i][2] instanceof Double d) {
+					row.createCell(3).setCellValue(d);
+				} else {
+					row.createCell(3).setCellValue((String) filas[i][2]);
+				}
+			}
+			workbook.write(out);
+			excel = out.toByteArray();
+		}
+		mockMvc.perform(multipart("/api/v1/muestreos/" + e.muestreoId() + "/poblacion")
+						.file(new MockMultipartFile("archivo", "poblacion.xlsx", MIME_XLSX, excel))
+						.param("filaHeader", "1")
+						.param("colNumeroFila", "1")
+						.param("colCliente", "2")
+						.param("colSaldo", "3")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalRegistrosPoblacion").value(4))
+				.andExpect(jsonPath("$.totalMontoPoblacion").value(400.0))
+				.andExpect(jsonPath("$.sinSaldo").value(2))
+				.andExpect(jsonPath("$.saldosIlegibles.length()").value(2))
+				.andExpect(jsonPath("$.saldosIlegibles[0].fila").value(3))
+				.andExpect(jsonPath("$.saldosIlegibles[0].valor").value("N/A"))
+				.andExpect(jsonPath("$.saldosIlegibles[1].valor").value("s/d"));
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/poblacion").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.columnas.length()").value(3))
+				.andExpect(jsonPath("$.columnas[0]").value("Nro"))
+				.andExpect(jsonPath("$.etiquetas.importe").value("Saldo"))
+				.andExpect(jsonPath("$.etiquetas.indiceImporte").value(2));
 	}
 
 	// Marcar partidas específicas es reemplazo completo, no aditivo: un segundo POST con un set distinto
@@ -1208,6 +1257,16 @@ class MuestreoControllerTest {
 				.andExpect(jsonPath("$.semilla").value(semilla.longValue()))
 				.andExpect(jsonPath("$.ejecutadoEn").isNotEmpty())
 				.andExpect(jsonPath("$.elementosSorteados").value(3));
+
+		// En la bitácora del proyecto (V59): la población importada y el sorteo, con su semilla. El Excel de la
+		// población no aparece además como «archivo subido»: ya lo dice «población importada».
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/actividad").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.content[0].tipo").value("MUESTRA_SORTEADA"))
+				.andExpect(jsonPath("$.content[0].detalle.tamano").value(3))
+				.andExpect(jsonPath("$.content[0].detalle.semilla").value(semilla.longValue()))
+				.andExpect(jsonPath("$.content[1].tipo").value("POBLACION_IMPORTADA"))
+				.andExpect(jsonPath("$.content[1].detalle.registros").value(10))
+				.andExpect(jsonPath("$.content[?(@.tipo == 'ARCHIVO_SUBIDO')]").isEmpty());
 	}
 
 	// "Siempre que esos mismos ítems no vuelvan a ser tomados en cuenta en la muestra": las partidas específicas

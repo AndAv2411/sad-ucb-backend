@@ -2,6 +2,8 @@ package bo.edu.ucb.saducb.modules.diccionario.controller;
 
 import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoResponse;
 import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoUpdateRequest;
+import bo.edu.ucb.saducb.modules.diccionario.dto.UsoIaResponse;
+import bo.edu.ucb.saducb.modules.diccionario.dto.UsosIaRequest;
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DescargaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.service.DiccionarioDocumentoService;
@@ -118,6 +120,26 @@ public class DiccionarioController {
 					+ "503 si el servicio de IA no está disponible.")
 	public EstadoBaseIa estadoBaseIa() {
 		return diccionarioIaService.estadoBase();
+	}
+
+	@GetMapping("/ia/usos")
+	@Operation(
+			summary = "Usos de la IA",
+			description = "El catálogo de las sugerencias de la IA a las que se puede limitar un documento (V60): "
+					+ "[{codigo, etiqueta}]. Cualquier usuario autenticado: el listado muestra a qué se limita cada uno.")
+	public List<UsoIaResponse> usosIa() {
+		return diccionarioDocumentoService.usosIa();
+	}
+
+	@PutMapping("/{id}/ia/usos")
+	@PreAuthorize("hasRole('ADMINISTRADOR')")
+	@Operation(
+			summary = "Limitar un documento a algunos usos de la IA",
+			description = "Body {usos: [códigos de /ia/usos]}. Vacío = la IA lo consulta en todas las sugerencias, "
+					+ "también las que se agreguen; elegir todos los usos equivale a vacío. 400 con un código que no "
+					+ "existe. No reindexa nada: la búsqueda deja afuera los documentos limitados a otros usos.")
+	public DiccionarioDocumentoResponse cambiarUsosIa(@PathVariable Long id, @Valid @RequestBody UsosIaRequest request) {
+		return diccionarioDocumentoService.cambiarUsosIa(id, request.usos());
 	}
 
 	@PostMapping("/{id}/ia")

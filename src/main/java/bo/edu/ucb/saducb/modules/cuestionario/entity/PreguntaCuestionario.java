@@ -37,7 +37,8 @@ public class PreguntaCuestionario {
 	@Column(name = "fase_id", nullable = false, updatable = false)
 	private Long faseId;
 
-	@Column(name = "ciclo_id", nullable = false, updatable = false)
+	/** Null: una pregunta sin ciclo (V58), en su sección aparte de la 3.1. */
+	@Column(name = "ciclo_id", updatable = false)
 	private Long cicloId;
 
 	/** Solo para leer el nombre: lo que se escribe es {@link #cicloId}. */
@@ -48,6 +49,10 @@ public class PreguntaCuestionario {
 
 	@Column(name = "texto", nullable = false)
 	private String texto;
+
+	/** La pregunta del banco de la que se copió (V57); null si se escribió a mano o si la borraron del banco. */
+	@Column(name = "banco_pregunta_id", updatable = false)
+	private Long bancoPreguntaId;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "estado", nullable = false, length = 20)

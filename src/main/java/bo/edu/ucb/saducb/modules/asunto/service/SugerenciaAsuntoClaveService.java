@@ -8,6 +8,7 @@ import bo.edu.ucb.saducb.modules.asunto.dto.SugerenciasAsuntoClaveResponse;
 import bo.edu.ucb.saducb.modules.asunto.dto.SugerenciasAsuntoClaveResponse.Sugerencia;
 import bo.edu.ucb.saducb.modules.asunto.entity.AsuntoClave;
 import bo.edu.ucb.saducb.modules.asunto.repository.AsuntoClaveRepository;
+import bo.edu.ucb.saducb.modules.diccionario.service.DocumentosPorUsoIa;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
@@ -27,6 +28,7 @@ import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
 import bo.edu.ucb.saducb.shared.ia.RespuestaSugerenciasAsuntoClave;
 import bo.edu.ucb.saducb.shared.ia.SolicitudSugerenciasAsuntoClave;
+import bo.edu.ucb.saducb.shared.ia.UsoIa;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -67,6 +69,7 @@ public class SugerenciaAsuntoClaveService {
 	private final IaClient iaClient;
 	private final ConsultasIaEnCurso consultasEnCurso;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
+	private final DocumentosPorUsoIa documentosPorUsoIa;
 
 	public SugerenciaAsuntoClaveService(
 			AsuntoClaveService asuntoClaveService,
@@ -80,7 +83,8 @@ public class SugerenciaAsuntoClaveService {
 			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
 			ConsultasIaEnCurso consultasEnCurso,
-			RagConsultaLogRepository ragConsultaLogRepository) {
+			RagConsultaLogRepository ragConsultaLogRepository,
+			DocumentosPorUsoIa documentosPorUsoIa) {
 		this.asuntoClaveService = asuntoClaveService;
 		this.asuntoClaveRepository = asuntoClaveRepository;
 		this.faseRepository = faseRepository;
@@ -93,6 +97,7 @@ public class SugerenciaAsuntoClaveService {
 		this.iaClient = iaClient;
 		this.consultasEnCurso = consultasEnCurso;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
+		this.documentosPorUsoIa = documentosPorUsoIa;
 	}
 
 	public SugerenciasAsuntoClaveResponse sugerir(Long faseId, Long usuarioId) {
@@ -131,7 +136,8 @@ public class SugerenciaAsuntoClaveService {
 					.toList();
 
 			RespuestaSugerenciasAsuntoClave respuesta = iaClient.sugerirAsuntosClave(new SolicitudSugerenciasAsuntoClave(
-					proyectoId, perfil, paraIa, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS, adicional.datos()));
+					proyectoId, perfil, paraIa, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS, adicional.datos(),
+					documentosPorUsoIa.excluidosPara(UsoIa.ASUNTOS_CLAVE)));
 
 			// Enmascarado, tal como salió y volvió: el registro académico no guarda los nombres reales.
 			ragConsultaLogRepository.save(new RagConsultaLog(usuarioId, proyectoId, RagConsultaLog.SUGERENCIA_ASUNTO_CLAVE,

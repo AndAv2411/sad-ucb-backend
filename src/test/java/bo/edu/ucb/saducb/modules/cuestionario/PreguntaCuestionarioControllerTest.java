@@ -208,14 +208,16 @@ class PreguntaCuestionarioControllerTest {
 	}
 
 	@Test
-	void soloEnLa31ConUnCicloDelProyecto() throws Exception {
+	void soloEnLa31YConUnCicloDelProyectoONinguno() throws Exception {
 		Escenario e = armarEscenario();
 		crear(e, e.fases().get("4.3"), e.ventas(), "¿Algo?")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(containsString("3.1")));
-		crear(e, e.fase31(), null, "¿Algo?")
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(containsString("cicloId")));
+		// Sin ciclo se puede (V58): va en su sección aparte.
+		crear(e, e.fase31(), null, "¿Algo sin ciclo?")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.cicloId").value(nullValue()))
+				.andExpect(jsonPath("$.cicloNombre").value(nullValue()));
 		crear(e, e.fase31(), e.ventas(), "  ").andExpect(status().isBadRequest());
 
 		Escenario otro = armarEscenario();
@@ -423,5 +425,124 @@ class PreguntaCuestionarioControllerTest {
 						.header("Authorization", "Bearer " + e.tokenOperativo()))
 				.andExpect(jsonPath("$[0].texto").value("¿Primera?"))
 				.andExpect(jsonPath("$[2].texto").value("¿Tercera?"));
+	}
+
+	// --- Desde el banco (V57) ---------------------------------------------------------------------------------------
+
+	/** Los ids de las primeras preguntas sembradas del banco, en su orden. */
+	private List<Long> delBanco(String token, int cuantas) throws Exception {
+		String lista = mockMvc.perform(get("/api/v1/banco-preguntas").header("Authorization", "Bearer " + token))
+				.andReturn().getResponse().getContentAsString();
+		List<Number> ids = JsonPath.read(lista, "$[?(@.categoria == 'Ventas y cuentas por cobrar')].id");
+		return ids.stream().limit(cuantas).map(Number::longValue).toList();
+	}
+
+	private ResultActions desdeBanco(String token, Long faseId, Long cicloId, List<Long> ids) throws Exception {
+		return mockMvc.perform(post("/api/v1/fases/" + faseId + "/preguntas-cuestionario/desde-banco")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"cicloId\":%s,\"preguntaIds\":%s}".formatted(cicloId, ids)));
+	}
+
+	// Se copian como si se hubieran escrito: pendientes, a nombre de quien las agrega; las que el ciclo ya tiene (con
+	// otra puntuación o mayúsculas) se saltan.
+	@Test
+	void desdeElBancoSeCopianPendientesYSeSaltanLasQueElCicloYaTiene() throws Exception {
+		Escenario e = armarEscenario();
+		List<Long> ids = delBanco(e.tokenOperativo(), 3);
+		pregunta(e, e.ventas(), "los procesos principales TIENEN pasos definidos");
+
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), ids)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.creadas.length()").value(2))
+				.andExpect(jsonPath("$.omitidas").value(1))
+				.andExpect(jsonPath("$.creadas[0].texto").value("Los procesos críticos de la empresa están identificados."))
+				.andExpect(jsonPath("$.creadas[0].estado").value("PENDIENTE"))
+				.andExpect(jsonPath("$.creadas[0].cicloNombre").value("Ventas"))
+				.andExpect(jsonPath("$.creadas[0].creadoPorNombre").value("Ana Quispe"))
+				.andExpect(jsonPath("$.creadas[0].bancoPreguntaId").value(ids.getFirst()));
+		// Otra vez las mismas: todas repetidas. En otro ciclo, entran.
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), ids)
+				.andExpect(jsonPath("$.creadas.length()").value(0))
+				.andExpect(jsonPath("$.omitidas").value(3));
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.compras(), ids)
+				.andExpect(jsonPath("$.creadas.length()").value(3));
+		// Las agregadas se revisan como cualquiera.
+		String lista = mockMvc.perform(get("/api/v1/fases/" + e.fase31() + "/preguntas-cuestionario")
+						.header("Authorization", "Bearer " + e.tokenRevisor()))
+				.andReturn().getResponse().getContentAsString();
+		assertThat(JsonPath.<List<Object>>read(lista, "$[?(@.bancoPreguntaId != null)]")).hasSize(5);
+	}
+
+	@Test
+	void desdeElBancoConLasReglasDeLa31() throws Exception {
+		Escenario e = armarEscenario();
+		Escenario otro = armarEscenario();
+		List<Long> ids = delBanco(e.tokenOperativo(), 2);
+		desdeBanco(e.tokenOperativo(), e.fase31(), otro.ventas(), ids)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("cicloId")));
+		desdeBanco(e.tokenOperativo(), e.fases().get("1.1"), e.ventas(), ids).andExpect(status().isBadRequest());
+		// Una que ya no está en el banco: no se agrega ninguna.
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), List.of(ids.getFirst(), 999_999_999L))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("preguntaIds")));
+		mockMvc.perform(get("/api/v1/fases/" + e.fase31() + "/preguntas-cuestionario")
+						.header("Authorization", "Bearer " + e.tokenOperativo()))
+				.andExpect(jsonPath("$.length()").value(0));
+		// Quien no es miembro, no.
+		desdeBanco(otro.tokenOperativo(), e.fase31(), e.ventas(), ids).andExpect(status().isForbidden());
+
+		// Con la 3.1 revisada, 409.
+		String[] p = pregunta(e, e.ventas(), "¿Una?");
+		aprobar(e.tokenRevisor(), p).andExpect(status().isOk());
+		firmar(e.fase31(), "preparar", e.tokenOperativo()).andExpect(status().isOk());
+		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), ids).andExpect(status().isConflict());
+	}
+
+	// Sin ciclo (V58): del banco se agregan sin ciclo, las repetidas se miran por destino, y cuentan para las firmas.
+	@Test
+	void desdeElBancoSinCicloYLasRepetidasPorDestino() throws Exception {
+		Escenario e = armarEscenario();
+		List<Long> ids = delBanco(e.tokenOperativo(), 2);
+		desdeBanco(e.tokenOperativo(), e.fase31(), null, ids)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.creadas.length()").value(2))
+				.andExpect(jsonPath("$.creadas[0].cicloId").value(nullValue()));
+		// Las mismas otra vez sin ciclo: repetidas. En un ciclo, entran: es otro destino.
+		desdeBanco(e.tokenOperativo(), e.fase31(), null, ids)
+				.andExpect(jsonPath("$.creadas.length()").value(0))
+				.andExpect(jsonPath("$.omitidas").value(2));
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), ids).andExpect(jsonPath("$.creadas.length()").value(2));
+
+		// Las sin ciclo pendientes bloquean «Revisado» como las demás, y el motivo lo dice.
+		firmar(e.fase31(), "preparar", e.tokenOperativo()).andExpect(status().isOk());
+		firmar(e.fase31(), "revisar", e.tokenRevisor())
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.detail").value(containsString("sin ciclo: 2")));
+	}
+
+	// Es una copia: borrar la pregunta del banco no toca la del proyecto, que pierde solo la referencia.
+	@Test
+	void borrarLaDelBancoDejaLaCopia() throws Exception {
+		Escenario e = armarEscenario();
+		String admin = token(crearUsuario("Admin Banco", RolSistema.ADMINISTRADOR));
+		String grupo = "Grupo " + UUID.randomUUID();
+		String creada = mockMvc.perform(post("/api/v1/banco-preguntas")
+						.header("Authorization", "Bearer " + admin)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoria\":\"%s\",\"texto\":\"¿Se arquean los fondos fijos?\"}".formatted(grupo)))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		long id = ((Number) JsonPath.read(creada, "$.id")).longValue();
+		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), List.of(id)).andExpect(status().isCreated());
+
+		mockMvc.perform(delete("/api/v1/banco-preguntas/" + id).header("Authorization", "Bearer " + admin))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/v1/fases/" + e.fase31() + "/preguntas-cuestionario")
+						.header("Authorization", "Bearer " + e.tokenOperativo()))
+				.andExpect(jsonPath("$[0].texto").value("¿Se arquean los fondos fijos?"))
+				.andExpect(jsonPath("$[0].bancoPreguntaId").value(nullValue()));
 	}
 }

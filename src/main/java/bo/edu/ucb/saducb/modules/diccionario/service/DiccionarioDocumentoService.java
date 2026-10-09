@@ -5,11 +5,15 @@ import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.DiccionarioDocumentoNoEncontradoException;
 import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoResponse;
 import bo.edu.ucb.saducb.modules.diccionario.dto.DiccionarioDocumentoUpdateRequest;
+import bo.edu.ucb.saducb.modules.diccionario.dto.UsoIaResponse;
 import bo.edu.ucb.saducb.modules.diccionario.entity.CategoriaDiccionario;
 import bo.edu.ucb.saducb.modules.diccionario.entity.DiccionarioDocumento;
 import bo.edu.ucb.saducb.modules.diccionario.repository.DiccionarioDocumentoRepository;
+import bo.edu.ucb.saducb.shared.ia.UsoIa;
 import bo.edu.ucb.saducb.shared.storage.StorageService;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -171,6 +175,33 @@ public class DiccionarioDocumentoService {
 			storageService.borrar(documento.getUrlStorage());
 		}
 		diccionarioDocumentoRepository.delete(documento);
+	}
+
+	/**
+	 * En qué sugerencias de la IA se consulta el documento (V60, pedido del autor). Se guardan en el orden del catálogo
+	 * y sin repetir; un código que no existe es 400. <b>Todos los usos del catálogo se guardan como la lista vacía</b>:
+	 * «en todas», así una IA que se agregue después también lo consulta. Elegirlos uno por uno no debería dejarlo
+	 * afuera de la siguiente.
+	 */
+	@Transactional
+	public DiccionarioDocumentoResponse cambiarUsosIa(Long id, List<String> usos) {
+		DiccionarioDocumento documento = obtenerDocumento(id);
+		Set<String> pedidos = new java.util.HashSet<>();
+		for (String uso : usos) {
+			String codigo = uso == null ? "" : uso.strip();
+			if (Arrays.stream(UsoIa.values()).noneMatch(u -> u.name().equals(codigo))) {
+				throw new CampoInvalidoException("usos", "no existe el uso «" + codigo + "»");
+			}
+			pedidos.add(codigo);
+		}
+		List<String> ordenados = Arrays.stream(UsoIa.values()).map(UsoIa::name).filter(pedidos::contains).toList();
+		documento.setUsosIa(new ArrayList<>(ordenados.size() == UsoIa.values().length ? List.of() : ordenados));
+		return DiccionarioDocumentoResponse.desde(diccionarioDocumentoRepository.saveAndFlush(documento));
+	}
+
+	/** El catálogo, para la pantalla: el código y cómo se llama. */
+	public List<UsoIaResponse> usosIa() {
+		return Arrays.stream(UsoIa.values()).map(u -> new UsoIaResponse(u.name(), u.getEtiqueta())).toList();
 	}
 
 	private DiccionarioDocumento obtenerDocumento(Long id) {

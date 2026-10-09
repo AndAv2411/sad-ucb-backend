@@ -3,10 +3,15 @@ package bo.edu.ucb.saducb.modules.cuestionario.service;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.PreguntaNoEncontradaException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
+import bo.edu.ucb.saducb.modules.cuestionario.dto.DesdeBancoRequest;
+import bo.edu.ucb.saducb.modules.cuestionario.dto.DesdeBancoResponse;
 import bo.edu.ucb.saducb.modules.cuestionario.dto.PreguntaCuestionarioRequest;
 import bo.edu.ucb.saducb.modules.cuestionario.dto.PreguntaCuestionarioResponse;
 import bo.edu.ucb.saducb.modules.cuestionario.dto.RevisarPreguntaRequest;
+import bo.edu.ucb.saducb.modules.cuestionario.entity.BancoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.PreguntaCuestionario;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
@@ -20,9 +25,12 @@ import bo.edu.ucb.saducb.security.CustomUserDetails;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -57,6 +65,8 @@ public class PreguntaCuestionarioService {
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final UsuarioRepository usuarioRepository;
 	private final NotificacionService notificacionService;
+	private final BancoPreguntaService bancoPreguntaService;
+	private final ActividadProyectoService actividadService;
 
 	@PersistenceContext
 	private EntityManager entityManager;
@@ -67,13 +77,17 @@ public class PreguntaCuestionarioService {
 			FaseService faseService,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			UsuarioRepository usuarioRepository,
-			NotificacionService notificacionService) {
+			NotificacionService notificacionService,
+			BancoPreguntaService bancoPreguntaService,
+			ActividadProyectoService actividadService) {
 		this.preguntaRepository = preguntaRepository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.usuarioRepository = usuarioRepository;
 		this.notificacionService = notificacionService;
+		this.bancoPreguntaService = bancoPreguntaService;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional(readOnly = true)
@@ -87,21 +101,54 @@ public class PreguntaCuestionarioService {
 
 	@Transactional
 	public PreguntaCuestionarioResponse crear(Long faseId, PreguntaCuestionarioRequest request) {
-		Fase fase = obtenerFase(faseId);
-		if (!FirmasDelCuestionario.CODIGO_FASE.equals(fase.getCodigo())) {
-			throw new CampoInvalidoException("faseId", "las preguntas del cuestionario son de la sub-fase 3.1");
-		}
-		if (request.cicloId() == null) {
-			throw new CampoInvalidoException("cicloId", "elige el ciclo de la pregunta");
-		}
-		validarCiclo(fase, request.cicloId());
+		Fase fase = faseDelCuestionario(faseId, request.cicloId());
 		faseService.registrarEdicion(faseId);
 		PreguntaCuestionario p = new PreguntaCuestionario();
 		p.setFaseId(faseId);
 		p.setCicloId(request.cicloId());
 		p.setTexto(request.texto().strip());
 		p.setCreadoPor(usuarioAutenticado().getId());
-		return guardar(p);
+		PreguntaCuestionarioResponse respuesta = guardar(p);
+		actividadService.registrar(fase, TipoActividad.PREGUNTA_ESCRITA, "texto", p.getTexto(), "ciclo", p.getCicloNombre());
+		return respuesta;
+	}
+
+	/**
+	 * Copia preguntas del banco (V57) a la 3.1, como si se hubieran escrito a mano: pendientes, a nombre de quien las
+	 * agrega y con las mismas reglas que {@link #crear}, en el ciclo elegido o sin ciclo (V58). Las que ese destino ya
+	 * tiene (mismo texto, sin mirar mayúsculas, tildes ni puntuación de los bordes) se saltan y se cuentan. Todo o nada:
+	 * una pregunta que ya no está en el banco es un 400 y no se agrega ninguna.
+	 */
+	@Transactional
+	public DesdeBancoResponse agregarDesdeBanco(Long faseId, DesdeBancoRequest request) {
+		Fase fase = faseDelCuestionario(faseId, request.cicloId());
+		List<BancoPregunta> delBanco = bancoPreguntaService.obtenerVarias(request.preguntaIds());
+		faseService.registrarEdicion(faseId);
+		Set<String> vistas = preguntaRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId).stream()
+				.filter(p -> Objects.equals(p.getCicloId(), request.cicloId()))
+				.map(p -> BancoPreguntaService.comparable(p.getTexto()))
+				.collect(Collectors.toCollection(HashSet::new));
+		Long autor = usuarioAutenticado().getId();
+		List<PreguntaCuestionarioResponse> creadas = new ArrayList<>();
+		for (BancoPregunta b : delBanco) {
+			if (!vistas.add(BancoPreguntaService.comparable(b.getTexto()))) {
+				continue;
+			}
+			PreguntaCuestionario p = new PreguntaCuestionario();
+			p.setFaseId(faseId);
+			p.setCicloId(request.cicloId());
+			p.setTexto(b.getTexto());
+			p.setBancoPreguntaId(b.getId());
+			p.setCreadoPor(autor);
+			creadas.add(guardar(p));
+		}
+		int omitidas = delBanco.size() - creadas.size();
+		// Una entrada por vez, no una por pregunta; si todas ya estaban, no se agregó nada.
+		if (!creadas.isEmpty()) {
+			actividadService.registrar(fase, TipoActividad.PREGUNTAS_DESDE_BANCO,
+					"cantidad", creadas.size(), "omitidas", omitidas, "ciclo", creadas.getFirst().cicloNombre());
+		}
+		return new DesdeBancoResponse(creadas, omitidas);
 	}
 
 	@Transactional
@@ -111,8 +158,11 @@ public class PreguntaCuestionarioService {
 		compararVersion(p, request.version());
 		String texto = request.texto().strip();
 		if (!texto.equals(p.getTexto())) {
+			boolean estabaRevisada = p.getEstado() != EstadoPregunta.PENDIENTE;
 			p.setTexto(texto);
 			p.volverAPendiente();
+			actividadService.registrarEnFase(p.getFaseId(), TipoActividad.PREGUNTA_EDITADA,
+					"texto", texto, "ciclo", p.getCicloNombre(), "volvioAPendiente", estabaRevisada);
 		}
 		return guardar(p);
 	}
@@ -121,6 +171,8 @@ public class PreguntaCuestionarioService {
 	public void eliminar(Long preguntaId) {
 		PreguntaCuestionario p = obtenerPregunta(preguntaId);
 		faseService.registrarEdicion(p.getFaseId());
+		actividadService.registrarEnFase(p.getFaseId(), TipoActividad.PREGUNTA_BORRADA,
+				"texto", p.getTexto(), "ciclo", p.getCicloNombre());
 		preguntaRepository.delete(p);
 	}
 
@@ -133,7 +185,10 @@ public class PreguntaCuestionarioService {
 		p.setMotivoRechazo(null);
 		p.setRevisadoPor(usuarioAutenticado().getId());
 		p.setRevisadoEn(OffsetDateTime.now());
-		return guardar(p);
+		PreguntaCuestionarioResponse respuesta = guardar(p);
+		actividadService.registrarEnFase(p.getFaseId(), TipoActividad.PREGUNTA_APROBADA,
+				"texto", p.getTexto(), "ciclo", p.getCicloNombre());
+		return respuesta;
 	}
 
 	@Transactional
@@ -150,6 +205,8 @@ public class PreguntaCuestionarioService {
 		p.setRevisadoPor(revisor.getId());
 		p.setRevisadoEn(OffsetDateTime.now());
 		PreguntaCuestionarioResponse respuesta = guardar(p);
+		actividadService.registrarEnFase(p.getFaseId(), TipoActividad.PREGUNTA_RECHAZADA,
+				"texto", p.getTexto(), "ciclo", p.getCicloNombre(), "motivo", p.getMotivoRechazo());
 		// A quien la escribió, para que la corrija; si la rechazó quien la escribió, ya lo sabe.
 		if (!p.getCreadoPor().equals(revisor.getId())) {
 			Fase fase = obtenerFase(p.getFaseId());
@@ -157,7 +214,8 @@ public class PreguntaCuestionarioService {
 					p.getCreadoPor(),
 					fase.getProyectoId(),
 					fase.getId(),
-					revisor.getNombre() + " rechazó una pregunta del cuestionario de " + p.getCicloNombre()
+					revisor.getNombre() + " rechazó una pregunta del cuestionario "
+							+ (p.getCicloNombre() == null ? "sin ciclo" : "de " + p.getCicloNombre())
 							+ " (3.1): " + p.getMotivoRechazo());
 		}
 		return respuesta;
@@ -179,6 +237,18 @@ public class PreguntaCuestionarioService {
 			throw new OptimisticLockingFailureException(
 					"La versión enviada para la pregunta " + p.getId() + " no coincide con la actual.");
 		}
+	}
+
+	/** La sub-fase, si es la 3.1 y el ciclo, si viene, es del proyecto. Sin ciclo, la pregunta va aparte (V58). */
+	private Fase faseDelCuestionario(Long faseId, Long cicloId) {
+		Fase fase = obtenerFase(faseId);
+		if (!FirmasDelCuestionario.CODIGO_FASE.equals(fase.getCodigo())) {
+			throw new CampoInvalidoException("faseId", "las preguntas del cuestionario son de la sub-fase 3.1");
+		}
+		if (cicloId != null) {
+			validarCiclo(fase, cicloId);
+		}
+		return fase;
 	}
 
 	/** El ciclo tiene que ser del proyecto de la sub-fase. */

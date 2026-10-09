@@ -147,6 +147,15 @@ class EvidenciaControllerTest {
 		Evidencia borrada = evidenciaRepository.findById(evidenciaId).orElseThrow();
 		assertThat(borrada.getEliminadoEn()).isNotNull();
 		assertThat(borrada.getEliminadoPor()).isEqualTo(e.usuarioId());
+
+		// En la bitácora del proyecto (V59): la subida y el borrado, con el nombre del archivo.
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/actividad?grupo=ARCHIVOS")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.content.length()").value(2))
+				.andExpect(jsonPath("$.content[0].tipo").value("ARCHIVO_BORRADO"))
+				.andExpect(jsonPath("$.content[1].tipo").value("ARCHIVO_SUBIDO"))
+				.andExpect(jsonPath("$.content[1].detalle.nombre").value("cuestionario.pdf"))
+				.andExpect(jsonPath("$.content[1].faseId").value(e.faseId()));
 	}
 
 	// contexto=FLUJOGRAMA (fase 3.2) es el mismo código genérico que cuestionario_ci — se prueba

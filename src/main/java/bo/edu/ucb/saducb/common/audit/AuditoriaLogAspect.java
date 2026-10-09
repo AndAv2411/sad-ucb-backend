@@ -68,7 +68,8 @@ public class AuditoriaLogAspect {
 			return valor.toString();
 		}
 		if (valor instanceof CharSequence || valor instanceof Enum<?>) {
-			return "\"" + valor.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+			// Con los saltos de línea escapados: un comentario de dos renglones al observar era un 500 (2026-10-09).
+			return "\"" + AuditoriaService.escaparJson(valor.toString()) + "\"";
 		}
 		return "\"(" + valor.getClass().getSimpleName() + " no serializado)\"";
 	}

@@ -1,6 +1,8 @@
 package bo.edu.ucb.saducb.modules.riesgo.service;
 
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
@@ -31,6 +33,7 @@ public class RiesgoService {
 	private final FaseService faseService;
 	private final FaseRepository faseRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
+	private final ActividadProyectoService actividadService;
 
 	@PersistenceContext
 	private EntityManager entityManager;
@@ -39,11 +42,13 @@ public class RiesgoService {
 			RiesgoRepository riesgoRepository,
 			FaseService faseService,
 			FaseRepository faseRepository,
-			CicloAuditoriaRepository cicloAuditoriaRepository) {
+			CicloAuditoriaRepository cicloAuditoriaRepository,
+			ActividadProyectoService actividadService) {
 		this.riesgoRepository = riesgoRepository;
 		this.faseService = faseService;
 		this.faseRepository = faseRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional(readOnly = true)
@@ -73,6 +78,11 @@ public class RiesgoService {
 		// Releer: Postgres redondea actualizado_en a microsegundos, y la versión devuelta tiene que ser la que el
 		// próximo PUT va a comparar (mismo motivo que en EntornoExternoService).
 		entityManager.refresh(r);
+		if (r.isSugeridoPorIa()) {
+			actividadService.registrarEnFase(faseId, TipoActividad.SUGERENCIA_IA_ACEPTADA, "que", "RIESGO",
+					"titulo", r.getDescripcion(), "justificacion", r.getJustificacionAceptacion(),
+					"sinRespaldo", r.isSinRespaldoNormativo() ? true : null);
+		}
 		return RiesgoResponse.desde(r);
 	}
 

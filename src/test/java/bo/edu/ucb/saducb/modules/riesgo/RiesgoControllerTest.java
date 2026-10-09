@@ -269,6 +269,15 @@ class RiesgoControllerTest {
 						.content(crearRiesgoJson(2, 2).replace("}", ",\"sinRespaldoNormativo\":true}")))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.sinRespaldoNormativo").value(false));
+
+		// En la bitácora del proyecto (V59) queda solo lo aceptado de la IA, con su justificación.
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/actividad?grupo=IA")
+						.header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].tipo").value("SUGERENCIA_IA_ACEPTADA"))
+				.andExpect(jsonPath("$.content[0].detalle.que").value("RIESGO"))
+				.andExpect(jsonPath("$.content[0].detalle.justificacion").value("El cuestionario lo confirma."))
+				.andExpect(jsonPath("$.content[0].detalle.sinRespaldo").value(true));
 	}
 
 	// Aceptar una sugerencia de la IA es el alta normal con sugeridoPorIa=true. La marca es de procedencia, no de

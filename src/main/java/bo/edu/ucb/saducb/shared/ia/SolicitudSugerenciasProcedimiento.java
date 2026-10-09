@@ -19,7 +19,9 @@ public record SolicitudSugerenciasProcedimiento(
 		int maximo,
 		int porRiesgo,
 		int topK,
-		Map<String, Object> contexto) {
+		Map<String, Object> contexto,
+		/** Documentos de la base que no se consultan: los limitados a otros usos (V60). */
+		List<Long> excluirDocumentos) {
 
 	/**
 	 * @param nivel el riesgo de incorrección material o, si falta el de control, el inherente; null sin valorar

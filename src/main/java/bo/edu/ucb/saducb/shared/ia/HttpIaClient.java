@@ -126,6 +126,7 @@ class HttpIaClient implements IaClient {
 		cuerpo.put("maximo", solicitud.maximo());
 		cuerpo.put("top_k", solicitud.topK());
 		cuerpo.put("contexto", solicitud.contexto());
+		cuerpo.put("excluir_documentos", solicitud.excluirDocumentos());
 		cuerpo.put("ciclos", solicitud.ciclos());
 
 		Map<?, ?> respuesta = consultar("/ia/sugerir-riesgos", cuerpo);
@@ -159,6 +160,7 @@ class HttpIaClient implements IaClient {
 		cuerpo.put("por_riesgo", solicitud.porRiesgo());
 		cuerpo.put("top_k", solicitud.topK());
 		cuerpo.put("contexto", solicitud.contexto());
+		cuerpo.put("excluir_documentos", solicitud.excluirDocumentos());
 
 		Map<?, ?> respuesta = consultar("/ia/sugerir-procedimientos", cuerpo);
 		try {
@@ -206,6 +208,7 @@ class HttpIaClient implements IaClient {
 		cuerpo.put("maximo", solicitud.maximo());
 		cuerpo.put("top_k", solicitud.topK());
 		cuerpo.put("contexto", solicitud.contexto());
+		cuerpo.put("excluir_documentos", solicitud.excluirDocumentos());
 
 		Map<?, ?> respuesta = consultar("/ia/sugerir-asuntos-clave", cuerpo);
 		try {

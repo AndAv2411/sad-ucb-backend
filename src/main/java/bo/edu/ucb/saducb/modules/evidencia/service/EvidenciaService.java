@@ -1,5 +1,8 @@
 package bo.edu.ucb.saducb.modules.evidencia.service;
 
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
+import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import org.springframework.dao.DataIntegrityViolationException;
 import java.util.EnumSet;
 import bo.edu.ucb.saducb.modules.notificacion.service.NotificacionService;
@@ -48,6 +51,7 @@ public class EvidenciaService {
 	private final StorageService storageService;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final NotificacionService notificacionService;
+	private final ActividadProyectoService actividadService;
 	private final long maxTamanoBytes;
 	private final Set<String> tiposMimePermitidos;
 
@@ -58,6 +62,7 @@ public class EvidenciaService {
 			StorageService storageService,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			NotificacionService notificacionService,
+			ActividadProyectoService actividadService,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes,
 			@Value("${sad-ucb.storage.tipos-mime-permitidos}") String tiposMimePermitidosCsv) {
 		this.evidenciaRepository = evidenciaRepository;
@@ -66,6 +71,7 @@ public class EvidenciaService {
 		this.storageService = storageService;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.notificacionService = notificacionService;
+		this.actividadService = actividadService;
 		this.maxTamanoBytes = maxTamanoBytes;
 		this.tiposMimePermitidos = Set.of(tiposMimePermitidosCsv.split(","));
 	}
@@ -90,7 +96,7 @@ public class EvidenciaService {
 		} catch (IOException ex) {
 			throw new UncheckedIOException("No se pudo leer el archivo subido", ex);
 		}
-		return guardar(
+		EvidenciaResponse subida = guardar(
 				fase,
 				faseId,
 				contexto,
@@ -100,6 +106,8 @@ public class EvidenciaService {
 				contenido,
 				archivo.getOriginalFilename(),
 				archivo.getContentType());
+		registrarArchivo(TipoActividad.ARCHIVO_SUBIDO, subida);
+		return subida;
 	}
 
 	/**
@@ -180,6 +188,7 @@ public class EvidenciaService {
 			throw new VersionEvidenciaException(
 					"Otra persona acaba de subir una versión nueva de este archivo. Actualiza la lista y vuelve a intentarlo.");
 		}
+		registrarArchivo(TipoActividad.ARCHIVO_NUEVA_VERSION, nueva);
 		if (!anterior.getSubidoPor().equals(usuarioId)) {
 			notificacionService.notificar(
 					anterior.getSubidoPor(),
@@ -338,7 +347,18 @@ public class EvidenciaService {
 			evidenciaRepository.findByIdAndEliminadoEnIsNull(evidencia.getAnteriorId())
 					.ifPresent(anterior -> anterior.setReemplazadaEn(null));
 		}
-		return EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
+		EvidenciaResponse borrada = EvidenciaResponse.desde(evidenciaRepository.save(evidencia));
+		registrarArchivo(TipoActividad.ARCHIVO_BORRADO, borrada);
+		return borrada;
+	}
+
+	/** En la bitácora del proyecto (V59), con el nombre del archivo y de su ciclo copiados. */
+	private void registrarArchivo(TipoActividad tipo, EvidenciaResponse e) {
+		String ciclo = e.cicloId() == null
+				? null
+				: cicloAuditoriaRepository.findById(e.cicloId()).map(CicloAuditoria::getNombre).orElse(null);
+		actividadService.registrar(e.proyectoId(), e.faseId(), tipo,
+				"nombre", e.nombreArchivo(), "ciclo", ciclo, "version", e.version() > 1 ? (int) e.version() : null);
 	}
 
 	/**

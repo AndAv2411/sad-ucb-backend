@@ -1,19 +1,24 @@
 package bo.edu.ucb.saducb.modules.muestreo.service;
 
+import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPreviewDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.HojaExcelDto;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.SaldoIlegible;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.stream.Collectors;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -90,6 +95,9 @@ public class PoblacionExcelParser {
 	 * @param valoresRecortados códigos o descripciones más largos que su columna, recortados (la fila completa queda)
 	 * @param celdasCompletadas celdas vacías por estar combinadas con la de arriba, completadas con su valor
 	 * @param filasNotas filas saltadas por ser notas o firmas, no registros (2026-10-08)
+	 * @param saldosIlegibles saldos que no son un monto: el registro entró sin saldo (2026-10-09)
+	 * @param columnasDelExcel la columna del Excel (0 = A) de cada una de {@code columnas}: una sin nombre ni datos no
+	 *     se guarda, así que los índices pueden no coincidir (2026-10-09)
 	 */
 	public record ResultadoParseo(
 			List<String> columnas,
@@ -99,7 +107,18 @@ public class PoblacionExcelParser {
 			List<Integer> filasOcultas,
 			int valoresRecortados,
 			int celdasCompletadas,
-			List<Integer> filasNotas) {
+			List<Integer> filasNotas,
+			List<SaldoIlegible> saldosIlegibles,
+			List<Integer> columnasDelExcel) {
+
+		/** Dónde quedó una columna del Excel entre las que se guardan; {@code null} si no se eligió. */
+		public Integer indiceDe(Integer columnaExcel) {
+			if (columnaExcel == null) {
+				return null;
+			}
+			int i = columnasDelExcel.indexOf(columnaExcel);
+			return i < 0 ? null : i;
+		}
 	}
 
 	/**
@@ -168,13 +187,13 @@ public class PoblacionExcelParser {
 			DataFormatter formatter = new DataFormatter();
 			CeldasCombinadas combinadas = new CeldasCombinadas(sheet, colSaldo);
 			int ancho = anchoDeLaTabla(sheet, filaHeader);
-			List<String> columnas = nombresDeColumnas(sheet.getRow(filaHeader - 1), ancho, formatter);
 
 			List<FilaPoblacionDto> filas = new ArrayList<>();
 			List<Integer> noDatos = new ArrayList<>();
 			List<Integer> totales = new ArrayList<>();
 			List<Integer> ocultas = new ArrayList<>();
 			List<Integer> notas = new ArrayList<>();
+			List<SaldoIlegible> ilegibles = new ArrayList<>();
 			int recortados = 0;
 			// Sin ninguna columna que identifique al registro no hay forma de reconocer la fila de totales.
 			boolean hayIdentificacion = colNumeroFila != null || colCodigo != null || colCliente != null;
@@ -189,6 +208,12 @@ public class PoblacionExcelParser {
 				String codigoTexto = celdaTexto(row, colCodigo, formatter, combinadas);
 				String clienteTexto = celdaTexto(row, colCliente, formatter, combinadas);
 				String saldoTexto = celdaTexto(row, colSaldo, formatter, combinadas);
+				// Un error de Excel en el saldo se lee como celda vacía: se toma por lo que dice («#N/A»), para que la fila
+				// no pase por vacía ni por nota, y entre sin saldo con aviso, como cualquier saldo que no es un monto.
+				String errorSaldo = colSaldo == null ? null : errorDeExcel(combinadas.para(row, colSaldo));
+				if (errorSaldo != null) {
+					saldoTexto = errorSaldo;
+				}
 
 				boolean sinIdentificacion = numeroFilaTexto.isBlank() && codigoTexto.isBlank() && clienteTexto.isBlank();
 				if (sinIdentificacion && saldoTexto.isBlank()) {
@@ -209,7 +234,7 @@ public class PoblacionExcelParser {
 					continue;
 				}
 				verificarCelda(row, colNumeroFila, numeroFilaExcel, "el número de registro", combinadas);
-				verificarCelda(row, colSaldo, numeroFilaExcel, "el saldo", combinadas);
+				verificarCalculada(row, colSaldo, numeroFilaExcel, "el saldo", combinadas);
 
 				Long numeroFila = colNumeroFila == null
 						? Long.valueOf(numeroFilaExcel)
@@ -220,10 +245,13 @@ public class PoblacionExcelParser {
 									.formatted(numeroFilaExcel, numeroFilaTexto)
 									+ "código (por ejemplo, un número de factura con letras), elígela como código.");
 				}
-				BigDecimal saldo = saldoTexto.isBlank() ? null : parsearDecimal(saldoTexto, row.getCell(colSaldo));
+				BigDecimal saldo = saldoTexto.isBlank() || errorSaldo != null
+						? null
+						: parsearDecimal(saldoTexto, row.getCell(colSaldo));
 				if (!saldoTexto.isBlank() && saldo == null) {
-					throw new ArchivoInvalidoException(
-							"Fila %d del Excel: la columna de saldo no es numérica ('%s')".formatted(numeroFilaExcel, saldoTexto));
+					// «N/A», «s/d», «#DIV/0!»: el registro entra sin saldo y se avisa (decisión del autor, 2026-10-09; antes
+					// rechazaba el archivo entero). Si ningún saldo es legible, se rechaza abajo: es otra columna.
+					ilegibles.add(new SaldoIlegible(numeroFilaExcel, recortar(saldoTexto.strip(), 40)));
 				}
 				if (codigoTexto.length() > MAX_CODIGO || clienteTexto.length() > MAX_CLIENTE) {
 					recortados++;
@@ -238,8 +266,16 @@ public class PoblacionExcelParser {
 						saldo,
 						datosDeLaFila(row, ancho, formatter, combinadas, colSaldo, saldo)));
 			}
+			if (!ilegibles.isEmpty() && filas.stream().allMatch(f -> f.saldo() == null)) {
+				SaldoIlegible primero = ilegibles.getFirst();
+				throw new ArchivoInvalidoException(("Ninguna celda de la columna del saldo es un monto (en la fila %d dice «%s»). "
+						+ "Revisa que la columna elegida como saldo sea la de los importes.").formatted(primero.fila(), primero.valor()));
+			}
+			Columnas columnas = columnas(
+					sheet.getRow(filaHeader - 1), ancho, formatter, filas, colNumeroFila, colCodigo, colCliente, colSaldo);
 			return new ResultadoParseo(
-					columnas, filas, noDatos, totales, ocultas, recortados, combinadas.completadas(), notas);
+					columnas.nombres(), columnas.recortar(filas, ancho), noDatos, totales, ocultas, recortados,
+					combinadas.completadas(), notas, ilegibles, columnas.delExcel());
 		} catch (IOException ex) {
 			throw new ArchivoInvalidoException("No se pudo leer el archivo Excel: está dañado o incompleto.");
 		} catch (ArchivoInvalidoException ex) {
@@ -287,22 +323,34 @@ public class PoblacionExcelParser {
 	}
 
 	/**
-	 * El número o el saldo tienen que ser un valor: una fórmula sin resultado guardado se leía como 0, y un error de
-	 * Excel guardado como resultado, como una celda vacía. Los dos se rechazan diciendo la fila y qué hacer.
+	 * El número de registro tiene que ser un valor: una fórmula sin resultado guardado se leía como 0, y un error de
+	 * Excel guardado como resultado, como una celda vacía. Los dos se rechazan diciendo la fila y qué hacer. En el saldo,
+	 * desde el 2026-10-09, solo lo primero ({@link #verificarCalculada}): un error de Excel entra sin saldo, con aviso.
 	 */
 	private static void verificarCelda(Row row, Integer columna, int fila, String que, CeldasCombinadas combinadas) {
 		if (columna == null || columna < 0) {
 			return;
 		}
+		verificarCalculada(row, columna, fila, que, combinadas);
 		Cell cell = combinadas.para(row, columna);
-		if (sinResultado(cell)) {
-			throw new ArchivoInvalidoException(("Fila %d del Excel: %s es una fórmula sin resultado guardado (el archivo no "
-					+ "se abrió nunca en Excel). Ábrelo en Excel, guárdalo y vuelve a subirlo.").formatted(fila, que));
-		}
 		String error = errorDeExcel(cell);
 		if (error != null) {
 			throw new ArchivoInvalidoException("Fila %d del Excel: %s tiene un error de Excel (%s). Corrígelo en el archivo y vuelve a subirlo."
 					.formatted(fila, que, error));
+		}
+	}
+
+	/**
+	 * Una fórmula sin resultado guardado no se puede leer: el valor que tendría no está en el archivo. Se rechaza: abrir
+	 * el libro en Excel y guardarlo lo arregla, y entrarían todos los saldos.
+	 */
+	private static void verificarCalculada(Row row, Integer columna, int fila, String que, CeldasCombinadas combinadas) {
+		if (columna == null || columna < 0) {
+			return;
+		}
+		if (sinResultado(combinadas.para(row, columna))) {
+			throw new ArchivoInvalidoException(("Fila %d del Excel: %s es una fórmula sin resultado guardado (el archivo no "
+					+ "se abrió nunca en Excel). Ábrelo en Excel, guárdalo y vuelve a subirlo.").formatted(fila, que));
 		}
 	}
 
@@ -347,14 +395,60 @@ public class PoblacionExcelParser {
 		return ancho;
 	}
 
-	/** Lo que dice el encabezado; una columna sin nombre se llama por su letra, como en Excel. */
-	private List<String> nombresDeColumnas(Row encabezado, int ancho, DataFormatter formatter) {
-		List<String> nombres = new ArrayList<>();
-		for (int c = 0; c < ancho; c++) {
-			String nombre = encabezado == null ? "" : texto(encabezado.getCell(c), formatter).strip();
-			nombres.add(nombre.isEmpty() ? "Columna " + CellReference.convertNumToColString(c) : nombre);
+	/** Las columnas que se guardan, con su nombre, y en qué columna del Excel estaba cada una. */
+	private record Columnas(List<String> nombres, List<Integer> delExcel) {
+
+		/** La fila completa, solo con las columnas que se guardan. */
+		List<FilaPoblacionDto> recortar(List<FilaPoblacionDto> filas, int ancho) {
+			if (delExcel.size() == ancho) {
+				return filas;
+			}
+			List<FilaPoblacionDto> recortadas = new ArrayList<>(filas.size());
+			for (FilaPoblacionDto f : filas) {
+				List<Object> datos = new ArrayList<>(delExcel.size());
+				for (int c : delExcel) {
+					datos.add(c < f.datos().size() ? f.datos().get(c) : null);
+				}
+				recortadas.add(new FilaPoblacionDto(f.numeroFila(), f.codigo(), f.cliente(), f.saldo(), datos));
+			}
+			return recortadas;
 		}
-		return nombres;
+	}
+
+	/**
+	 * Lo que dice el encabezado; una columna sin nombre se llama por su letra, como en Excel. Desde el 2026-10-09:
+	 * <ul>
+	 *   <li>Una columna <b>sin nombre y sin ningún dato</b> (un margen a la izquierda, una de separación) no se guarda,
+	 *       salvo que se haya elegido: aparecía como «Columna A» en la tabla y en los filtros, vacía.
+	 *   <li>Dos columnas <b>con el mismo nombre</b> se distinguen por su letra («Saldo (C)», «Saldo (F)»): en los filtros
+	 *       se veían iguales.
+	 * </ul>
+	 */
+	private Columnas columnas(
+			Row encabezado, int ancho, DataFormatter formatter, List<FilaPoblacionDto> filas, Integer... elegidas) {
+		List<Integer> mapeadas = Arrays.stream(elegidas).filter(Objects::nonNull).toList();
+		List<Integer> delExcel = new ArrayList<>();
+		List<String> titulos = new ArrayList<>();
+		for (int c = 0; c < ancho; c++) {
+			String titulo = encabezado == null ? "" : texto(encabezado.getCell(c), formatter).strip();
+			int columna = c;
+			boolean sinDatos = filas.stream().allMatch(f -> columna >= f.datos().size() || f.datos().get(columna) == null);
+			if (titulo.isEmpty() && sinDatos && !mapeadas.contains(c)) {
+				continue;
+			}
+			delExcel.add(c);
+			titulos.add(titulo.isEmpty() ? "Columna " + CellReference.convertNumToColString(c) : titulo);
+		}
+		Map<String, Long> veces = titulos.stream()
+				.collect(Collectors.groupingBy(NombreComparable::de, Collectors.counting()));
+		List<String> nombres = new ArrayList<>(titulos.size());
+		for (int i = 0; i < titulos.size(); i++) {
+			String titulo = titulos.get(i);
+			nombres.add(veces.get(NombreComparable.de(titulo)) > 1
+					? titulo + " (" + CellReference.convertNumToColString(delExcel.get(i)) + ")"
+					: titulo);
+		}
+		return new Columnas(nombres, delExcel);
 	}
 
 	/**

@@ -77,6 +77,9 @@ class SugerenciaAsuntoClaveIaTest {
 	private FaseRepository faseRepository;
 
 	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+	@Autowired
 	private RagConsultaLogRepository ragConsultaLogRepository;
 
 	private record Escenario(String token, Long proyectoId, Map<String, Long> fases) {
@@ -159,6 +162,30 @@ class SugerenciaAsuntoClaveIaTest {
 		IA.responder(RUTA, 200, VACIA);
 		sugerir(e).andExpect(status().isOk());
 		assertThat((List<?>) JsonPath.read(IA.peticiones(RUTA).getFirst().cuerpoComoTexto(), "$.riesgos")).isEmpty();
+	}
+
+	// V60: la guía limitada a los asuntos clave se consulta acá; lo limitado a otros usos, no.
+	@Test
+	void consultaLoLimitadoALosAsuntosClaveYNoLoDeOtrosUsos() throws Exception {
+		Long soloAsuntos = documentoLimitadoA("[\"ASUNTOS_CLAVE\"]");
+		Long soloRiesgos = documentoLimitadoA("[\"RIESGOS\"]");
+		try {
+			Escenario e = armar();
+			escribirPerfil(e, "Constructora con contratos a largo plazo");
+			IA.responder(RUTA, 200, VACIA);
+			sugerir(e).andExpect(status().isOk());
+			List<Number> excluidos = JsonPath.read(IA.peticiones(RUTA).getFirst().cuerpoComoTexto(), "$.excluir_documentos");
+			assertThat(excluidos.stream().map(Number::longValue).toList()).contains(soloRiesgos).doesNotContain(soloAsuntos);
+		} finally {
+			jdbcTemplate.update("DELETE FROM diccionario_documento WHERE id IN (?, ?)", soloAsuntos, soloRiesgos);
+		}
+	}
+
+	/** Un documento de la base limitado a esos usos de la IA (V60), como lo deja el administrador. */
+	private Long documentoLimitadoA(String usosJson) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO diccionario_documento (categoria, nombre, url_storage, subido_por, usos_ia)
+				VALUES ('DOCUMENTO', ?, 'prueba://usos', (SELECT min(id) FROM usuario), ?::jsonb) RETURNING id""", Long.class, "Limitado " + usosJson, usosJson);
 	}
 
 	// Sin perfil ni riesgos el modelo inventaría una entidad: 409 legible, y no se consulta a la IA.

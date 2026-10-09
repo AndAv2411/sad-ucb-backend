@@ -6,6 +6,8 @@ import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.MuestreoConfiguracionInvalidaException;
 import bo.edu.ucb.saducb.common.exception.MuestreoNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.SinSorteoException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.service.EvidenciaService;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
@@ -110,6 +112,7 @@ public class MuestreoService {
 	private final PoblacionExcelParser poblacionExcelParser;
 	private final PoblacionElementoLotes poblacionElementoLotes;
 	private final PoblacionConsulta poblacionConsulta;
+	private final ActividadProyectoService actividadService;
 	private final long maxTamanoBytes;
 
 	@PersistenceContext
@@ -128,6 +131,7 @@ public class MuestreoService {
 			PoblacionExcelParser poblacionExcelParser,
 			PoblacionElementoLotes poblacionElementoLotes,
 			PoblacionConsulta poblacionConsulta,
+			ActividadProyectoService actividadService,
 			@Value("${sad-ucb.storage.max-tamano-bytes}") long maxTamanoBytes) {
 		this.muestreoRepository = muestreoRepository;
 		this.poblacionElementoRepository = poblacionElementoRepository;
@@ -141,6 +145,7 @@ public class MuestreoService {
 		this.poblacionExcelParser = poblacionExcelParser;
 		this.poblacionElementoLotes = poblacionElementoLotes;
 		this.poblacionConsulta = poblacionConsulta;
+		this.actividadService = actividadService;
 		this.maxTamanoBytes = maxTamanoBytes;
 	}
 
@@ -175,6 +180,7 @@ public class MuestreoService {
 	public void eliminar(Long muestreoId) {
 		Muestreo m = obtener(muestreoId);
 		faseService.registrarEdicion(m.getFaseId());
+		actividadService.registrarEnFase(m.getFaseId(), TipoActividad.MUESTREO_BORRADO, "muestreo", m.getNombre());
 		muestreoElementoRepository.deleteByMuestreoId(muestreoId);
 		poblacionElementoRepository.deleteByMuestreoId(muestreoId);
 		muestreoRepository.delete(m);
@@ -245,16 +251,19 @@ public class MuestreoService {
 		muestreo.setColumnasNumericasPoblacion(FiltrosDePoblacion.columnasNumericas(
 				resultado.columnas(), filas.stream().map(FilaPoblacionDto::datos).toList()));
 		Map<String, Integer> mapeo = new HashMap<>();
-		mapeo.put("numero", colNumeroFila);
-		mapeo.put("codigo", colCodigo);
-		mapeo.put("descripcion", colCliente);
-		mapeo.put("importe", colSaldo);
+		// En las columnas que se guardan, no en las del Excel: una vacía sin nombre se deja afuera (2026-10-09).
+		mapeo.put("numero", resultado.indiceDe(colNumeroFila));
+		mapeo.put("codigo", resultado.indiceDe(colCodigo));
+		mapeo.put("descripcion", resultado.indiceDe(colCliente));
+		mapeo.put("importe", resultado.indiceDe(colSaldo));
 		muestreo.setMapeoPoblacion(mapeo);
 		olvidarSorteo(muestreo);
 		muestreoRepository.save(muestreo);
 
 		poblacionElementoRepository.deleteByMuestreoId(muestreoId);
 		poblacionElementoLotes.insertar(muestreoId, filas);
+		actividadService.registrarEnFase(muestreo.getFaseId(), TipoActividad.POBLACION_IMPORTADA,
+				"muestreo", muestreo.getNombre(), "registros", filas.size());
 
 		return new PoblacionResumenResponse(
 				muestreo.getPoblacionNombre(),
@@ -268,7 +277,8 @@ public class MuestreoService {
 				resultado.filasOcultas(),
 				resultado.valoresRecortados(),
 				resultado.celdasCompletadas(),
-				resultado.filasNotas());
+				resultado.filasNotas(),
+				resultado.saldosIlegibles());
 	}
 
 	/** Largo máximo del texto de búsqueda: lo que entra en un código o una descripción, con margen. */
@@ -473,6 +483,8 @@ public class MuestreoService {
 
 		m.setEjecutadoEn(OffsetDateTime.now());
 		muestreoRepository.save(m);
+		actividadService.registrarEnFase(m.getFaseId(), TipoActividad.MUESTRA_SORTEADA,
+				"muestreo", m.getNombre(), "tamano", m.getTamanoMuestra(), "semilla", m.getSemilla());
 		return resultado(muestreoId);
 	}
 

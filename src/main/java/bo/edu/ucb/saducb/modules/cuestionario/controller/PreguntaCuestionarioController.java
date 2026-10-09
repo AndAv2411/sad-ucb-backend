@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.modules.cuestionario.controller;
 
+import bo.edu.ucb.saducb.modules.cuestionario.dto.DesdeBancoRequest;
+import bo.edu.ucb.saducb.modules.cuestionario.dto.DesdeBancoResponse;
 import bo.edu.ucb.saducb.modules.cuestionario.dto.PreguntaCuestionarioRequest;
 import bo.edu.ucb.saducb.modules.cuestionario.dto.PreguntaCuestionarioResponse;
 import bo.edu.ucb.saducb.modules.cuestionario.dto.RevisarPreguntaRequest;
@@ -49,6 +51,18 @@ public class PreguntaCuestionarioController {
 					+ "revisada o aprobada.")
 	public PreguntaCuestionarioResponse crear(@PathVariable Long id, @Valid @RequestBody PreguntaCuestionarioRequest request) {
 		return preguntaService.crear(id, request);
+	}
+
+	@PostMapping("/api/v1/fases/{id}/preguntas-cuestionario/desde-banco")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(
+			summary = "Agregar preguntas del banco a la 3.1",
+			description = "Body {cicloId (null: sin ciclo), preguntaIds}. Las copia como pendientes, a nombre de quien las "
+					+ "agrega; las que ese destino ya tiene se saltan (omitidas). 400 si alguna ya no está en el banco o el "
+					+ "ciclo es de otro proyecto; con la 3.1 revisada o aprobada, 409.")
+	public DesdeBancoResponse agregarDesdeBanco(@PathVariable Long id, @Valid @RequestBody DesdeBancoRequest request) {
+		return preguntaService.agregarDesdeBanco(id, request);
 	}
 
 	@PutMapping("/api/v1/preguntas-cuestionario/{id}")

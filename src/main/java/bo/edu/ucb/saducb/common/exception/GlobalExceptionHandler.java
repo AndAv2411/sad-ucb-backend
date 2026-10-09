@@ -271,6 +271,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Sin riesgos evaluados", ex.getMessage());
 	}
 
+	@ExceptionHandler(PreguntaBancoNoEncontradaException.class)
+	public ProblemDetail manejarPreguntaBancoNoEncontrada(PreguntaBancoNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Pregunta no encontrada", ex.getMessage());
+	}
+
 	@ExceptionHandler(SinDatosParaAsuntosClaveException.class)
 	public ProblemDetail manejarSinDatosParaAsuntosClave(SinDatosParaAsuntosClaveException ex) {
 		return problema(HttpStatus.CONFLICT, "Sin datos del proyecto", ex.getMessage());

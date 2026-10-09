@@ -3,6 +3,8 @@ package bo.edu.ucb.saducb.modules.fase.service;
 import bo.edu.ucb.saducb.common.audit.Auditable;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.TransicionInvalidaException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseHistorialResponse;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseResumenResponse;
@@ -66,6 +68,7 @@ public class FaseService {
 	private final NotificacionService notificacionService;
 	private final UsuarioRepository usuarioRepository;
 	private final List<CondicionDeFirma> condicionesDeFirma;
+	private final ActividadProyectoService actividadService;
 
 	public FaseService(
 			FaseRepository faseRepository,
@@ -74,7 +77,8 @@ public class FaseService {
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			NotificacionService notificacionService,
 			UsuarioRepository usuarioRepository,
-			List<CondicionDeFirma> condicionesDeFirma) {
+			List<CondicionDeFirma> condicionesDeFirma,
+			ActividadProyectoService actividadService) {
 		this.faseRepository = faseRepository;
 		this.faseHistorialRepository = faseHistorialRepository;
 		this.proyectoRepository = proyectoRepository;
@@ -82,6 +86,7 @@ public class FaseService {
 		this.notificacionService = notificacionService;
 		this.usuarioRepository = usuarioRepository;
 		this.condicionesDeFirma = condicionesDeFirma;
+		this.actividadService = actividadService;
 	}
 
 	public FaseResponse obtener(Long id) {
@@ -125,6 +130,7 @@ public class FaseService {
 		fase.setRevisadoPor(null);
 		fase.setRevisadoEn(null);
 		faseHistorialRepository.save(new FaseHistorial(faseId, anterior, EstadoFase.PREPARADO, null, usuarioId));
+		actividadService.registrar(fase, TipoActividad.FASE_PREPARADA);
 		notificar(fase, usuarioId, quienesRevisan(fase.getProyectoId()), "fue preparada y espera tu revisión.");
 		recalcularEstadoProyecto(fase.getProyectoId());
 		return responder(fase);
@@ -147,6 +153,7 @@ public class FaseService {
 		fase.setRevisadoPor(usuarioId);
 		fase.setRevisadoEn(OffsetDateTime.now());
 		faseHistorialRepository.save(new FaseHistorial(faseId, anterior, EstadoFase.REVISADO, null, usuarioId));
+		actividadService.registrar(fase, TipoActividad.FASE_REVISADA);
 		notificar(fase, usuarioId, m -> m.getRol().esSocio(), "fue revisada y espera tu aprobación.");
 		recalcularEstadoProyecto(fase.getProyectoId());
 		return responder(fase);
@@ -171,6 +178,7 @@ public class FaseService {
 		FaseHistorial historial = new FaseHistorial(faseId, anterior, EstadoFase.PREPARADO, null, usuarioId);
 		historial.setRetirada(true);
 		faseHistorialRepository.save(historial);
+		actividadService.registrar(fase, TipoActividad.REVISION_DESHECHA);
 		notificar(fase, usuarioId, m -> m.getRol().esSocio(), "volvió a revisión: ya no espera tu aprobación.");
 		recalcularEstadoProyecto(fase.getProyectoId());
 		return responder(fase);
@@ -191,6 +199,7 @@ public class FaseService {
 		fase.setAprobadoEn(OffsetDateTime.now());
 		fase.setComentarioObservacion(null);
 		faseHistorialRepository.save(new FaseHistorial(faseId, anterior, EstadoFase.APROBADO, null, usuarioId));
+		actividadService.registrar(fase, TipoActividad.FASE_APROBADA);
 		notificar(fase, usuarioId, m -> true, "fue aprobada.");
 		recalcularEstadoProyecto(fase.getProyectoId());
 		return responder(fase);
@@ -213,6 +222,7 @@ public class FaseService {
 		fase.setRevisadoEn(null);
 		fase.setComentarioObservacion(comentario);
 		faseHistorialRepository.save(new FaseHistorial(faseId, anterior, EstadoFase.OBSERVADO, comentario, usuarioId));
+		actividadService.registrar(fase, TipoActividad.FASE_OBSERVADA, "comentario", comentario);
 		// A quien la elaboró —que desde V37 puede tener cualquier rol— y al equipo operativo.
 		notificar(
 				fase,
@@ -252,6 +262,7 @@ public class FaseService {
 		FaseHistorial historial = new FaseHistorial(faseId, anterior, destino, null, usuarioId);
 		historial.setRetirada(true);
 		faseHistorialRepository.save(historial);
+		actividadService.registrar(fase, TipoActividad.FASE_RETIRADA);
 		// Los revisores recibieron "espera tu revisión" al prepararla: sin este aviso la abrirían y la
 		// encontrarían editable, sin saber por qué.
 		notificar(fase, usuarioId, quienesRevisan(fase.getProyectoId()),
@@ -284,6 +295,7 @@ public class FaseService {
 				.map(ProyectoMiembro::getUsuarioId)
 				.toList();
 		operativos.forEach(id -> notificacionService.notificar(id, proyectoId, null, mensaje));
+		actividadService.registrar(proyectoId, null, TipoActividad.RECORDATORIO_ENVIADO, "subFases", pendientes.size());
 		return new RecordatorioResponse(proyectoId, pendientes, operativos.size());
 	}
 
@@ -316,6 +328,7 @@ public class FaseService {
 		if (usuarioId != null) {
 			faseHistorialRepository.save(new FaseHistorial(faseId, null, EstadoFase.EN_PROCESO, null, usuarioId));
 		}
+		actividadService.registrar(fase, TipoActividad.FASE_INICIADA);
 		recalcularEstadoProyecto(fase.getProyectoId());
 	}
 

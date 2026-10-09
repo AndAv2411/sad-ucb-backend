@@ -4,6 +4,8 @@ import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.AsuntoClaveNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
 import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.asunto.dto.AsuntoClaveRequest;
 import bo.edu.ucb.saducb.modules.asunto.dto.AsuntoClaveResponse;
 import bo.edu.ucb.saducb.modules.asunto.entity.AsuntoClave;
@@ -33,14 +35,20 @@ public class AsuntoClaveService {
 	private final AsuntoClaveRepository repository;
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
+	private final ActividadProyectoService actividadService;
 
 	@PersistenceContext
 	private EntityManager entityManager;
 
-	public AsuntoClaveService(AsuntoClaveRepository repository, FaseRepository faseRepository, FaseService faseService) {
+	public AsuntoClaveService(
+			AsuntoClaveRepository repository,
+			FaseRepository faseRepository,
+			FaseService faseService,
+			ActividadProyectoService actividadService) {
 		this.repository = repository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional(readOnly = true)
@@ -64,6 +72,11 @@ public class AsuntoClaveService {
 		repository.saveAndFlush(a);
 		// Releer por el redondeo de actualizado_en a microsegundos (mismo motivo que en ProcedimientoService).
 		entityManager.refresh(a);
+		if (a.isSugeridoPorIa()) {
+			actividadService.registrarEnFase(faseId, TipoActividad.SUGERENCIA_IA_ACEPTADA, "que", "ASUNTO_CLAVE",
+					"titulo", a.getTitulo(), "justificacion", a.getJustificacionAceptacion(),
+					"sinRespaldo", a.isSinRespaldoNormativo() ? true : null);
+		}
 		return AsuntoClaveResponse.desde(a);
 	}
 

@@ -2,6 +2,8 @@ package bo.edu.ucb.saducb.modules.proyecto.service;
 
 import bo.edu.ucb.saducb.common.FechasRazonables;
 import bo.edu.ucb.saducb.common.exception.CampoInvalidoException;
+import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
+import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import java.util.HashSet;
 import java.util.Set;
 import bo.edu.ucb.saducb.common.audit.Auditable;
@@ -55,18 +57,21 @@ public class ProyectoService {
 	private final FaseRepository faseRepository;
 	private final UsuarioRepository usuarioRepository;
 	private final ProyectoMembresiaCache proyectoMembresiaCache;
+	private final ActividadProyectoService actividadService;
 
 	public ProyectoService(
 			ProyectoRepository proyectoRepository,
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			FaseRepository faseRepository,
 			UsuarioRepository usuarioRepository,
-			ProyectoMembresiaCache proyectoMembresiaCache) {
+			ProyectoMembresiaCache proyectoMembresiaCache,
+			ActividadProyectoService actividadService) {
 		this.proyectoRepository = proyectoRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
 		this.faseRepository = faseRepository;
 		this.usuarioRepository = usuarioRepository;
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
+		this.actividadService = actividadService;
 	}
 
 	@Transactional
@@ -83,6 +88,7 @@ public class ProyectoService {
 		proyecto.setPeriodo(request.periodo());
 		proyecto.setCreadoPor(creadorId);
 		proyecto = proyectoRepository.save(proyecto);
+		actividadService.registrar(proyecto.getId(), null, TipoActividad.PROYECTO_CREADO, "nombre", proyecto.getNombre());
 
 		// También se invalida al crear: un "no es miembro" cacheado para este id (alguien pidió el proyecto antes de
 		// que existiera) le daría 403 al creador durante un minuto.
@@ -100,6 +106,7 @@ public class ProyectoService {
 				validarUsuarioExiste(miembro.usuarioId());
 				proyectoMiembroRepository.save(new ProyectoMiembro(proyecto.getId(), miembro.usuarioId(), miembro.rol()));
 				proyectoMembresiaCache.invalidar(proyecto.getId(), miembro.usuarioId());
+				registrarMiembro(proyecto.getId(), TipoActividad.MIEMBRO_AGREGADO, miembro.usuarioId(), "rol", miembro.rol().name());
 			}
 		}
 
@@ -169,6 +176,7 @@ public class ProyectoService {
 		proyecto.setHorasPresupuestadas(request.horasPresupuestadas());
 		proyecto.setMoneda(request.moneda());
 		proyecto.setPeriodo(request.periodo());
+		actividadService.registrar(id, null, TipoActividad.PROYECTO_EDITADO, "nombre", proyecto.getNombre());
 		return ProyectoResponse.desde(proyecto);
 	}
 
@@ -214,6 +222,8 @@ public class ProyectoService {
 				proyectoMiembroRepository.save(new ProyectoMiembro(proyectoId, request.usuarioId(), request.rol()));
 		proyectoMembresiaCache.invalidar(proyectoId, request.usuarioId());
 		Usuario usuario = usuarioRepository.findById(request.usuarioId()).orElseThrow();
+		actividadService.registrar(proyectoId, null, TipoActividad.MIEMBRO_AGREGADO,
+				"nombre", usuario.getNombre(), "rol", request.rol().name());
 		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
 	}
 
@@ -226,7 +236,11 @@ public class ProyectoService {
 				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
 				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
 		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), nuevoRol);
+		RolProyecto antes = miembro.getRol();
 		miembro.setRol(nuevoRol);
+		if (antes != nuevoRol) {
+			registrarMiembro(proyectoId, TipoActividad.MIEMBRO_ROL_CAMBIADO, usuarioId, "de", antes.name(), "a", nuevoRol.name());
+		}
 		proyectoMembresiaCache.invalidar(proyectoId, usuarioId);
 		Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow();
 		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
@@ -241,8 +255,19 @@ public class ProyectoService {
 			throw new UltimoMiembroException(proyectoId);
 		}
 		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), null);
+		registrarMiembro(proyectoId, TipoActividad.MIEMBRO_QUITADO, usuarioId, "rol", miembro.getRol().name());
 		proyectoMiembroRepository.delete(miembro);
 		proyectoMembresiaCache.invalidar(proyectoId, usuarioId);
+	}
+
+	/** En la bitácora del proyecto (V59), con el nombre de la persona, nunca su correo. */
+	private void registrarMiembro(Long proyectoId, TipoActividad tipo, Long usuarioId, Object... pares) {
+		String nombre = usuarioRepository.findById(usuarioId).map(Usuario::getNombre).orElse(null);
+		Object[] todos = new Object[pares.length + 2];
+		todos[0] = "nombre";
+		todos[1] = nombre;
+		System.arraycopy(pares, 0, todos, 2, pares.length);
+		actividadService.registrar(proyectoId, null, tipo, todos);
 	}
 
 	/**

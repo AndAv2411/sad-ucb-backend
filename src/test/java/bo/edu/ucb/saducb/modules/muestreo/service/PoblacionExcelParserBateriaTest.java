@@ -2,9 +2,11 @@ package bo.edu.ucb.saducb.modules.muestreo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import bo.edu.ucb.saducb.common.exception.ArchivoInvalidoException;
 import bo.edu.ucb.saducb.modules.muestreo.dto.FilaPoblacionDto;
+import bo.edu.ucb.saducb.modules.muestreo.dto.SaldoIlegible;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.util.function.Consumer;
@@ -82,18 +84,68 @@ class PoblacionExcelParserBateriaTest {
 		assertThat(f.saldo()).isEqualByComparingTo("200");
 	}
 
-	// Un error guardado como resultado de una fórmula se leía como celda vacía: el registro entraba sin saldo.
+	// Un error de Excel en el saldo, calculado o escrito, o un texto que no es un monto: el registro entra sin saldo y se
+	// avisa con su fila y lo que decía (decisión del autor, 2026-10-09; hasta entonces rechazaba el archivo entero).
 	@Test
-	void unErrorDeExcelEnElSaldoSeRechazaDiciendoCual() throws Exception {
-		byte[] calculado = libro(wb -> {
+	void unSaldoQueNoEsUnMontoEntraSinSaldoYSeAvisa() throws Exception {
+		byte[] xlsx = libro(wb -> {
 			Cell c = celda(wb, 2, 3);
 			c.setCellFormula("1/0");
 			wb.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(c);
+			celda(wb, 4, 3).setCellErrorValue(FormulaError.NA.getCode());
+			celda(wb, 5, 3).setCellValue("s/d");
 		});
-		assertThatThrownBy(() -> importar(calculado)).hasMessageContaining("Fila 3").hasMessageContaining("#DIV/0!");
+		PoblacionExcelParser.ResultadoParseo r = importar(xlsx);
+		assertThat(r.filas()).hasSize(5);
+		assertThat(r.filas().get(1).saldo()).isNull();
+		assertThat(r.filas().get(1).datos().get(3)).isNull();
+		assertThat(r.filas().get(0).saldo()).isEqualByComparingTo("100");
+		assertThat(r.saldosIlegibles()).extracting(SaldoIlegible::fila, SaldoIlegible::valor)
+				.containsExactly(tuple(3, "#DIV/0!"), tuple(5, "#N/A"), tuple(6, "s/d"));
+	}
 
-		byte[] escrito = libro(wb -> celda(wb, 4, 3).setCellErrorValue(FormulaError.NA.getCode()));
-		assertThatThrownBy(() -> importar(escrito)).hasMessageContaining("Fila 5").hasMessageContaining("#N/A");
+	// Si ningún saldo es un monto, no es la columna de los importes: se rechaza diciendo qué dice la primera.
+	@Test
+	void siNingunSaldoEsUnMontoSeRechaza() throws Exception {
+		byte[] xlsx = libro(wb -> {
+			for (int f = 1; f <= 5; f++) {
+				celda(wb, f, 3).setCellValue(f % 2 == 0 ? "N/A" : "");
+			}
+		});
+		assertThatThrownBy(() -> importar(xlsx))
+				.isInstanceOf(ArchivoInvalidoException.class)
+				.hasMessageContaining("Ninguna celda de la columna del saldo es un monto")
+				.hasMessageContaining("fila 3")
+				.hasMessageContaining("N/A");
+	}
+
+	// Una columna sin nombre y sin datos (un margen) no se guarda: se veía como «Columna A», vacía. El mapeo se corre.
+	// Dos columnas con el mismo nombre se distinguen por su letra: en los filtros se veían iguales.
+	@Test
+	void sinColumnasVaciasYConLasRepetidasDistinguidas() throws Exception {
+		byte[] xlsx;
+		try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			Sheet hoja = wb.createSheet("Datos");
+			Row cab = hoja.createRow(0);
+			cab.createCell(1).setCellValue("Código");
+			cab.createCell(2).setCellValue("Saldo");
+			cab.createCell(4).setCellValue("saldo");
+			for (int i = 1; i <= 3; i++) {
+				Row r = hoja.createRow(i);
+				r.createCell(1).setCellValue("C" + i);
+				r.createCell(2).setCellValue(100 * i);
+				r.createCell(4).setCellValue(10 * i);
+			}
+			wb.write(out);
+			xlsx = out.toByteArray();
+		}
+		PoblacionExcelParser.ResultadoParseo r = parser.parsearConMapeo(xlsx, null, 1, null, 1, null, 2);
+		assertThat(r.columnas()).containsExactly("Código", "Saldo (C)", "saldo (E)");
+		assertThat(r.columnasDelExcel()).containsExactly(1, 2, 4);
+		assertThat(r.indiceDe(2)).isEqualTo(1);
+		assertThat(r.indiceDe(0)).isNull();
+		assertThat(r.filas().get(0).datos()).containsExactly(
+				"C1", new BigDecimal("100").stripTrailingZeros(), new BigDecimal("10").stripTrailingZeros());
 	}
 
 	// Las notas y firmas al pie rechazaban el archivo entero («Elaborado por» en la columna del número) o entraban como

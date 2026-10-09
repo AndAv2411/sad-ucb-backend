@@ -12,6 +12,8 @@ public record PreguntaCuestionarioResponse(
 		Long cicloId,
 		String cicloNombre,
 		String texto,
+		/** La del banco de la que se copió (V57), o null. */
+		Long bancoPreguntaId,
 		EstadoPregunta estado,
 		String motivoRechazo,
 		Long revisadoPor,
@@ -29,6 +31,7 @@ public record PreguntaCuestionarioResponse(
 				p.getCicloId(),
 				p.getCicloNombre(),
 				p.getTexto(),
+				p.getBancoPreguntaId(),
 				p.getEstado(),
 				p.getMotivoRechazo(),
 				p.getRevisadoPor(),

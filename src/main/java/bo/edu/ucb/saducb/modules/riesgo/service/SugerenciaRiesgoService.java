@@ -8,6 +8,7 @@ import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
+import bo.edu.ucb.saducb.modules.diccionario.service.DocumentosPorUsoIa;
 import bo.edu.ucb.saducb.modules.evidencia.entity.ContextoEvidencia;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
@@ -28,6 +29,7 @@ import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
 import bo.edu.ucb.saducb.shared.ia.RespuestaSugerenciasRiesgo;
 import bo.edu.ucb.saducb.shared.ia.SolicitudSugerenciasRiesgo;
+import bo.edu.ucb.saducb.shared.ia.UsoIa;
 import bo.edu.ucb.saducb.shared.storage.StorageService;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -73,6 +75,7 @@ public class SugerenciaRiesgoService {
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 	private final ConsultasIaEnCurso consultasEnCurso;
 	private final PreguntaCuestionarioRepository preguntaCuestionarioRepository;
+	private final DocumentosPorUsoIa documentosPorUsoIa;
 
 	public SugerenciaRiesgoService(
 			FaseRepository faseRepository,
@@ -88,7 +91,8 @@ public class SugerenciaRiesgoService {
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
 			ContextoDelProyecto contextoDelProyecto,
 			RagConsultaLogRepository ragConsultaLogRepository,
-			PreguntaCuestionarioRepository preguntaCuestionarioRepository) {
+			PreguntaCuestionarioRepository preguntaCuestionarioRepository,
+			DocumentosPorUsoIa documentosPorUsoIa) {
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.proyectoRepository = proyectoRepository;
@@ -103,6 +107,7 @@ public class SugerenciaRiesgoService {
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
 		this.preguntaCuestionarioRepository = preguntaCuestionarioRepository;
+		this.documentosPorUsoIa = documentosPorUsoIa;
 	}
 
 	public SugerenciasRiesgoResponse sugerir(Long faseId, Long usuarioId) {
@@ -142,7 +147,8 @@ public class SugerenciaRiesgoService {
 
 			RespuestaSugerenciasRiesgo respuesta = iaClient.sugerirRiesgos(new SolicitudSugerenciasRiesgo(
 					proyectoId, perfil, cuestionarios, existentes, MAXIMO_SUGERENCIAS, FRAGMENTOS_NORMATIVOS,
-					adicional.datos(), ciclos.stream().map(CicloAuditoria::getNombre).toList()));
+					adicional.datos(), ciclos.stream().map(CicloAuditoria::getNombre).toList(),
+					documentosPorUsoIa.excluidosPara(UsoIa.RIESGOS)));
 
 			// Enmascarado, tal como salió y volvió: el registro académico no guarda los nombres reales.
 			ragConsultaLogRepository.save(new RagConsultaLog(
@@ -195,7 +201,8 @@ public class SugerenciaRiesgoService {
 			for (int i = 0; i < textos.size(); i++) {
 				texto.append(i + 1).append(". ").append(textos.get(i)).append('\n');
 			}
-			String nombre = "Preguntas aprobadas de " + ciclo;
+			// Sin ciclo (V58), aparte: «de null» no le dice nada al modelo ni al estudiante.
+			String nombre = ciclo == null ? "Preguntas aprobadas sin ciclo" : "Preguntas aprobadas de " + ciclo;
 			resultado.add(new SolicitudSugerenciasRiesgo.Cuestionario(
 					enmascarador.enmascarar(nombre), enmascarador.enmascarar(texto.toString().strip())));
 			leidos.add(nombre + " (" + textos.size() + ")");
