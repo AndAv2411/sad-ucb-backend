@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import bo.edu.ucb.saducb.TestcontainersConfiguration;
+import bo.edu.ucb.saducb.common.FechasRazonables;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
@@ -141,11 +142,13 @@ class NotaSubfaseControllerTest {
 	@Test
 	void unaNotaParaOtroLaVenSoloLosDosYLeLlegaElAviso() throws Exception {
 		Escenario e = armarEscenario();
-		escribir(e.ana(), e.fases().get("1.1"), e.brunoId(), "Revisa el marco regulatorio antes del viernes", "2026-11-20")
+		// Fechas relativas a hoy: una fija dejaría de valer al pasar, porque la fecha límite va de hoy en adelante.
+		String limite = FechasRazonables.hoy().plusDays(20).toString();
+		escribir(e.ana(), e.fases().get("1.1"), e.brunoId(), "Revisa el marco regulatorio antes del viernes", limite)
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.autorNombre").value("Ana Quispe"))
 				.andExpect(jsonPath("$.destinatarioNombre").value("Bruno Gerente"))
-				.andExpect(jsonPath("$.fechaLimite").value("2026-11-20"))
+				.andExpect(jsonPath("$.fechaLimite").value(limite))
 				.andExpect(jsonPath("$.lista").value(false))
 				.andExpect(jsonPath("$.escritaPorMi").value(true))
 				.andExpect(jsonPath("$.paraMi").value(false));
@@ -193,12 +196,44 @@ class NotaSubfaseControllerTest {
 				.andExpect(jsonPath("$.detail").value(containsString("La fecha límite")));
 	}
 
+	/**
+	 * La fecha límite va de hoy en adelante (pedido del autor, 2026-10-13). Una nota que ya venció se sigue pudiendo
+	 * editar sin tocar su fecha; lo que no se puede es ponerle otra fecha pasada.
+	 */
+	@Test
+	void laFechaLimiteVaDeHoyEnAdelanteSalvoLaQueYaTenia() throws Exception {
+		Escenario e = armarEscenario();
+		Long fase = e.fases().get("1.1");
+		java.time.LocalDate hoy = FechasRazonables.hoy();
+		escribir(e.ana(), fase, e.brunoId(), "Para ayer", hoy.minusDays(1).toString())
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("La fecha límite no puede ser anterior a hoy")));
+		String[] n = nota(e.ana(), fase, e.brunoId(), "Para hoy", hoy.toString());
+
+		// La nota venció (se simula moviendo su fecha a ayer, como si hubiera pasado un día).
+		jdbcTemplate.update("UPDATE nota_subfase SET fecha_limite = ? WHERE id = ?", hoy.minusDays(1), Long.valueOf(n[0]));
+		String version = JsonPath.read(listar(e.ana(), fase).andReturn().getResponse().getContentAsString(), "$[0].version");
+		String cuerpo = "{\"texto\":\"%s\",\"fechaLimite\":\"%s\",\"version\":\"%s\"}";
+		mockMvc.perform(put("/api/v1/notas/" + n[0]).header("Authorization", "Bearer " + e.ana())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cuerpo.formatted("Otra fecha pasada", hoy.minusDays(2), version)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("no puede ser anterior a hoy")));
+		mockMvc.perform(put("/api/v1/notas/" + n[0]).header("Authorization", "Bearer " + e.ana())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cuerpo.formatted("Solo cambia el texto", hoy.minusDays(1), version)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.texto").value("Solo cambia el texto"))
+				.andExpect(jsonPath("$.fechaLimite").value(hoy.minusDays(1).toString()));
+	}
+
 	@Test
 	void soloQuienLaEscribioLaEditaOLaBorra() throws Exception {
 		Escenario e = armarEscenario();
 		Long fase = e.fases().get("2.1");
 		String[] n = nota(e.ana(), fase, e.brunoId(), "Primera versión", null);
-		String cuerpo = "{\"texto\":\"%s\",\"fechaLimite\":\"2026-12-01\",\"version\":\"%s\"}";
+		String limite = FechasRazonables.hoy().plusDays(30).toString();
+		String cuerpo = "{\"texto\":\"%s\",\"fechaLimite\":\"" + limite + "\",\"version\":\"%s\"}";
 
 		mockMvc.perform(put("/api/v1/notas/" + n[0]).header("Authorization", "Bearer " + e.bruno())
 						.contentType(MediaType.APPLICATION_JSON).content(cuerpo.formatted("Cambio de Bruno", n[1])))
@@ -212,7 +247,7 @@ class NotaSubfaseControllerTest {
 						.contentType(MediaType.APPLICATION_JSON).content(cuerpo.formatted("  Segunda versión  ", n[1])))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.texto").value("Segunda versión"))
-				.andExpect(jsonPath("$.fechaLimite").value("2026-12-01"));
+				.andExpect(jsonPath("$.fechaLimite").value(limite));
 		mockMvc.perform(put("/api/v1/notas/" + n[0]).header("Authorization", "Bearer " + e.ana())
 						.contentType(MediaType.APPLICATION_JSON).content(cuerpo.formatted("Con versión vieja", n[1])))
 				.andExpect(status().isConflict());

@@ -55,3 +55,10 @@ GUIA_ENDPOINTS_FRONTEND.md
 PARA_FRONTEND_CLAUDE.md
 sad_ucb_cambios.md
 docs/
+
+# Material de referencia (documentos de la cátedra, planillas): vive en la carpeta, no en el repositorio
+/*.pdf
+/*.docx
+/*.doc
+/*.xlsx
+/*.xls

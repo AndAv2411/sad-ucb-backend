@@ -50,6 +50,18 @@ public final class FechasRazonables {
 		}
 	}
 
+	/**
+	 * Una fecha que se fija de hoy en adelante (2026-10-13, la fecha límite de una nota): no puede ser anterior a hoy, salvo
+	 * que sea la que ya estaba guardada ({@code yaFijada}). Así una nota vencida se puede seguir editando sin tocar su
+	 * fecha. {@code null} es válida.
+	 */
+	public static void validarDesdeHoy(String campo, LocalDate fecha, LocalDate yaFijada) {
+		validar(campo, fecha);
+		if (fecha != null && !fecha.equals(yaFijada) && fecha.isBefore(hoy())) {
+			throw new FechasInvalidasException(campo + " no puede ser anterior a hoy.");
+		}
+	}
+
 	/** Un rango completo: cada punta en su ventana y no más largo que el máximo. El orden lo valida quien llama. */
 	public static void validarRango(String rango, String campoInicio, LocalDate inicio, String campoFin, LocalDate fin) {
 		validar(campoInicio, inicio);

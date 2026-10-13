@@ -106,7 +106,7 @@ public class NotaSubfaseService {
 		Fase fase = obtenerFase(faseId);
 		Usuario yo = usuarioAutenticado();
 		validarDestinatario(fase, request.destinatarioId());
-		FechasRazonables.validar("La fecha límite", request.fechaLimite());
+		FechasRazonables.validarDesdeHoy("La fecha límite", request.fechaLimite(), null);
 		NotaSubfase n = new NotaSubfase();
 		n.setFaseId(faseId);
 		n.setAutorId(yo.getId());
@@ -130,7 +130,8 @@ public class NotaSubfaseService {
 		if (request.version() != null && !Objects.equals(request.version(), n.getActualizadoEn())) {
 			throw new OptimisticLockingFailureException("La versión enviada para la nota " + notaId + " no coincide.");
 		}
-		FechasRazonables.validar("La fecha límite", request.fechaLimite());
+		// De hoy en adelante, salvo la que ya tenía: una nota vencida se sigue pudiendo editar sin cambiarle la fecha.
+		FechasRazonables.validarDesdeHoy("La fecha límite", request.fechaLimite(), n.getFechaLimite());
 		n.setTexto(request.texto().strip());
 		if (!Objects.equals(n.getFechaLimite(), request.fechaLimite())) {
 			// Con otra fecha, los recordatorios de la anterior ya no valen (V50).

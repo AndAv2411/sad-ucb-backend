@@ -13,7 +13,8 @@ import java.time.OffsetDateTime;
  * <p>{@code destinatarioId}: solo cuenta al crear; un miembro del proyecto, o uno mismo. Al editar se ignora: la nota no
  * cambia de destinatario.
  *
- * <p>{@code fechaLimite}: opcional, dentro de las fechas razonables del sistema.
+ * <p>{@code fechaLimite}: opcional, dentro de las fechas razonables del sistema y de hoy en adelante (2026-10-13); al
+ * editar se puede conservar la que ya tenía, aunque haya pasado.
  *
  * <p>{@code version}: solo cuenta al editar, como en el resto: si no coincide, 409 «Conflicto de edición».
  */
