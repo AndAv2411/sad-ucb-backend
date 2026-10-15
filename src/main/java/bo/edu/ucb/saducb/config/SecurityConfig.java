@@ -79,6 +79,9 @@ public class SecurityConfig {
 		config.setAllowedOrigins(List.of(corsAllowedOriginsCsv.split(",")));
 		config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+		// Sin esto, el navegador no le deja leer al frontend (otro origen) el nombre del archivo de las descargas, y
+		// todas bajaban con el nombre genérico de la pantalla (encontrado el 2026-10-15 con el cuestionario en Word).
+		config.setExposedHeaders(List.of("Content-Disposition"));
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
 		source.registerCorsConfiguration("/**", config);
 		return source;

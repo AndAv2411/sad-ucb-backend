@@ -14,6 +14,7 @@ import bo.edu.ucb.saducb.modules.cuestionario.dto.RevisarPreguntaRequest;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.BancoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.PreguntaCuestionario;
+import bo.edu.ucb.saducb.modules.cuestionario.repository.CuestionarioRespuestaRepository;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.CuestionarioSeccionRepository;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
@@ -62,6 +63,7 @@ public class PreguntaCuestionarioService {
 
 	private final PreguntaCuestionarioRepository preguntaRepository;
 	private final CuestionarioSeccionRepository seccionRepository;
+	private final CuestionarioRespuestaRepository respuestaRepository;
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
@@ -76,6 +78,7 @@ public class PreguntaCuestionarioService {
 	public PreguntaCuestionarioService(
 			PreguntaCuestionarioRepository preguntaRepository,
 			CuestionarioSeccionRepository seccionRepository,
+			CuestionarioRespuestaRepository respuestaRepository,
 			FaseRepository faseRepository,
 			FaseService faseService,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
@@ -85,6 +88,7 @@ public class PreguntaCuestionarioService {
 			ActividadProyectoService actividadService) {
 		this.preguntaRepository = preguntaRepository;
 		this.seccionRepository = seccionRepository;
+		this.respuestaRepository = respuestaRepository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
@@ -173,6 +177,9 @@ public class PreguntaCuestionarioService {
 			boolean estabaRevisada = p.getEstado() != EstadoPregunta.PENDIENTE;
 			p.setTexto(texto);
 			p.volverAPendiente();
+			// La respuesta del llenado (V62) era a otro texto: se borra. Rechazar y volver a aprobar sin cambiar el texto
+			// la conserva, porque no pasa por acá.
+			respuestaRepository.findById(p.getId()).ifPresent(respuestaRepository::delete);
 			actividadService.registrarEnFase(p.getFaseId(), TipoActividad.PREGUNTA_EDITADA,
 					"texto", texto, "ciclo", p.getCicloNombre(), "volvioAPendiente", estabaRevisada);
 		}
@@ -264,7 +271,7 @@ public class PreguntaCuestionarioService {
 	}
 
 	/** La sección, si viene, tiene que ser de la misma sub-fase y del mismo ciclo (o las dos sin ciclo). */
-	private void validarSeccion(Long faseId, Long cicloId, Long seccionId) {
+	void validarSeccion(Long faseId, Long cicloId, Long seccionId) {
 		if (seccionId == null) {
 			return;
 		}
