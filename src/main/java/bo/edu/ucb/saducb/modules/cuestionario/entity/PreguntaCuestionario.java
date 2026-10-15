@@ -50,6 +50,17 @@ public class PreguntaCuestionario {
 	@Column(name = "texto", nullable = false)
 	private String texto;
 
+	/** Su sección dentro del ciclo (V61, P4), o null: sin sección. Se cambia al reordenar. */
+	@Column(name = "seccion_id")
+	private Long seccionId;
+
+	/**
+	 * Su posición en el ciclo (V61, P3): el número que se ve sale de acá. La reescribe el reordenamiento sin tocar la
+	 * versión: mover una pregunta no es editarla.
+	 */
+	@Column(name = "orden", nullable = false)
+	private int orden;
+
 	/** La pregunta del banco de la que se copió (V57); null si se escribió a mano o si la borraron del banco. */
 	@Column(name = "banco_pregunta_id", updatable = false)
 	private Long bancoPreguntaId;

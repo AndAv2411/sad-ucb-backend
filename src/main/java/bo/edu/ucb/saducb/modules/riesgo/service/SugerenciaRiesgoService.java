@@ -193,7 +193,7 @@ public class SugerenciaRiesgoService {
 			return List.of();
 		}
 		Map<String, List<String>> porCiclo = new LinkedHashMap<>();
-		preguntaCuestionarioRepository.findByFaseIdAndEstadoOrderByCreadoEnAscIdAsc(fase31, EstadoPregunta.APROBADA)
+		preguntaCuestionarioRepository.enOrdenConEstado(fase31, EstadoPregunta.APROBADA)
 				.forEach(p -> porCiclo.computeIfAbsent(p.getCicloNombre(), c -> new ArrayList<>()).add(p.getTexto()));
 		List<SolicitudSugerenciasRiesgo.Cuestionario> resultado = new ArrayList<>();
 		porCiclo.forEach((ciclo, textos) -> {

@@ -14,6 +14,7 @@ import bo.edu.ucb.saducb.modules.cuestionario.dto.RevisarPreguntaRequest;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.BancoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.EstadoPregunta;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.PreguntaCuestionario;
+import bo.edu.ucb.saducb.modules.cuestionario.repository.CuestionarioSeccionRepository;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
@@ -60,6 +61,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PreguntaCuestionarioService {
 
 	private final PreguntaCuestionarioRepository preguntaRepository;
+	private final CuestionarioSeccionRepository seccionRepository;
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
@@ -73,6 +75,7 @@ public class PreguntaCuestionarioService {
 
 	public PreguntaCuestionarioService(
 			PreguntaCuestionarioRepository preguntaRepository,
+			CuestionarioSeccionRepository seccionRepository,
 			FaseRepository faseRepository,
 			FaseService faseService,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
@@ -81,6 +84,7 @@ public class PreguntaCuestionarioService {
 			BancoPreguntaService bancoPreguntaService,
 			ActividadProyectoService actividadService) {
 		this.preguntaRepository = preguntaRepository;
+		this.seccionRepository = seccionRepository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
@@ -93,7 +97,7 @@ public class PreguntaCuestionarioService {
 	@Transactional(readOnly = true)
 	public List<PreguntaCuestionarioResponse> listar(Long faseId) {
 		obtenerFase(faseId);
-		List<PreguntaCuestionario> preguntas = preguntaRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
+		List<PreguntaCuestionario> preguntas = preguntaRepository.enOrden(faseId);
 		Map<Long, String> nombres = nombres(preguntas.stream()
 				.flatMap(p -> Stream.of(p.getCreadoPor(), p.getRevisadoPor())));
 		return preguntas.stream().map(p -> PreguntaCuestionarioResponse.desde(p, nombres::get)).toList();
@@ -102,10 +106,14 @@ public class PreguntaCuestionarioService {
 	@Transactional
 	public PreguntaCuestionarioResponse crear(Long faseId, PreguntaCuestionarioRequest request) {
 		Fase fase = faseDelCuestionario(faseId, request.cicloId());
+		validarSeccion(faseId, request.cicloId(), request.seccionId());
 		faseService.registrarEdicion(faseId);
 		PreguntaCuestionario p = new PreguntaCuestionario();
 		p.setFaseId(faseId);
 		p.setCicloId(request.cicloId());
+		p.setSeccionId(request.seccionId());
+		// Al final del ciclo (V61): dentro de su sección queda última, que es lo que se espera al agregar.
+		p.setOrden(preguntaRepository.maximoOrden(faseId, request.cicloId()) + 1);
 		p.setTexto(request.texto().strip());
 		p.setCreadoPor(usuarioAutenticado().getId());
 		PreguntaCuestionarioResponse respuesta = guardar(p);
@@ -123,7 +131,9 @@ public class PreguntaCuestionarioService {
 	public DesdeBancoResponse agregarDesdeBanco(Long faseId, DesdeBancoRequest request) {
 		Fase fase = faseDelCuestionario(faseId, request.cicloId());
 		List<BancoPregunta> delBanco = bancoPreguntaService.obtenerVarias(request.preguntaIds());
+		validarSeccion(faseId, request.cicloId(), request.seccionId());
 		faseService.registrarEdicion(faseId);
+		int orden = preguntaRepository.maximoOrden(faseId, request.cicloId());
 		Set<String> vistas = preguntaRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId).stream()
 				.filter(p -> Objects.equals(p.getCicloId(), request.cicloId()))
 				.map(p -> BancoPreguntaService.comparable(p.getTexto()))
@@ -137,6 +147,8 @@ public class PreguntaCuestionarioService {
 			PreguntaCuestionario p = new PreguntaCuestionario();
 			p.setFaseId(faseId);
 			p.setCicloId(request.cicloId());
+			p.setSeccionId(request.seccionId());
+			p.setOrden(++orden);
 			p.setTexto(b.getTexto());
 			p.setBancoPreguntaId(b.getId());
 			p.setCreadoPor(autor);
@@ -240,7 +252,7 @@ public class PreguntaCuestionarioService {
 	}
 
 	/** La sub-fase, si es la 3.1 y el ciclo, si viene, es del proyecto. Sin ciclo, la pregunta va aparte (V58). */
-	private Fase faseDelCuestionario(Long faseId, Long cicloId) {
+	Fase faseDelCuestionario(Long faseId, Long cicloId) {
 		Fase fase = obtenerFase(faseId);
 		if (!FirmasDelCuestionario.CODIGO_FASE.equals(fase.getCodigo())) {
 			throw new CampoInvalidoException("faseId", "las preguntas del cuestionario son de la sub-fase 3.1");
@@ -249,6 +261,19 @@ public class PreguntaCuestionarioService {
 			validarCiclo(fase, cicloId);
 		}
 		return fase;
+	}
+
+	/** La sección, si viene, tiene que ser de la misma sub-fase y del mismo ciclo (o las dos sin ciclo). */
+	private void validarSeccion(Long faseId, Long cicloId, Long seccionId) {
+		if (seccionId == null) {
+			return;
+		}
+		boolean propia = seccionRepository.findById(seccionId)
+				.map(s -> s.getFaseId().equals(faseId) && Objects.equals(s.getCicloId(), cicloId))
+				.orElse(false);
+		if (!propia) {
+			throw new CampoInvalidoException("seccionId", "no es una sección de este ciclo");
+		}
 	}
 
 	/** El ciclo tiene que ser del proyecto de la sub-fase. */

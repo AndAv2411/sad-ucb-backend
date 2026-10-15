@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * servicio solo deja verla, tocarla o marcarla a quien la escribió o la recibe, y a cualquier otro le responde 404.
  */
 @RestController
-@Tag(name = "Notas y tareas", description = "Notas por sub-fase entre miembros del equipo, o para uno mismo (V49)")
+@Tag(name = "Notas y pendientes", description = "Notas por sub-fase entre miembros del equipo, o para uno mismo (V49)")
 @SecurityRequirement(name = "bearerAuth")
 public class NotaSubfaseController {
 
@@ -86,7 +86,7 @@ public class NotaSubfaseController {
 
 	@PostMapping("/api/v1/notas/{id}/devolver")
 	@Operation(
-			summary = "Devolver una tarea marcada como lista (solo quien la escribió)",
+			summary = "Devolver un pendiente marcado como listo (solo quien la escribió)",
 			description = "Body {motivo, destinatarioId?, version}. Vuelve a «Pendiente»; el motivo es obligatorio. Con "
 					+ "destinatarioId distinto, además la pasa a esa persona. 400 si no estaba lista o es una nota personal.")
 	public NotaResponse devolver(@PathVariable Long id, @Valid @RequestBody CambioDeNotaRequest request) {
@@ -95,7 +95,7 @@ public class NotaSubfaseController {
 
 	@PostMapping("/api/v1/notas/{id}/reasignar")
 	@Operation(
-			summary = "Reasignar una tarea a otro miembro (solo quien la escribió)",
+			summary = "Reasignar un pendiente a otro miembro (solo quien la escribió)",
 			description = "Body {destinatarioId, motivo?, version}. Vuelve a «Pendiente» para la persona nueva; la anterior "
 					+ "deja de verla. Avisa a las dos.")
 	public NotaResponse reasignar(@PathVariable Long id, @Valid @RequestBody CambioDeNotaRequest request) {
@@ -104,7 +104,7 @@ public class NotaSubfaseController {
 
 	@GetMapping("/api/v1/notas/mias")
 	@Operation(
-			summary = "Mis tareas: las notas abiertas que recibí, en todos mis proyectos",
+			summary = "Mis pendientes: las notas abiertas que recibí, en todos mis proyectos",
 			description = "Con el proyecto y la sub-fase de cada una. Primero las que tienen fecha límite, la más cercana arriba.")
 	public List<NotaResponse> misTareas() {
 		return notaService.misTareas();

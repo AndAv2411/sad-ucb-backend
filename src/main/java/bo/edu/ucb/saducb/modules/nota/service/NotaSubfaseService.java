@@ -184,7 +184,7 @@ public class NotaSubfaseService {
 		Usuario yo = usuarioAutenticado();
 		NotaSubfase n = obtenerParaCambiar(notaId, yo, request, "devolverla");
 		if (n.getListaEn() == null) {
-			throw new CampoInvalidoException("nota", "solo se devuelve una tarea que se marcó como lista");
+			throw new CampoInvalidoException("nota", "solo se devuelve un pendiente que se marcó como listo");
 		}
 		if (n.getDestinatarioId().equals(yo.getId())) {
 			throw new CampoInvalidoException("nota", "una nota personal no se devuelve: se reabre");
@@ -213,7 +213,7 @@ public class NotaSubfaseService {
 
 	private NotaSubfase obtenerParaCambiar(Long notaId, Usuario yo, CambioDeNotaRequest request, String accion) {
 		NotaSubfase n = obtenerVisible(notaId, yo.getId());
-		exigir(n.getAutorId().equals(yo.getId()), "Solo quien escribió la tarea puede " + accion + ".");
+		exigir(n.getAutorId().equals(yo.getId()), "Solo quien escribió el pendiente puede " + accion + ".");
 		if (request.version() != null && !Objects.equals(request.version(), n.getActualizadoEn())) {
 			throw new OptimisticLockingFailureException("La versión enviada para la nota " + notaId + " no coincide.");
 		}
@@ -243,14 +243,14 @@ public class NotaSubfaseService {
 		String conMotivo = motivo == null ? "" : ". Motivo: " + recortar(motivo);
 		Map<Long, String> nombres = nombres(Stream.of(anterior, nuevo));
 		if (nuevo.equals(anterior)) {
-			avisar(nuevo, fase, yo.getNombre() + " devolvió tu tarea " + tarea + " (sub-fase " + fase.getCodigo() + ")" + conMotivo);
+			avisar(nuevo, fase, yo.getNombre() + " devolvió tu pendiente " + tarea + " (sub-fase " + fase.getCodigo() + ")" + conMotivo);
 		} else {
 			if (!nuevo.equals(yo.getId())) {
 				avisar(nuevo, fase, yo.getNombre() + " te " + (tipo == NotaEvento.Tipo.DEVUELTA ? "devolvió y pasó" : "reasignó")
-						+ " una tarea en la sub-fase " + fase.getCodigo() + ": " + tarea + conMotivo);
+						+ " un pendiente en la sub-fase " + fase.getCodigo() + ": " + tarea + conMotivo);
 			}
 			if (!anterior.equals(yo.getId())) {
-				avisar(anterior, fase, yo.getNombre() + " reasignó a " + nombres.get(nuevo) + " la tarea " + tarea
+				avisar(anterior, fase, yo.getNombre() + " reasignó a " + nombres.get(nuevo) + " el pendiente " + tarea
 						+ " de la sub-fase " + fase.getCodigo() + ".");
 			}
 		}

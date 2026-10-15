@@ -11,6 +11,10 @@ public record PreguntaCuestionarioResponse(
 		Long faseId,
 		Long cicloId,
 		String cicloNombre,
+		/** Su sección (V61), o null. */
+		Long seccionId,
+		/** Su posición en el ciclo (V61): el número que se ve sale del orden, no se guarda. */
+		int orden,
 		String texto,
 		/** La del banco de la que se copió (V57), o null. */
 		Long bancoPreguntaId,
@@ -30,6 +34,8 @@ public record PreguntaCuestionarioResponse(
 				p.getFaseId(),
 				p.getCicloId(),
 				p.getCicloNombre(),
+				p.getSeccionId(),
+				p.getOrden(),
 				p.getTexto(),
 				p.getBancoPreguntaId(),
 				p.getEstado(),

@@ -32,6 +32,10 @@ public enum TipoActividad {
 	PREGUNTA_APROBADA(GrupoActividad.PREGUNTAS),
 	/** Además, {@code motivo}. */
 	PREGUNTA_RECHAZADA(GrupoActividad.PREGUNTAS),
+	/** Secciones del cuestionario (V61, P4). Reordenar no entra: no cambia qué se pregunta. */
+	SECCION_CREADA(GrupoActividad.PREGUNTAS),
+	SECCION_RENOMBRADA(GrupoActividad.PREGUNTAS),
+	SECCION_BORRADA(GrupoActividad.PREGUNTAS),
 
 	/** {@code nombre}, {@code ciclo}; {@code version} en las versiones nuevas. */
 	ARCHIVO_SUBIDO(GrupoActividad.ARCHIVOS),

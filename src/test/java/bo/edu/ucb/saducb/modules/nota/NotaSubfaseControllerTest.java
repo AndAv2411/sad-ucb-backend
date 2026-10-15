@@ -350,8 +350,8 @@ class NotaSubfaseControllerTest {
 		abrirLaAplicacion(e.bruno());
 		abrirLaAplicacion(e.bruno());
 		String avisos = avisos(e.bruno());
-		assertThat(veces(avisos, "Recordatorio: tu tarea «Revisar el entorno» vence mañana (sub-fase 1.1).")).isEqualTo(1);
-		assertThat(veces(avisos, "Recordatorio: tu tarea «Cerrar la materialidad» vence hoy (sub-fase 4.1).")).isEqualTo(1);
+		assertThat(veces(avisos, "Recordatorio: tu pendiente «Revisar el entorno» vence mañana (sub-fase 1.1).")).isEqualTo(1);
+		assertThat(veces(avisos, "Recordatorio: tu pendiente «Cerrar la materialidad» vence hoy (sub-fase 4.1).")).isEqualTo(1);
 		assertThat(avisos).doesNotContain("«Todavía falta» vence").doesNotContain("«Ya hecha» vence");
 		// Del sistema: sin actor, aunque se haya generado durante la petición de Bruno.
 		java.util.List<Object> actores = JsonPath.read(avisos, "$.content[?(@.mensaje =~ /Recordatorio.*/)].actorNombre");
@@ -457,7 +457,7 @@ class NotaSubfaseControllerTest {
 		// Abierta todavía: no hay nada que devolver.
 		cambiar(e.ana(), "devolver", n[0], "{\"motivo\":\"Falta la ASFI\"}")
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.detail").value(containsString("marcó como lista")));
+				.andExpect(jsonPath("$.detail").value(containsString("marcó como listo")));
 		mockMvc.perform(post("/api/v1/notas/" + n[0] + "/lista").header("Authorization", "Bearer " + e.bruno()))
 				.andExpect(status().isOk());
 
@@ -475,7 +475,7 @@ class NotaSubfaseControllerTest {
 				.andExpect(jsonPath("$.historial[0].motivo").value("Falta la circular de la ASFI"))
 				.andExpect(jsonPath("$.historial[0].actorNombre").value("Ana Quispe"));
 		assertThat(avisos(e.bruno())).contains(
-				"Ana Quispe devolvió tu tarea «Completar el marco regulatorio» (sub-fase 1.1). Motivo: Falta la circular de la ASFI");
+				"Ana Quispe devolvió tu pendiente «Completar el marco regulatorio» (sub-fase 1.1). Motivo: Falta la circular de la ASFI");
 		// Vuelve a estar en «Mis tareas» de Bruno, con su historial.
 		mockMvc.perform(get("/api/v1/notas/mias").header("Authorization", "Bearer " + e.bruno()))
 				.andExpect(jsonPath("$[0].historial[0].motivo").value("Falta la circular de la ASFI"));
@@ -506,8 +506,8 @@ class NotaSubfaseControllerTest {
 				.andExpect(jsonPath("$.lista").value(false));
 		listar(e.bruno(), fase).andExpect(jsonPath("$.length()").value(0));
 		listar(e.carla(), fase).andExpect(jsonPath("$.length()").value(1));
-		assertThat(avisos(e.carla())).contains("Ana Quispe te devolvió y pasó una tarea en la sub-fase 4.1: «Revisar la materialidad». Motivo: Mejor la ve Carla");
-		assertThat(avisos(e.bruno())).contains("Ana Quispe reasignó a Carla Socia la tarea «Revisar la materialidad» de la sub-fase 4.1.");
+		assertThat(avisos(e.carla())).contains("Ana Quispe te devolvió y pasó un pendiente en la sub-fase 4.1: «Revisar la materialidad». Motivo: Mejor la ve Carla");
+		assertThat(avisos(e.bruno())).contains("Ana Quispe reasignó a Carla Socia el pendiente «Revisar la materialidad» de la sub-fase 4.1.");
 	}
 
 	@Test
@@ -542,8 +542,8 @@ class NotaSubfaseControllerTest {
 		mockMvc.perform(post("/api/v1/notas/" + n[0] + "/lista").header("Authorization", "Bearer " + e.bruno()))
 				.andExpect(status().isNotFound());
 		listar(e.carla(), fase).andExpect(jsonPath("$[0].paraMi").value(true));
-		assertThat(avisos(e.carla())).contains("Ana Quispe te reasignó una tarea en la sub-fase 2.1: «Definir el alcance». Motivo: Bruno está con la 4.3");
-		assertThat(avisos(e.bruno())).contains("Ana Quispe reasignó a Carla Socia la tarea «Definir el alcance» de la sub-fase 2.1.");
+		assertThat(avisos(e.carla())).contains("Ana Quispe te reasignó un pendiente en la sub-fase 2.1: «Definir el alcance». Motivo: Bruno está con la 4.3");
+		assertThat(avisos(e.bruno())).contains("Ana Quispe reasignó a Carla Socia el pendiente «Definir el alcance» de la sub-fase 2.1.");
 	}
 
 	/** Los recordatorios empiezan de nuevo para la persona nueva, aunque la anterior ya los hubiera recibido. */

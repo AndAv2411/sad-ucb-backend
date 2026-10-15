@@ -70,7 +70,7 @@ public class RecordatoriosDeNotas {
 					usuarioId,
 					fase.getProyectoId(),
 					fase.getId(),
-					"Recordatorio: tu tarea «" + NotaSubfaseService.recortar(n.getTexto()) + "» vence "
+					"Recordatorio: tu pendiente «" + NotaSubfaseService.recortar(n.getTexto()) + "» vence "
 							+ (venceHoy ? "hoy" : "mañana") + " (sub-fase " + fase.getCodigo() + ").");
 			mandados++;
 		}

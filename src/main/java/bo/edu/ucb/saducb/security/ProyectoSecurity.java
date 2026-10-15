@@ -21,6 +21,8 @@ import bo.edu.ucb.saducb.modules.programa.repository.ProcedimientoAuditoriaRepos
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.cuestionario.entity.PreguntaCuestionario;
+import bo.edu.ucb.saducb.modules.cuestionario.entity.CuestionarioSeccion;
+import bo.edu.ucb.saducb.modules.cuestionario.repository.CuestionarioSeccionRepository;
 import bo.edu.ucb.saducb.modules.cuestionario.repository.PreguntaCuestionarioRepository;
 import java.util.Optional;
 import org.springframework.security.core.Authentication;
@@ -52,6 +54,7 @@ public class ProyectoSecurity {
 	private final MuestreoRepository muestreoRepository;
 	private final PreguntaCuestionarioRepository preguntaCuestionarioRepository;
 	private final AsuntoClaveRepository asuntoClaveRepository;
+	private final CuestionarioSeccionRepository cuestionarioSeccionRepository;
 
 	public ProyectoSecurity(
 			ProyectoMembresiaCache proyectoMembresiaCache,
@@ -64,7 +67,8 @@ public class ProyectoSecurity {
 			InvitacionProyectoRepository invitacionProyectoRepository,
 			MuestreoRepository muestreoRepository,
 			PreguntaCuestionarioRepository preguntaCuestionarioRepository,
-			AsuntoClaveRepository asuntoClaveRepository) {
+			AsuntoClaveRepository asuntoClaveRepository,
+			CuestionarioSeccionRepository cuestionarioSeccionRepository) {
 		this.proyectoMembresiaCache = proyectoMembresiaCache;
 		this.faseRepository = faseRepository;
 		this.evidenciaRepository = evidenciaRepository;
@@ -76,6 +80,7 @@ public class ProyectoSecurity {
 		this.muestreoRepository = muestreoRepository;
 		this.preguntaCuestionarioRepository = preguntaCuestionarioRepository;
 		this.asuntoClaveRepository = asuntoClaveRepository;
+		this.cuestionarioSeccionRepository = cuestionarioSeccionRepository;
 	}
 
 	public boolean esMiembro(Long proyectoId, Authentication authentication) {
@@ -165,6 +170,15 @@ public class ProyectoSecurity {
 	/** Una pregunta del cuestionario de la 3.1 (V48). Inexistente da false (403), como una ajena. */
 	public boolean esMiembroDePregunta(Long preguntaId, Authentication authentication) {
 		return proyectoIdDePregunta(preguntaId).map(proyectoId -> esMiembro(proyectoId, authentication)).orElse(false);
+	}
+
+	/** Una sección del cuestionario de la 3.1 (V61): cualquier miembro, como las preguntas. */
+	public boolean esMiembroDeSeccion(Long seccionId, Authentication authentication) {
+		return cuestionarioSeccionRepository.findById(seccionId)
+				.map(CuestionarioSeccion::getFaseId)
+				.flatMap(this::proyectoIdDeFase)
+				.map(proyectoId -> esMiembro(proyectoId, authentication))
+				.orElse(false);
 	}
 
 	/** Aprobar o rechazar una pregunta: gerente, supervisor o socio (V48). */

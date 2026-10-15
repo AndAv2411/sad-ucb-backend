@@ -340,7 +340,8 @@ class PreguntaCuestionarioControllerTest {
 		String lista = mockMvc.perform(get("/api/v1/fases/" + e.fase31() + "/preguntas-cuestionario")
 						.header("Authorization", "Bearer " + e.tokenRevisor()))
 				.andReturn().getResponse().getContentAsString();
-		aprobar(e.tokenRevisor(), new String[] {c[0], JsonPath.read(lista, "$[2].version")}).andExpect(status().isOk());
+		List<String> versionDeC = JsonPath.read(lista, "$[?(@.id == " + c[0] + ")].version");
+		aprobar(e.tokenRevisor(), new String[] {c[0], versionDeC.getFirst()}).andExpect(status().isOk());
 		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
 		firmar(e.fase31(), "aprobar", e.tokenSocio()).andExpect(status().isOk());
 	}

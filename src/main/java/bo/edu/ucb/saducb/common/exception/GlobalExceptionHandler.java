@@ -236,6 +236,16 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Pregunta no encontrada", ex.getMessage());
 	}
 
+	@ExceptionHandler(SeccionNoEncontradaException.class)
+	public ProblemDetail manejarSeccionNoEncontrada(SeccionNoEncontradaException ex) {
+		return problema(HttpStatus.NOT_FOUND, "Sección no encontrada", ex.getMessage());
+	}
+
+	@ExceptionHandler(OrdenDesactualizadoException.class)
+	public ProblemDetail manejarOrdenDesactualizado(OrdenDesactualizadoException ex) {
+		return problema(HttpStatus.CONFLICT, "Orden desactualizado", ex.getMessage());
+	}
+
 	@ExceptionHandler(CicloConPreguntasException.class)
 	public ProblemDetail manejarCicloConPreguntas(CicloConPreguntasException ex) {
 		return problema(HttpStatus.CONFLICT, "Ciclo en uso", ex.getMessage());
