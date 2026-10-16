@@ -241,6 +241,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Sección no encontrada", ex.getMessage());
 	}
 
+	@ExceptionHandler(FlujogramaDesactualizadoException.class)
+	public ProblemDetail manejarFlujogramaDesactualizado(FlujogramaDesactualizadoException ex) {
+		return problema(HttpStatus.CONFLICT, "Flujograma desactualizado", ex.getMessage());
+	}
+
 	@ExceptionHandler(OrdenDesactualizadoException.class)
 	public ProblemDetail manejarOrdenDesactualizado(OrdenDesactualizadoException ex) {
 		return problema(HttpStatus.CONFLICT, "Orden desactualizado", ex.getMessage());
@@ -309,6 +314,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(DocumentoNoProcesableException.class)
 	public ProblemDetail manejarDocumentoNoProcesable(DocumentoNoProcesableException ex) {
 		return problema(HttpStatus.BAD_REQUEST, "Documento no procesable", ex.getMessage());
+	}
+
+	@ExceptionHandler(HallazgoRechazadoException.class)
+	public ProblemDetail manejarHallazgoRechazado(HallazgoRechazadoException ex) {
+		return problema(HttpStatus.CONFLICT, "Hallazgo rechazado", ex.getMessage());
 	}
 
 	@ExceptionHandler(HallazgoNoEncontradoException.class)

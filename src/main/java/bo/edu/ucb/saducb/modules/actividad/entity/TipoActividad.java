@@ -41,6 +41,9 @@ public enum TipoActividad {
 	ARCHIVO_SUBIDO(GrupoActividad.ARCHIVOS),
 	ARCHIVO_NUEVA_VERSION(GrupoActividad.ARCHIVOS),
 	ARCHIVO_BORRADO(GrupoActividad.ARCHIVOS),
+	/** El flujograma de un ciclo de la 3.2 (V63, P8): {@code ciclo}; al rechazar, además {@code motivo}. */
+	FLUJOGRAMA_APROBADO(GrupoActividad.ARCHIVOS),
+	FLUJOGRAMA_RECHAZADO(GrupoActividad.ARCHIVOS),
 
 	/** {@code nombre}; al renombrar, {@code de} y {@code a}; al borrar, {@code preguntas} si se llevó alguna. */
 	CICLO_CREADO(GrupoActividad.CICLOS),
@@ -71,7 +74,13 @@ public enum TipoActividad {
 
 	/** {@code condicion}. */
 	HALLAZGO_CREADO(GrupoActividad.HALLAZGOS),
-	HALLAZGO_BORRADO(GrupoActividad.HALLAZGOS);
+	HALLAZGO_BORRADO(GrupoActividad.HALLAZGOS),
+	/** La revisión (V64, P5): {@code condicion}; al rechazar, además {@code motivo}. */
+	HALLAZGO_ACEPTADO(GrupoActividad.HALLAZGOS),
+	HALLAZGO_RECHAZADO(GrupoActividad.HALLAZGOS),
+	/** Sus archivos (V65, P6): {@code condicion}, {@code nombre}; al vincular uno de una sub-fase, {@code fase}. */
+	HALLAZGO_ARCHIVO_AGREGADO(GrupoActividad.HALLAZGOS),
+	HALLAZGO_ARCHIVO_QUITADO(GrupoActividad.HALLAZGOS);
 
 	private final GrupoActividad grupo;
 

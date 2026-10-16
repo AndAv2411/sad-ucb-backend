@@ -1,8 +1,15 @@
 package bo.edu.ucb.saducb.modules.hallazgo.dto;
 
+import bo.edu.ucb.saducb.modules.hallazgo.entity.EstadoHallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.function.Function;
 
+/**
+ * Con la revisión (V64, P5): {@code estado}, el motivo si se rechazó, quién y cuándo; {@code version} para editar. Con
+ * sus archivos (V65, P6), en la versión vigente.
+ */
 public record HallazgoResponse(
 		Long id,
 		Long proyectoId,
@@ -11,10 +18,17 @@ public record HallazgoResponse(
 		String causa,
 		String efecto,
 		String recomendacion,
+		EstadoHallazgo estado,
+		String motivoRechazo,
+		Long revisadoPor,
+		String revisadoPorNombre,
+		OffsetDateTime revisadoEn,
 		Long creadoPor,
-		OffsetDateTime creadoEn) {
+		OffsetDateTime creadoEn,
+		OffsetDateTime version,
+		List<ArchivoHallazgoResponse> archivos) {
 
-	public static HallazgoResponse desde(Hallazgo h) {
+	public static HallazgoResponse desde(Hallazgo h, Function<Long, String> nombre, List<ArchivoHallazgoResponse> archivos) {
 		return new HallazgoResponse(
 				h.getId(),
 				h.getProyectoId(),
@@ -23,7 +37,14 @@ public record HallazgoResponse(
 				h.getCausa(),
 				h.getEfecto(),
 				h.getRecomendacion(),
+				h.getEstado(),
+				h.getMotivoRechazo(),
+				h.getRevisadoPor(),
+				h.getRevisadoPor() == null ? null : nombre.apply(h.getRevisadoPor()),
+				h.getRevisadoEn(),
 				h.getCreadoPor(),
-				h.getCreadoEn());
+				h.getCreadoEn(),
+				h.getActualizadoEn(),
+				archivos);
 	}
 }

@@ -6,6 +6,7 @@ import bo.edu.ucb.saducb.modules.asunto.entity.AsuntoClave;
 import bo.edu.ucb.saducb.modules.asunto.repository.AsuntoClaveRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
+import bo.edu.ucb.saducb.modules.hallazgo.entity.EstadoHallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.repository.HallazgoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
@@ -149,7 +150,10 @@ public class ContextoDelProyecto {
 	}
 
 	private void hallazgos(Long proyectoId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
-		List<String> hallazgos = hallazgoRepository.findByProyectoIdOrderByCreadoEnDesc(proyectoId).stream()
+		// Sin los rechazados (V64): no son hallazgos, son el registro de lo que no se aceptó.
+		List<String> hallazgos = hallazgoRepository
+				.findByProyectoIdAndEstadoNotOrderByCreadoEnDesc(proyectoId, EstadoHallazgo.RECHAZADO)
+				.stream()
 				.limit(MAXIMO_HALLAZGOS)
 				.map(h -> e.enmascarar(resumen(h)))
 				.filter(t -> !t.isBlank())

@@ -8,8 +8,8 @@ import bo.edu.ucb.saducb.modules.fase.entity.Fase;
  * {@code FirmaBloqueadaException} diciendo qué falta.
  *
  * <p>Es una interfaz para que el módulo de cada contenido ponga su regla sin que {@code FaseService} dependa de él: el
- * servicio del contenido ya depende de {@code FaseService} para guardar, y al revés sería un ciclo. Hoy la única es la del
- * cuestionario de la 3.1. Observar, retirar y deshacer la revisión no pasan por acá: son la salida, no se bloquean.
+ * servicio del contenido ya depende de {@code FaseService} para guardar, y al revés sería un ciclo. Hoy son la del
+ * cuestionario de la 3.1 y la de los flujogramas de la 3.2 (V63). Observar, retirar y deshacer la revisión no pasan por acá: son la salida, no se bloquean.
  */
 public interface CondicionDeFirma {
 

@@ -181,6 +181,15 @@ class PreguntaCuestionarioControllerTest {
 				.content("{\"texto\":\"" + texto + "\",\"version\":\"" + p[1] + "\"}"));
 	}
 
+	/** Responde en el llenado (V62): las aprobadas sin responder no dejan revisar. */
+	private void responder(Escenario e, String id) throws Exception {
+		mockMvc.perform(put("/api/v1/preguntas-cuestionario/" + id + "/respuesta")
+						.header("Authorization", "Bearer " + e.tokenOperativo())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"respuesta\":\"SI\"}"))
+				.andExpect(status().isOk());
+	}
+
 	private ResultActions firmar(Long faseId, String accion, String token) throws Exception {
 		return mockMvc.perform(post("/api/v1/fases/" + faseId + "/" + accion).header("Authorization", "Bearer " + token));
 	}
@@ -334,7 +343,9 @@ class PreguntaCuestionarioControllerTest {
 		rechazar(e.tokenRevisor(), c, "Ambigua").andExpect(status().isOk());
 		firmar(e.fase31(), "revisar", e.tokenRevisor())
 				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.detail").value(containsString("queda 1 pregunta rechazada (Compras: 1)")));
+				// Las aprobadas sin responder (V62) también se cuentan.
+				.andExpect(jsonPath("$.detail").value(containsString(
+						"1 pregunta rechazada (Compras: 1) y 2 preguntas aprobadas sin responder (Ventas: 2)")));
 
 		// Si se rechazó por error, el revisor la aprueba directamente, con la versión que dejó el rechazo.
 		String lista = mockMvc.perform(get("/api/v1/fases/" + e.fase31() + "/preguntas-cuestionario")
@@ -342,6 +353,9 @@ class PreguntaCuestionarioControllerTest {
 				.andReturn().getResponse().getContentAsString();
 		List<String> versionDeC = JsonPath.read(lista, "$[?(@.id == " + c[0] + ")].version");
 		aprobar(e.tokenRevisor(), new String[] {c[0], versionDeC.getFirst()}).andExpect(status().isOk());
+		for (String[] p : List.of(a, b, c)) {
+			responder(e, p[0]);
+		}
 		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
 		firmar(e.fase31(), "aprobar", e.tokenSocio()).andExpect(status().isOk());
 	}
@@ -371,11 +385,45 @@ class PreguntaCuestionarioControllerTest {
 		firmar(e.fase31(), "aprobar", e.tokenSocio()).andExpect(status().isOk());
 	}
 
+	/**
+	 * Las aprobadas sin responder en el llenado (V62) dejan preparar, pero no revisar ni aprobar: después de «Revisado» el
+	 * contenido no cambia y quedarían sin responder (decisión del autor del 2026-10-15).
+	 */
+	@Test
+	void lasAprobadasSinResponderNoDejanRevisar() throws Exception {
+		Escenario e = armarEscenario();
+		String[] a = pregunta(e, e.ventas(), "¿Una?");
+		String[] b = pregunta(e, e.compras(), "¿Dos?");
+		String[] c = pregunta(e, e.compras(), "¿Tres?");
+		for (String[] p : List.of(a, b, c)) {
+			aprobar(e.tokenRevisor(), p).andExpect(status().isOk());
+		}
+		responder(e, a[0]);
+		firmar(e.fase31(), "preparar", e.tokenOperativo()).andExpect(status().isOk());
+		firmar(e.fase31(), "revisar", e.tokenRevisor())
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Firma bloqueada"))
+				.andExpect(jsonPath("$.detail").value(
+						"No se puede marcar como revisada la sub-fase: en el cuestionario quedan 2 preguntas aprobadas "
+								+ "sin responder (Compras: 2)."));
+
+		responder(e, b[0]);
+		responder(e, c[0]);
+		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
+
+		// Una revisada con una sin responder (datos puestos a mano) tampoco se aprueba.
+		jdbcTemplate.update("DELETE FROM cuestionario_respuesta WHERE pregunta_id = ?", Long.valueOf(c[0]));
+		firmar(e.fase31(), "aprobar", e.tokenSocio())
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.detail").value(containsString("queda 1 pregunta aprobada sin responder")));
+	}
+
 	@Test
 	void enUnaSubFaseRevisadaNoSeEscribeNiSeRevisa() throws Exception {
 		Escenario e = armarEscenario();
 		String[] p = pregunta(e, e.ventas(), "¿Una?");
 		aprobar(e.tokenRevisor(), p).andExpect(status().isOk());
+		responder(e, p[0]);
 		firmar(e.fase31(), "preparar", e.tokenOperativo()).andExpect(status().isOk());
 		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
 
@@ -402,6 +450,7 @@ class PreguntaCuestionarioControllerTest {
 
 		String[] p = pregunta(e, e.ventas(), "¿De ventas?");
 		aprobar(e.tokenRevisor(), p).andExpect(status().isOk());
+		responder(e, p[0]);
 		firmar(e.fase31(), "preparar", e.tokenOperativo()).andExpect(status().isOk());
 		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
 		mockMvc.perform(delete("/api/v1/ciclos/" + e.ventas()).header("Authorization", "Bearer " + e.tokenOperativo()))
@@ -497,6 +546,7 @@ class PreguntaCuestionarioControllerTest {
 		// Con la 3.1 revisada, 409.
 		String[] p = pregunta(e, e.ventas(), "¿Una?");
 		aprobar(e.tokenRevisor(), p).andExpect(status().isOk());
+		responder(e, p[0]);
 		firmar(e.fase31(), "preparar", e.tokenOperativo()).andExpect(status().isOk());
 		firmar(e.fase31(), "revisar", e.tokenRevisor()).andExpect(status().isOk());
 		desdeBanco(e.tokenOperativo(), e.fase31(), e.ventas(), ids).andExpect(status().isConflict());

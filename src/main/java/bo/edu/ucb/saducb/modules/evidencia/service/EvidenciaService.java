@@ -33,8 +33,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
-import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
-import bo.edu.ucb.saducb.shared.storage.NombreArchivoSeguro;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -136,8 +134,12 @@ public class EvidenciaService {
 	 * Los contextos que llevan su propio manejo de versiones, y por eso no admiten "versión nueva": la población del
 	 * muestreo se vuelve a cargar por su flujo (se parsea), y el MPA ya es una lista de versiones subidas.
 	 */
-	public static final Set<ContextoEvidencia> SIN_VERSIONES =
-			EnumSet.of(ContextoEvidencia.POBLACION_MUESTREO, ContextoEvidencia.MPA_BORRADOR, ContextoEvidencia.MPA_FINAL);
+	public static final Set<ContextoEvidencia> SIN_VERSIONES = EnumSet.of(
+			ContextoEvidencia.POBLACION_MUESTREO,
+			ContextoEvidencia.MPA_BORRADOR,
+			ContextoEvidencia.MPA_FINAL,
+			// V65: no tiene sub-fase, que es de donde una versión nueva sale; se quita y se sube otro.
+			ContextoEvidencia.HALLAZGO);
 
 	/**
 	 * Una versión nueva de un archivo (pedido de auditoría, 2026-09-30): cualquier miembro, aunque el archivo lo haya
@@ -265,6 +267,46 @@ public class EvidenciaService {
 			evidencia.setVersion((short) (anterior.getVersion() + 1));
 		}
 		return EvidenciaResponse.desde(evidenciaRepository.saveAndFlush(evidencia));
+	}
+
+	/**
+	 * Un archivo subido a un hallazgo (V65, P6): mismas validaciones de tamaño y tipo, pero sin sub-fase (no la pasa a
+	 * «En proceso» ni depende de su estado). Lo vincula y lo registra en la bitácora {@code HallazgoArchivoService}.
+	 */
+	@Transactional
+	public Evidencia subirParaHallazgo(MultipartFile archivo, Long proyectoId, Long usuarioId) {
+		validarArchivo(archivo);
+		byte[] contenido;
+		try {
+			contenido = archivo.getBytes();
+		} catch (IOException ex) {
+			throw new UncheckedIOException("No se pudo leer el archivo subido", ex);
+		}
+		String nombreArchivo = NombreArchivoSeguro.limpiar(archivo.getOriginalFilename());
+		String rutaObjeto = "proyecto/%d/hallazgos/%s-%s".formatted(proyectoId, UUID.randomUUID(), nombreArchivo);
+		Evidencia evidencia = new Evidencia();
+		evidencia.setProyectoId(proyectoId);
+		evidencia.setContexto(ContextoEvidencia.HALLAZGO);
+		evidencia.setNombreArchivo(nombreArchivo);
+		evidencia.setUrlStorage(storageService.subir(rutaObjeto, contenido, archivo.getContentType()));
+		evidencia.setTipoMime(archivo.getContentType());
+		evidencia.setTamanoBytes((long) contenido.length);
+		evidencia.setSubidoPor(usuarioId);
+		return evidenciaRepository.saveAndFlush(evidencia);
+	}
+
+	/**
+	 * El borrado lógico de un archivo de hallazgo al quitarlo de su hallazgo (o al borrar el hallazgo), por cualquier
+	 * miembro: el hallazgo es del equipo. Solo para {@code HALLAZGO}, que no tienen sub-fase ni versiones.
+	 */
+	@Transactional
+	public void eliminarDeHallazgo(Evidencia evidencia, Long usuarioId) {
+		if (evidencia.getContexto() != ContextoEvidencia.HALLAZGO || evidencia.getEliminadoEn() != null) {
+			return;
+		}
+		evidencia.setEliminadoEn(OffsetDateTime.now());
+		evidencia.setEliminadoPor(usuarioId);
+		evidenciaRepository.save(evidencia);
 	}
 
 	public List<EvidenciaResponse> listarPorProyecto(

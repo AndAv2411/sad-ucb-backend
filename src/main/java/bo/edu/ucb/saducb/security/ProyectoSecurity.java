@@ -220,6 +220,15 @@ public class ProyectoSecurity {
 				.orElse(false);
 	}
 
+	/** Aceptar o rechazar un hallazgo (V64): gerente, supervisor o socio de su proyecto. */
+	public boolean puedeRevisarHallazgo(Long hallazgoId, Authentication authentication) {
+		return hallazgoRepository
+				.findById(hallazgoId)
+				.map(Hallazgo::getProyectoId)
+				.map(proyectoId -> puedeRevisar(proyectoId, authentication))
+				.orElse(false);
+	}
+
 	public boolean esMiembroDeHallazgo(Long hallazgoId, Authentication authentication) {
 		return hallazgoRepository
 				.findById(hallazgoId)

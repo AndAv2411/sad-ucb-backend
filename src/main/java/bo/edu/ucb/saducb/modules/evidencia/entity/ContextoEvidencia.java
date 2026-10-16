@@ -10,5 +10,7 @@ public enum ContextoEvidencia {
 	MPA_FINAL,
 	PROGRAMA_AUDITORIA,
 	OTRO,
-	MATERIALIDAD
+	MATERIALIDAD,
+	/** Subido a un hallazgo (V65, P6): sin sub-fase, sin versiones; se borra al quitarlo del hallazgo. */
+	HALLAZGO
 }

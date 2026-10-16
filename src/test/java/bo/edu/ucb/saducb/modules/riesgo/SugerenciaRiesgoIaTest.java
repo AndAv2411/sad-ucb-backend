@@ -181,6 +181,14 @@ class SugerenciaRiesgoIaTest {
 								{"condicion":"Facturas emitidas sin firma del cliente","causa":"No hay control de despacho",\
 								"efecto":"Ingresos posiblemente sobrevaluados"}"""))
 				.andExpect(status().isCreated());
+		// Uno rechazado (V64) no es un hallazgo: ni se cuenta ni llega.
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/hallazgos")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"condicion\":\"Propuesta descartada por el gerente\"}"))
+				.andExpect(status().isCreated());
+		jdbcTemplate.update("UPDATE hallazgo SET estado = 'RECHAZADO', motivo_rechazo = 'No aplica' WHERE condicion = ?",
+				"Propuesta descartada por el gerente");
 		// Una observación vigente (1.2 observada) y una resuelta (1.1 aprobada), que no tiene que llegar.
 		jdbcTemplate.update("UPDATE fase SET estado = 'OBSERVADO', comentario_observacion = ? WHERE id = ?",
 				"Considerar el inventario en consignación", e.fase("1.2"));
@@ -195,7 +203,8 @@ class SugerenciaRiesgoIaTest {
 				.andExpect(jsonPath("$.fuentesConsultadas[3]").value("1 observación del revisor"));
 
 		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
-		assertThat(enviado).doesNotContainIgnoringCase("Andina").doesNotContain("Esto ya se corrigió");
+		assertThat(enviado).doesNotContainIgnoringCase("Andina").doesNotContain("Esto ya se corrigió")
+				.doesNotContain("Propuesta descartada");
 		assertThat((String) JsonPath.read(enviado, "$.contexto.materialidad.cuentas[0].cuenta"))
 				.isEqualTo("Cuentas por cobrar de ENTIDAD_01");
 		assertThat((Number) JsonPath.read(enviado, "$.contexto.materialidad.global")).isNotNull();
