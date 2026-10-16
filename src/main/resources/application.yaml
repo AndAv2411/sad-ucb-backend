@@ -13,6 +13,10 @@ spring:
 logging:
   level:
     org.flywaydb: INFO
+  # La referencia de cada petición (ReferenciaFiltro, V66) en cada línea del log: «ERROR [A7F3K2QD]». Es la que ve el
+  # usuario con un error y la que guarda registro_sistema, así que lleva directo a las líneas de esa petición.
+  pattern:
+    level: "%5p [%X{ref:-}]"
 
 sad-ucb:
   # Bootstrap/rescate del primer ADMINISTRADOR (AdminBootstrapRunner). Sin default acá a propósito para
@@ -58,6 +62,12 @@ sad-ucb:
     dominios-permitidos: ${SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS:}
     # Claves públicas con las que Google firma los ID tokens. Configurable solo para que los tests usen las suyas.
     jwks-uri: ${SAD_UCB_GOOGLE_JWKS_URI:https://www.googleapis.com/oauth2/v3/certs}
+  sistema:
+    # «Estado del sistema» (V66, pedido del panelista del 2026-10-16). Los errores técnicos se borran pasados estos días.
+    retencion-dias: ${SAD_UCB_SISTEMA_RETENCION_DIAS:30}
+    purga-cron: ${SAD_UCB_SISTEMA_PURGA_CRON:0 45 3 * * *}
+    # Dónde ver los registros completos (en producción, la consulta de Cloud Logging del servicio). Vacío = sin enlace.
+    enlace-registros: ${SAD_UCB_SISTEMA_ENLACE_REGISTROS:}
   ia:
     # URL base del servicio de IA (Python/FastAPI; en producción, Cloud Run con ingreso interno). Vacía = IA
     # deshabilitada: sus endpoints responden 503 y el resto del sistema sigue igual (degradación elegante,

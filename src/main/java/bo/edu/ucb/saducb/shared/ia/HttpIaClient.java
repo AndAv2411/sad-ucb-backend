@@ -89,7 +89,7 @@ class HttpIaClient implements IaClient {
 		}
 		if (respuesta == null || !(respuesta.get("fragmentos") instanceof Number fragmentos)) {
 			log.error("Respuesta inesperada del servicio de IA al indexar el documento {}: {}", documentoId, respuesta);
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("Respuesta inesperada al indexar el documento " + documentoId);
 		}
 		return fragmentos.intValue();
 	}
@@ -109,7 +109,7 @@ class HttpIaClient implements IaClient {
 		}
 		if (respuesta == null || !(respuesta.get("texto") instanceof String texto)) {
 			log.error("Respuesta inesperada del servicio de IA al extraer texto: {}", respuesta);
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("Respuesta inesperada al extraer el texto de un documento");
 		}
 		return texto;
 	}
@@ -134,7 +134,7 @@ class HttpIaClient implements IaClient {
 			return leerSugerencias(respuesta);
 		} catch (RuntimeException ex) {
 			log.error("Respuesta inesperada del servicio de IA al sugerir riesgos: {}", respuesta, ex);
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("Respuesta inesperada al sugerir riesgos: " + ex);
 		}
 	}
 
@@ -185,7 +185,7 @@ class HttpIaClient implements IaClient {
 					JSON.writeValueAsString(respuesta.get("respuesta_modelo")));
 		} catch (RuntimeException ex) {
 			log.error("Respuesta inesperada del servicio de IA al sugerir procedimientos: {}", respuesta, ex);
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("Respuesta inesperada al sugerir procedimientos: " + ex);
 		}
 	}
 
@@ -233,7 +233,7 @@ class HttpIaClient implements IaClient {
 					JSON.writeValueAsString(respuesta.get("respuesta_modelo")));
 		} catch (RuntimeException ex) {
 			log.error("Respuesta inesperada del servicio de IA al sugerir asuntos clave: {}", respuesta, ex);
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("Respuesta inesperada al sugerir asuntos clave: " + ex);
 		}
 	}
 
@@ -252,7 +252,7 @@ class HttpIaClient implements IaClient {
 					.retrieve()
 					.body(Map.class);
 			if (respuesta == null) {
-				throw new IaNoDisponibleException();
+				throw new IaNoDisponibleException("Respuesta vacía de " + ruta);
 			}
 			return respuesta;
 		} catch (HttpClientErrorException ex) {
@@ -260,7 +260,7 @@ class HttpIaClient implements IaClient {
 				throw new BaseConocimientoVaciaException();
 			}
 			log.warn("El servicio de IA rechazó la solicitud a {}: {}", ruta, ex.getMessage());
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("Rechazó la solicitud a " + ruta + ": " + ex.getMessage());
 		} catch (RestClientException ex) {
 			throw traducir(ex, "consultar " + ruta);
 		}
@@ -325,7 +325,7 @@ class HttpIaClient implements IaClient {
 		try {
 			Map<?, ?> r = restClient.get().uri("/ia/base").retrieve().body(Map.class);
 			if (r == null) {
-				throw new IaNoDisponibleException();
+				throw new IaNoDisponibleException("Respuesta vacía de /ia/base");
 			}
 			return new EstadoBaseIa(
 					((Number) r.get("documentos")).intValue(),
@@ -334,7 +334,7 @@ class HttpIaClient implements IaClient {
 					(String) r.get("modelo_embeddings"));
 		} catch (RestClientException | ClassCastException | NullPointerException ex) {
 			log.warn("El servicio de IA no informó el estado de su base: {}", ex.getMessage());
-			throw new IaNoDisponibleException();
+			throw new IaNoDisponibleException("No informó el estado de su base: " + ex);
 		}
 	}
 
@@ -353,7 +353,7 @@ class HttpIaClient implements IaClient {
 			return new DocumentoNoProcesableException(detalleDe(rechazo));
 		}
 		log.warn("El servicio de IA falló al {}: {}", operacion, ex.getMessage());
-		return new IaNoDisponibleException();
+		return new IaNoDisponibleException("Falló al " + operacion + ": " + ex);
 	}
 
 	/** El "detail" con el que responde FastAPI ({"detail": "..."}), o null si el cuerpo no lo trae. */

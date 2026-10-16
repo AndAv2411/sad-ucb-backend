@@ -78,10 +78,13 @@ public class SecurityConfig {
 		CorsConfiguration config = new CorsConfiguration();
 		config.setAllowedOrigins(List.of(corsAllowedOriginsCsv.split(",")));
 		config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-		config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+		// ngrok-skip-browser-warning: lo manda el frontend cuando el backend está detrás de un túnel de ngrok (prueba piloto
+		// del 2026-10-19); sin ella, el plan gratuito contesta con una página de aviso en lugar de la API.
+		config.setAllowedHeaders(List.of("Authorization", "Content-Type", "ngrok-skip-browser-warning"));
 		// Sin esto, el navegador no le deja leer al frontend (otro origen) el nombre del archivo de las descargas, y
 		// todas bajaban con el nombre genérico de la pantalla (encontrado el 2026-10-15 con el cuestionario en Word).
-		config.setExposedHeaders(List.of("Content-Disposition"));
+		// X-Referencia (V66): la referencia de cada petición, que el frontend muestra con un error.
+		config.setExposedHeaders(List.of("Content-Disposition", "X-Referencia"));
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
 		source.registerCorsConfiguration("/**", config);
 		return source;

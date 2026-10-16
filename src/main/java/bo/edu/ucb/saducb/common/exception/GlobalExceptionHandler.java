@@ -1,5 +1,8 @@
 package bo.edu.ucb.saducb.common.exception;
 
+import bo.edu.ucb.saducb.modules.sistema.service.RegistroSistemaService;
+import bo.edu.ucb.saducb.modules.sistema.web.ReferenciaFiltro;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
@@ -7,12 +10,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -34,6 +41,12 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	private final RegistroSistemaService registroSistema;
+
+	public GlobalExceptionHandler(RegistroSistemaService registroSistema) {
+		this.registroSistema = registroSistema;
+	}
 
 	// El UNIQUE original sobre el texto exacto y el índice sobre lower(email) de V18.
 	private static final Set<String> CONSTRAINTS_DE_EMAIL = Set.of("usuario_email_key", "usuario_email_lower_key", "uq_usuario_google_sub");
@@ -118,12 +131,12 @@ public class GlobalExceptionHandler {
 	// con un índice único al insertar. Es el mismo conflicto que EmailYaRegistradoException y se responde igual;
 	// cualquier otra violación de integridad sigue siendo un error inesperado.
 	@ExceptionHandler(DataIntegrityViolationException.class)
-	public ProblemDetail manejarViolacionDeIntegridad(DataIntegrityViolationException ex) {
+	public ProblemDetail manejarViolacionDeIntegridad(DataIntegrityViolationException ex, HttpServletRequest request) {
 		String constraint = nombreDeConstraint(ex);
 		if (constraint != null && CONSTRAINTS_DE_EMAIL.contains(constraint)) {
 			return problema(HttpStatus.CONFLICT, "Email duplicado", "Ya existe un usuario registrado con ese email.");
 		}
-		return manejarErrorNoControlado(ex);
+		return manejarErrorNoControlado(ex, request);
 	}
 
 	private static String nombreDeConstraint(Throwable ex) {
@@ -266,9 +279,20 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.NOT_FOUND, "Documento no encontrado", ex.getMessage());
 	}
 
+	/**
+	 * Una falla de la IA queda en «Estado del sistema» (V66) con su causa técnica, salvo que la IA esté apagada por
+	 * configuración (sin causa): eso no es una falla, y cada clic en un botón de IA llenaría el registro. Tampoco una
+	 * consulta de estado (GET: el de la base de la IA en el diccionario), como el /health: con la IA caída, cada visita
+	 * al diccionario la repetiría, y «Estado del sistema» ya la muestra «Sin respuesta».
+	 */
 	@ExceptionHandler(IaNoDisponibleException.class)
-	public ProblemDetail manejarIaNoDisponible(IaNoDisponibleException ex) {
-		return problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de IA no disponible", ex.getMessage());
+	public ProblemDetail manejarIaNoDisponible(IaNoDisponibleException ex, HttpServletRequest request) {
+		ProblemDetail problema = problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de IA no disponible", ex.getMessage());
+		if (ex.causaTecnica() != null && !HttpMethod.GET.matches(request.getMethod())) {
+			registroSistema.registrarFallaIa(ex.causaTecnica(), request.getMethod(), request.getRequestURI());
+			conReferencia(problema);
+		}
+		return problema;
 	}
 
 	@ExceptionHandler(AsuntoClaveNoEncontradoException.class)
@@ -480,13 +504,53 @@ public class GlobalExceptionHandler {
 	// una librería de terceros, un NullPointerException) termina acá en vez de dejar que el manejador
 	// de errores por defecto de Spring exponga el mensaje/stacktrace de la excepción real al cliente.
 	// El detalle completo va al log del servidor; el cliente solo recibe un 500 genérico.
+	// Dos más de la familia de los 4xx que caían acá (2026-10-16, al empezar a registrar los 500): un multipart sin la
+	// parte que se espera, y un Accept que la operación no puede dar.
+	@ExceptionHandler(MissingServletRequestPartException.class)
+	public ProblemDetail manejarParteFaltante(MissingServletRequestPartException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Falta un parámetro requerido", "Falta la parte '" + ex.getRequestPartName() + "'.");
+	}
+
+	@ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+	public ProblemDetail manejarFormatoNoAceptable(HttpMediaTypeNotAcceptableException ex) {
+		return problema(HttpStatus.NOT_ACCEPTABLE, "Formato no disponible", "Esta operación no puede responder en el formato pedido.");
+	}
+
+	/**
+	 * Lo que no se esperaba: 500, y queda en «Estado del sistema» (V66) con la referencia de la petición, que también va
+	 * en la respuesta para que el usuario la pueda dar. Si el cliente cortó la conexión (cerró la pestaña a mitad de una
+	 * descarga) no es una falla: no se registra.
+	 */
 	@ExceptionHandler(Exception.class)
-	public ProblemDetail manejarErrorNoControlado(Exception ex) {
-		log.error("Error no controlado", ex);
-		return problema(
+	public ProblemDetail manejarErrorNoControlado(Exception ex, HttpServletRequest request) {
+		if (esConexionCortadaPorElCliente(ex)) {
+			log.debug("El cliente cortó la conexión: {}", ex.getMessage());
+		} else {
+			log.error("Error no controlado", ex);
+			registroSistema.registrarErrorBackend(ex, request.getMethod(), request.getRequestURI(), 500);
+		}
+		return conReferencia(problema(
 				HttpStatus.INTERNAL_SERVER_ERROR,
 				"Error interno",
-				"Ocurrió un error inesperado. Si el problema persiste, contacta al equipo responsable del sistema.");
+				"Ocurrió un error inesperado. Si el problema persiste, contacta al equipo responsable del sistema."));
+	}
+
+	/** La referencia de la petición (V66), para que el usuario la dé y IT la encuentre en «Estado del sistema». */
+	private static ProblemDetail conReferencia(ProblemDetail problema) {
+		String referencia = ReferenciaFiltro.actual();
+		if (referencia != null) {
+			problema.setProperty("referencia", referencia);
+		}
+		return problema;
+	}
+
+	private static boolean esConexionCortadaPorElCliente(Throwable ex) {
+		for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+			if (t instanceof AsyncRequestNotUsableException || t.getClass().getSimpleName().equals("ClientAbortException")) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private ProblemDetail problema(HttpStatus status, String titulo, String detalle) {

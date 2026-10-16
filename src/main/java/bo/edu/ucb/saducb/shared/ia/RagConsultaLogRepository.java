@@ -6,4 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface RagConsultaLogRepository extends JpaRepository<RagConsultaLog, Long> {
 
 	List<RagConsultaLog> findByProyectoIdOrderByIdDesc(Long proyectoId);
+
+	/** Para «Estado del sistema» (V66): cuántas consultas respondió la IA desde un momento. */
+	long countByCreadoEnGreaterThanEqual(java.time.OffsetDateTime desde);
 }

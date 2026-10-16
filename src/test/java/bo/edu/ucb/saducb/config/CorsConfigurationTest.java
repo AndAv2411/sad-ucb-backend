@@ -40,6 +40,18 @@ class CorsConfigurationTest {
 						org.hamcrest.Matchers.containsString(HttpHeaders.CONTENT_DISPOSITION)));
 	}
 
+	// Con el backend detrás de un túnel de ngrok (prueba piloto del 2026-10-19), el frontend manda
+	// ngrok-skip-browser-warning: el preflight tiene que admitirla, o el navegador corta todas las llamadas.
+	@Test
+	void preflightAdmiteLaCabeceraDelTunel() throws Exception {
+		mockMvc.perform(options("/api/v1/proyectos")
+						.header(HttpHeaders.ORIGIN, "http://localhost:5173")
+						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET")
+						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,ngrok-skip-browser-warning"))
+				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+						org.hamcrest.Matchers.containsString("ngrok-skip-browser-warning")));
+	}
+
 	// Un origen fuera de la whitelist no recibe el header — el navegador bloquearía la llamada real.
 	@Test
 	void preflightDesdeOrigenNoPermitidoNoDevuelveAccessControlAllowOrigin() throws Exception {
