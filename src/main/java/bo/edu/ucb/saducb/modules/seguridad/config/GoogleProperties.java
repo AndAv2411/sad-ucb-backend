@@ -1,7 +1,6 @@
 package bo.edu.ucb.saducb.modules.seguridad.config;
 
 import java.util.List;
-import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -19,14 +18,6 @@ public record GoogleProperties(
 
 	/** Sin dominios configurados entra cualquier cuenta de Google (decisión del 2026-09-30). */
 	public boolean dominioPermitido(String email) {
-		List<String> dominios = dominiosPermitidos.stream()
-				.map(d -> d.strip().toLowerCase(Locale.ROOT))
-				.filter(d -> !d.isEmpty())
-				.toList();
-		if (dominios.isEmpty()) {
-			return true;
-		}
-		String dominio = email.substring(email.lastIndexOf('@') + 1).toLowerCase(Locale.ROOT);
-		return dominios.contains(dominio);
+		return ListaDeDominios.admite(dominiosPermitidos, email);
 	}
 }

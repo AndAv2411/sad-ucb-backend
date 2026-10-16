@@ -47,6 +47,8 @@ class GoogleAuthTest {
 	static void apuntarAGoogleFalso(DynamicPropertyRegistry registro) {
 		registro.add("sad-ucb.google.client-id", () -> GoogleFalso.CLIENT_ID);
 		registro.add("sad-ucb.google.jwks-uri", GOOGLE::jwksUri);
+		// Gmail se admite acá para probar las cuentas personales (sin «hd»); por defecto solo entra ucb.edu.bo.
+		registro.add("sad-ucb.registro.dominios-permitidos", () -> "ucb.edu.bo, gmail.com");
 	}
 
 	@AfterAll
@@ -134,6 +136,20 @@ class GoogleAuthTest {
 				.andExpect(jsonPath("$.vinculadoConGoogle").value(true));
 
 		entrarConGoogle(GOOGLE.idToken(sub, email)).andExpect(status().isOk());
+	}
+
+	// Crear la cuenta con Google también exige un dominio admitido (sad-ucb.registro.dominios-permitidos, 2026-10-16).
+	@Test
+	void registroConGoogleDeUnDominioNoAdmitidoNoCreaLaCuenta() throws Exception {
+		String email = email("hotmail.com");
+
+		registrarConGoogle(GOOGLE.idToken(sub(), email), "Ana")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.title").value("Correo no admitido"))
+				.andExpect(jsonPath("$.detail").value(
+						"Para crear una cuenta usa tu correo institucional (@ucb.edu.bo o @gmail.com)."));
+
+		assertThat(usuarioRepository.findByEmail(email)).isEmpty();
 	}
 
 	// Doble clic en "Crear mi cuenta", u otra pestaña: la segunda vez entra a la cuenta que ya hay.

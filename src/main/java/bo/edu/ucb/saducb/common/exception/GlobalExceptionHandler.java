@@ -122,6 +122,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Contraseña ya definida", ex.getMessage());
 	}
 
+	@ExceptionHandler(CorreoNoAdmitidoException.class)
+	public ProblemDetail manejarCorreoNoAdmitido(CorreoNoAdmitidoException ex) {
+		return problema(HttpStatus.BAD_REQUEST, "Correo no admitido", ex.getMessage());
+	}
+
 	@ExceptionHandler(EmailYaRegistradoException.class)
 	public ProblemDetail manejarEmailDuplicado(EmailYaRegistradoException ex) {
 		return problema(HttpStatus.CONFLICT, "Email duplicado", ex.getMessage());

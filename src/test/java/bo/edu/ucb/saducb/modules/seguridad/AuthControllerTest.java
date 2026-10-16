@@ -12,6 +12,7 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.RolSistema;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -89,6 +90,34 @@ class AuthControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.accessToken").isNotEmpty())
 				.andExpect(jsonPath("$.refreshToken").isNotEmpty());
+	}
+
+	// Solo correos institucionales crean cuenta (sad-ucb.registro.dominios-permitidos, por defecto ucb.edu.bo; pedido
+	// del 2026-10-16): ni otro dominio ni un subdominio. Una cuenta de otro dominio que ya existe entra igual.
+	@Test
+	void registroSoloConCorreoInstitucional() throws Exception {
+		for (String email : List.of("ana" + UUID.randomUUID() + "@gmail.com", "ana" + UUID.randomUUID() + "@est.ucb.edu.bo")) {
+			mockMvc.perform(post("/api/v1/auth/register")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(registrarJson("Ana Pérez", email, PASSWORD)))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.title").value("Correo no admitido"))
+					.andExpect(jsonPath("$.detail").value("Para crear una cuenta usa tu correo institucional (@ucb.edu.bo)."));
+			assertThat(usuarioRepository.findByEmail(email)).isEmpty();
+		}
+
+		String externo = "externo" + UUID.randomUUID() + "@gmail.com";
+		Usuario cuenta = new Usuario();
+		cuenta.setNombre("Docente externo");
+		cuenta.setEmail(externo);
+		cuenta.setPasswordHash(passwordEncoder.encode(PASSWORD));
+		cuenta.setRolSistema(RolSistema.USUARIO);
+		cuenta.setActivo(true);
+		usuarioRepository.save(cuenta);
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(loginJson(externo, PASSWORD)))
+				.andExpect(status().isOk());
 	}
 
 	// Password incorrecta en el login rechaza con 401, sin filtrar si el email existe o no.

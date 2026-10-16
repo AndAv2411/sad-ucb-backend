@@ -2,6 +2,7 @@ package bo.edu.ucb.saducb.modules.seguridad.service;
 
 import bo.edu.ucb.saducb.common.audit.AuditoriaService;
 import bo.edu.ucb.saducb.common.exception.ContrasenaActualIncorrectaException;
+import bo.edu.ucb.saducb.common.exception.CorreoNoAdmitidoException;
 import bo.edu.ucb.saducb.common.exception.ContrasenaSinCambiosException;
 import bo.edu.ucb.saducb.common.exception.CredencialGoogleInvalidaException;
 import bo.edu.ucb.saducb.common.exception.CredencialesInvalidasException;
@@ -14,6 +15,7 @@ import bo.edu.ucb.saducb.common.exception.PasswordYaDefinidaException;
 import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
 import bo.edu.ucb.saducb.modules.seguridad.config.GoogleProperties;
+import bo.edu.ucb.saducb.modules.seguridad.config.RegistroProperties;
 import bo.edu.ucb.saducb.modules.seguridad.dto.CambiarPasswordRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.DefinirPasswordRequest;
 import bo.edu.ucb.saducb.modules.seguridad.dto.GoogleRegistroRequest;
@@ -37,11 +39,13 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@EnableConfigurationProperties(RegistroProperties.class)
 public class AuthService {
 
 	private final UsuarioRepository usuarioRepository;
@@ -51,6 +55,7 @@ public class AuthService {
 	private final AuditoriaService auditoriaService;
 	private final VerificadorGoogle verificadorGoogle;
 	private final GoogleProperties googleProperties;
+	private final RegistroProperties registroProperties;
 
 	/**
 	 * Cuánto puede tener el ID token con el que se confirma definir una contraseña. Google los emite por una hora, pero
@@ -65,7 +70,8 @@ public class AuthService {
 			JwtService jwtService,
 			AuditoriaService auditoriaService,
 			VerificadorGoogle verificadorGoogle,
-			GoogleProperties googleProperties) {
+			GoogleProperties googleProperties,
+			RegistroProperties registroProperties) {
 		this.usuarioRepository = usuarioRepository;
 		this.tokenRevocadoRepository = tokenRevocadoRepository;
 		this.passwordEncoder = passwordEncoder;
@@ -73,10 +79,12 @@ public class AuthService {
 		this.auditoriaService = auditoriaService;
 		this.verificadorGoogle = verificadorGoogle;
 		this.googleProperties = googleProperties;
+		this.registroProperties = registroProperties;
 	}
 
 	@Transactional
 	public UsuarioResponse registrar(RegisterRequest request) {
+		validarCorreoParaRegistro(request.email());
 		if (usuarioRepository.existsByEmail(request.email())) {
 			throw new EmailYaRegistradoException(request.email());
 		}
@@ -87,6 +95,16 @@ public class AuthService {
 		usuario.setRolSistema(RolSistema.USUARIO);
 		usuario.setActivo(true);
 		return UsuarioResponse.desde(usuarioRepository.save(usuario));
+	}
+
+	/**
+	 * Una cuenta propia solo con un correo institucional (sad-ucb.registro.dominios-permitidos; pedido del autor del
+	 * 2026-10-16). Entrar con una cuenta que ya existe no se limita, y el administrador puede crear cualquiera.
+	 */
+	private void validarCorreoParaRegistro(String email) {
+		if (!registroProperties.admite(email)) {
+			throw new CorreoNoAdmitidoException(registroProperties.paraMostrar());
+		}
 	}
 
 	public TokenResponse login(LoginRequest request) {
@@ -134,6 +152,7 @@ public class AuthService {
 		if (existente.isPresent()) {
 			return emitirPar(existente.get());
 		}
+		validarCorreoParaRegistro(identidad.email());
 		Usuario usuario = new Usuario();
 		usuario.setNombre(nombreParaLaCuenta(request.nombre(), identidad));
 		usuario.setEmail(identidad.email());
