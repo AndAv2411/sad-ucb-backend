@@ -228,6 +228,30 @@
 				</executions>
 			</plugin>
 			<plugin>
+				<!-- Las pruebas, separadas por tipo (pedido del autor, 2026-10-17, para documentarlas):
+				     src/test/unitarias/java (sin Spring ni base, con dobles de Mockito) y
+				     src/test/integracion/java (Spring Boot con un Postgres real de Testcontainers). Los paquetes son
+				     los mismos en las dos, así que una prueba sigue viendo lo package-private de su clase. -->
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<version>3.6.0</version>
+				<executions>
+					<execution>
+						<id>pruebas-por-tipo</id>
+						<phase>generate-test-sources</phase>
+						<goals>
+							<goal>add-test-source</goal>
+						</goals>
+						<configuration>
+							<sources>
+								<source>src/test/unitarias/java</source>
+								<source>src/test/integracion/java</source>
+							</sources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>

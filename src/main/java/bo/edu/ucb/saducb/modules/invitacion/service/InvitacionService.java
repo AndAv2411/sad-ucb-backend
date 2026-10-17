@@ -86,7 +86,7 @@ public class InvitacionService {
 				proyectoId,
 				null,
 				invitadoPor.getNombre() + " te invitó a unirte a \"" + proyecto.getNombre() + "\" como "
-						+ request.rol());
+						+ request.rol().etiqueta());
 
 		return InvitacionResponse.desde(invitacion, proyecto.getNombre(), invitadoPor.getNombre(), invitado.getNombre(), invitado.getEmail());
 	}

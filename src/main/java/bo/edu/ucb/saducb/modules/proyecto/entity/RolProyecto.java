@@ -42,4 +42,9 @@ public enum RolProyecto {
 	public boolean esDireccion() {
 		return esRevisor() || esSocio();
 	}
+
+	/** Como se lee en pantalla («Senior»), para los textos que ve el usuario; el nombre interno queda para la API. */
+	public String etiqueta() {
+		return name().charAt(0) + name().substring(1).toLowerCase(java.util.Locale.ROOT);
+	}
 }
