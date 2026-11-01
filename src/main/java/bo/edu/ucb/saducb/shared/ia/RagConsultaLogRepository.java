@@ -7,6 +7,9 @@ public interface RagConsultaLogRepository extends JpaRepository<RagConsultaLog, 
 
 	List<RagConsultaLog> findByProyectoIdOrderByIdDesc(Long proyectoId);
 
+	/** Las consultas que la IA respondió para un proyecto: lo que cuenta {@link LimiteConsultasIa}. */
+	long countByProyectoId(Long proyectoId);
+
 	/** Para «Estado del sistema» (V66): cuántas consultas respondió la IA desde un momento. */
 	long countByCreadoEnGreaterThanEqual(java.time.OffsetDateTime desde);
 }

@@ -25,6 +25,7 @@ import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
 import bo.edu.ucb.saducb.shared.ia.ConsultasIaEnCurso;
 import bo.edu.ucb.saducb.shared.ia.Enmascarador;
 import bo.edu.ucb.saducb.shared.ia.IaClient;
+import bo.edu.ucb.saducb.shared.ia.LimiteConsultasIa;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
 import bo.edu.ucb.saducb.shared.ia.RespuestaSugerenciasRiesgo;
@@ -74,6 +75,7 @@ public class SugerenciaRiesgoService {
 	private final ContextoDelProyecto contextoDelProyecto;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 	private final ConsultasIaEnCurso consultasEnCurso;
+	private final LimiteConsultasIa limiteConsultas;
 	private final PreguntaCuestionarioRepository preguntaCuestionarioRepository;
 	private final DocumentosPorUsoIa documentosPorUsoIa;
 
@@ -88,6 +90,7 @@ public class SugerenciaRiesgoService {
 			StorageService storageService,
 			IaClient iaClient,
 			ConsultasIaEnCurso consultasEnCurso,
+			LimiteConsultasIa limiteConsultas,
 			EnmascaradoDelProyecto enmascaradoDelProyecto,
 			ContextoDelProyecto contextoDelProyecto,
 			RagConsultaLogRepository ragConsultaLogRepository,
@@ -103,6 +106,7 @@ public class SugerenciaRiesgoService {
 		this.storageService = storageService;
 		this.iaClient = iaClient;
 		this.consultasEnCurso = consultasEnCurso;
+		this.limiteConsultas = limiteConsultas;
 		this.enmascaradoDelProyecto = enmascaradoDelProyecto;
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
@@ -122,6 +126,7 @@ public class SugerenciaRiesgoService {
 		consultasEnCurso.tomar(faseId);
 		try {
 			Long proyectoId = fase.getProyectoId();
+			limiteConsultas.validar(proyectoId);
 			Proyecto proyecto = proyectoRepository.findById(proyectoId).orElseThrow();
 			List<Fase> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId);
 			Map<String, Long> faseIdPorCodigo = fases.stream().collect(Collectors.toMap(Fase::getCodigo, Fase::getId));

@@ -330,6 +330,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "IA ocupada", ex.getMessage());
 	}
 
+	@ExceptionHandler(LimiteConsultasIaException.class)
+	public ProblemDetail manejarLimiteConsultasIa(LimiteConsultasIaException ex) {
+		return problema(HttpStatus.CONFLICT, "Límite de consultas de IA", ex.getMessage());
+	}
+
 	@ExceptionHandler(ConsultaIaEnCursoException.class)
 	public ProblemDetail manejarConsultaIaEnCurso(ConsultaIaEnCursoException ex) {
 		return problema(HttpStatus.CONFLICT, "Consulta en curso", ex.getMessage());

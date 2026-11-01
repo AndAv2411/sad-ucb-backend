@@ -5,6 +5,8 @@ import bo.edu.ucb.saducb.modules.fase.dto.FaseResponse;
 import bo.edu.ucb.saducb.modules.fase.dto.ObservarRequest;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
+import bo.edu.ucb.saducb.shared.ia.LimiteConsultasIa;
+import bo.edu.ucb.saducb.shared.ia.UsoConsultasIa;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,9 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class FaseController {
 
 	private final FaseService faseService;
+	private final LimiteConsultasIa limiteConsultas;
 
-	public FaseController(FaseService faseService) {
+	public FaseController(FaseService faseService, LimiteConsultasIa limiteConsultas) {
 		this.faseService = faseService;
+		this.limiteConsultas = limiteConsultas;
 	}
 
 	@GetMapping("/{id}")
@@ -43,6 +47,16 @@ public class FaseController {
 	@Operation(summary = "Historial de transiciones de una fase", description = "Append-only, ordenado del más reciente al más antiguo.")
 	public List<FaseHistorialResponse> historial(@PathVariable Long id) {
 		return faseService.historial(id);
+	}
+
+	@GetMapping("/{id}/consultas-ia")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(
+			summary = "Consultas a la IA del proyecto de una fase",
+			description = "Cuántas respondió la IA, el límite por proyecto y cuántas quedan; límite 0 significa sin "
+					+ "límite. Al agotarlas, las sugerencias de 4.3, 5.1 y 5.3 responden 409 «Límite de consultas de IA».")
+	public UsoConsultasIa consultasIa(@PathVariable Long id) {
+		return limiteConsultas.uso(faseService.obtener(id).proyectoId());
 	}
 
 	@PostMapping("/{id}/preparar")

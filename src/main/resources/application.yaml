@@ -82,6 +82,8 @@ sad-ucb:
     # modelo local, que atiende de a una: con más, se encolan y pasan los topes de espera. Con un proveedor en la
     # nube se puede subir: ver «Al pasar del modelo local a Gemini» en el NEXT_STEPS.md del frontend.
     consultas-simultaneas: ${SAD_UCB_IA_CONSULTAS_SIMULTANEAS:1}
+    # Consultas que la IA responde por proyecto (2026-10-30, acordado con la carrera); 0, sin límite.
+    consultas-por-proyecto: ${SAD_UCB_IA_CONSULTAS_POR_PROYECTO:10}
 
 # Documentación de la API (Swagger UI y /v3/api-docs): APAGADA por defecto, encendida solo en el perfil
 # dev (application-dev.yaml). No porque abra ningún endpoint —cada uno sigue exigiendo su JWT y su rol—,

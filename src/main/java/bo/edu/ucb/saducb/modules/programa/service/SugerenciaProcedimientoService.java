@@ -25,6 +25,7 @@ import bo.edu.ucb.saducb.modules.riesgo.service.ModeloRiesgoAuditoria;
 import bo.edu.ucb.saducb.shared.ia.ConsultasIaEnCurso;
 import bo.edu.ucb.saducb.shared.ia.Enmascarador;
 import bo.edu.ucb.saducb.shared.ia.IaClient;
+import bo.edu.ucb.saducb.shared.ia.LimiteConsultasIa;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
 import bo.edu.ucb.saducb.shared.ia.RespuestaSugerenciasProcedimiento;
@@ -69,6 +70,7 @@ public class SugerenciaProcedimientoService {
 	private final IaClient iaClient;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 	private final ConsultasIaEnCurso consultasEnCurso;
+	private final LimiteConsultasIa limiteConsultas;
 	private final DocumentosPorUsoIa documentosPorUsoIa;
 
 	public SugerenciaProcedimientoService(
@@ -82,6 +84,7 @@ public class SugerenciaProcedimientoService {
 			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
 			ConsultasIaEnCurso consultasEnCurso,
+			LimiteConsultasIa limiteConsultas,
 			RagConsultaLogRepository ragConsultaLogRepository,
 			DocumentosPorUsoIa documentosPorUsoIa) {
 		this.procedimientoService = procedimientoService;
@@ -94,6 +97,7 @@ public class SugerenciaProcedimientoService {
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.iaClient = iaClient;
 		this.consultasEnCurso = consultasEnCurso;
+		this.limiteConsultas = limiteConsultas;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
 		this.documentosPorUsoIa = documentosPorUsoIa;
 	}
@@ -113,6 +117,7 @@ public class SugerenciaProcedimientoService {
 		// en `respaldo`. Una consulta a la vez por sub-fase y en todo el sistema (ver ConsultasIaEnCurso).
 		consultasEnCurso.tomar(faseId);
 		try {
+			limiteConsultas.validar(proyectoId);
 			List<ProcedimientoAuditoria> existentes = procedimientoRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
 			List<Riesgo> elegidos = priorizar(riesgos, existentes).stream().limit(MAXIMO_RIESGOS).toList();
 

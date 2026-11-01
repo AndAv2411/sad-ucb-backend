@@ -24,6 +24,7 @@ import bo.edu.ucb.saducb.modules.riesgo.service.PerfilDeLaEntidad;
 import bo.edu.ucb.saducb.shared.ia.ConsultasIaEnCurso;
 import bo.edu.ucb.saducb.shared.ia.Enmascarador;
 import bo.edu.ucb.saducb.shared.ia.IaClient;
+import bo.edu.ucb.saducb.shared.ia.LimiteConsultasIa;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLog;
 import bo.edu.ucb.saducb.shared.ia.RagConsultaLogRepository;
 import bo.edu.ucb.saducb.shared.ia.RespuestaSugerenciasAsuntoClave;
@@ -68,6 +69,7 @@ public class SugerenciaAsuntoClaveService {
 	private final ContextoDelProyecto contextoDelProyecto;
 	private final IaClient iaClient;
 	private final ConsultasIaEnCurso consultasEnCurso;
+	private final LimiteConsultasIa limiteConsultas;
 	private final RagConsultaLogRepository ragConsultaLogRepository;
 	private final DocumentosPorUsoIa documentosPorUsoIa;
 
@@ -83,6 +85,7 @@ public class SugerenciaAsuntoClaveService {
 			ContextoDelProyecto contextoDelProyecto,
 			IaClient iaClient,
 			ConsultasIaEnCurso consultasEnCurso,
+			LimiteConsultasIa limiteConsultas,
 			RagConsultaLogRepository ragConsultaLogRepository,
 			DocumentosPorUsoIa documentosPorUsoIa) {
 		this.asuntoClaveService = asuntoClaveService;
@@ -96,6 +99,7 @@ public class SugerenciaAsuntoClaveService {
 		this.contextoDelProyecto = contextoDelProyecto;
 		this.iaClient = iaClient;
 		this.consultasEnCurso = consultasEnCurso;
+		this.limiteConsultas = limiteConsultas;
 		this.ragConsultaLogRepository = ragConsultaLogRepository;
 		this.documentosPorUsoIa = documentosPorUsoIa;
 	}
@@ -118,6 +122,7 @@ public class SugerenciaAsuntoClaveService {
 
 		consultasEnCurso.tomar(faseId);
 		try {
+			limiteConsultas.validar(proyectoId);
 			List<Riesgo> elegidos = riesgos.stream()
 					.sorted(Comparator.comparing((Riesgo r) -> r.getPuntuacion() == null ? 0 : r.getPuntuacion())
 							.reversed())
