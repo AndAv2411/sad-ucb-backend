@@ -2,13 +2,14 @@ package bo.edu.ucb.saducb.modules.hallazgo.dto;
 
 import bo.edu.ucb.saducb.modules.hallazgo.entity.EstadoHallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
+import bo.edu.ucb.saducb.modules.hallazgo.entity.ImpactoHallazgo;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.function.Function;
 
 /**
  * Con la revisión (V64, P5): {@code estado}, el motivo si se rechazó, quién y cuándo; {@code version} para editar. Con
- * sus archivos (V65, P6), en la versión vigente.
+ * sus archivos (V65, P6), en la versión vigente. Con el impacto y la marca de debilidad de control interno (V67).
  */
 public record HallazgoResponse(
 		Long id,
@@ -18,6 +19,8 @@ public record HallazgoResponse(
 		String causa,
 		String efecto,
 		String recomendacion,
+		ImpactoHallazgo impacto,
+		boolean debilidadControlInterno,
 		EstadoHallazgo estado,
 		String motivoRechazo,
 		Long revisadoPor,
@@ -37,6 +40,8 @@ public record HallazgoResponse(
 				h.getCausa(),
 				h.getEfecto(),
 				h.getRecomendacion(),
+				h.getImpacto(),
+				h.isDebilidadControlInterno(),
 				h.getEstado(),
 				h.getMotivoRechazo(),
 				h.getRevisadoPor(),

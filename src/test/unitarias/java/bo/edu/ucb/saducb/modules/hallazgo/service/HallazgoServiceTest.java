@@ -18,6 +18,7 @@ import bo.edu.ucb.saducb.modules.hallazgo.dto.HallazgoRequest;
 import bo.edu.ucb.saducb.modules.hallazgo.dto.RevisarHallazgoRequest;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.EstadoHallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.Hallazgo;
+import bo.edu.ucb.saducb.modules.hallazgo.entity.ImpactoHallazgo;
 import bo.edu.ucb.saducb.modules.hallazgo.repository.HallazgoRepository;
 import bo.edu.ucb.saducb.modules.notificacion.service.NotificacionService;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
@@ -82,7 +83,7 @@ class HallazgoServiceTest {
 	}
 
 	private HallazgoRequest edicion(String condicion) {
-		return new HallazgoRequest(condicion, null, null, null, null, VERSION);
+		return new HallazgoRequest(condicion, null, null, null, null, null, null, VERSION);
 	}
 
 	@Test
@@ -154,11 +155,33 @@ class HallazgoServiceTest {
 	}
 
 	@Test
+	void cambiarElImpactoOLaMarcaDeUnoAceptadoLoVuelveAPendiente() {
+		String texto = "Las conciliaciones no tienen firma.";
+		hallazgo.setEstado(EstadoHallazgo.ACEPTADO);
+		servicio.actualizar(HALLAZGO, new HallazgoRequest(texto, null, null, null, null, ImpactoHallazgo.ALTO, null, VERSION));
+		assertThat(hallazgo.getEstado()).isEqualTo(EstadoHallazgo.PENDIENTE);
+		assertThat(hallazgo.getImpacto()).isEqualTo(ImpactoHallazgo.ALTO);
+
+		hallazgo.setEstado(EstadoHallazgo.ACEPTADO);
+		servicio.actualizar(HALLAZGO, new HallazgoRequest(texto, null, null, null, null, ImpactoHallazgo.ALTO, true, VERSION));
+		assertThat(hallazgo.getEstado()).isEqualTo(EstadoHallazgo.PENDIENTE);
+		assertThat(hallazgo.isDebilidadControlInterno()).isTrue();
+	}
+
+	@Test
+	void sinMarcaSeGuardaComoNoEsDebilidad() {
+		hallazgo.setDebilidadControlInterno(true);
+		servicio.actualizar(HALLAZGO, edicion("Las conciliaciones no tienen firma."));
+		assertThat(hallazgo.isDebilidadControlInterno()).isFalse();
+		assertThat(hallazgo.getImpacto()).isNull();
+	}
+
+	@Test
 	void unaVersionViejaNoPisaLoQueGuardoOtro() {
 		OffsetDateTime vieja = VERSION.minusMinutes(5);
 		assertThatThrownBy(() -> servicio.aceptar(HALLAZGO, new RevisarHallazgoRequest(null, vieja)))
 				.isInstanceOf(OptimisticLockingFailureException.class);
-		assertThatThrownBy(() -> servicio.actualizar(HALLAZGO, new HallazgoRequest("x", null, null, null, null, vieja)))
+		assertThatThrownBy(() -> servicio.actualizar(HALLAZGO, new HallazgoRequest("x", null, null, null, null, null, null, vieja)))
 				.isInstanceOf(OptimisticLockingFailureException.class);
 		assertThat(hallazgo.getEstado()).isEqualTo(EstadoHallazgo.PENDIENTE);
 	}

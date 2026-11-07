@@ -1,5 +1,7 @@
 package bo.edu.ucb.saducb.modules.flujograma.controller;
 
+import bo.edu.ucb.saducb.modules.ciclo.dto.CicloAuditoriaResponse;
+import bo.edu.ucb.saducb.modules.flujograma.dto.EntendimientoCicloRequest;
 import bo.edu.ucb.saducb.modules.flujograma.dto.FlujogramaCicloResponse;
 import bo.edu.ucb.saducb.modules.flujograma.dto.RevisarFlujogramaRequest;
 import bo.edu.ucb.saducb.modules.flujograma.service.FlujogramaRevisionService;
@@ -12,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -47,6 +50,18 @@ public class FlujogramaRevisionController {
 	public FlujogramaCicloResponse aprobar(
 			@PathVariable Long id, @PathVariable Long cicloId, @Valid @RequestBody RevisarFlujogramaRequest request) {
 		return revisionService.aprobar(id, cicloId, request);
+	}
+
+	@PutMapping("/api/v1/fases/{id}/flujogramas/{cicloId}/entendimiento")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeFase(#id, authentication)")
+	@Operation(
+			summary = "Guardar la narrativa del proceso y la prueba de recorrido de un ciclo (V70)",
+			description = "Cualquier miembro, como los archivos. Body {narrativaProceso, pruebaRecorrido, version}. Si los "
+					+ "textos cambian, la revisión del flujograma del ciclo vuelve a pendiente. 409 con la 3.2 revisada o "
+					+ "aprobada, o con otra versión. Devuelve el ciclo.")
+	public CicloAuditoriaResponse guardarEntendimiento(
+			@PathVariable Long id, @PathVariable Long cicloId, @Valid @RequestBody EntendimientoCicloRequest request) {
+		return revisionService.guardarEntendimiento(id, cicloId, request);
 	}
 
 	@PostMapping("/api/v1/fases/{id}/flujogramas/{cicloId}/rechazar")

@@ -129,7 +129,14 @@ class MpaControllerTest {
 				.content("""
 						{"sectorEconomico":"Comercio de ferreteria","marcoRegulatorio":"Ley 393 y circulares de ASFI",\
 						"marcoNormativo":"NIIF para las PYMES; auditoria bajo NIA","factoresEconomicosActuales":"Inflacion",\
-						"objetivosEstrategias":"Duplicar la red de sucursales","competidores":[]}"""));
+						"objetivosEstrategias":"Duplicar la red de sucursales",\
+						"cumplimientoLeyes":"Declara impuestos a tiempo; un juicio laboral abierto","competidores":[]}"""));
+		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "1.2") + "/naturaleza-entidad")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"actividadPrincipal":"Venta de herramientas","entornoTi":"ERP local sin interfaz contable",\
+						"partesRelacionadas":"Compras a una empresa del socio mayoritario"}"""));
 
 		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "2.1") + "/alcance-objetivo")
 				.header("Authorization", "Bearer " + e.token())
@@ -143,7 +150,8 @@ class MpaControllerTest {
 				.header("Authorization", "Bearer " + e.token())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"empresaPie":false,"valorBase":100000.00,"porcentajeSeleccionado":0.05,"valorRedondeado":15000.00}"""));
+						{"empresaPie":false,"valorBase":100000.00,"porcentajeSeleccionado":0.05,"valorRedondeado":15000.00,\
+						"justificacion":"Los ingresos son la cifra mas estable de la entidad","porcentajeInsignificante":0.05}"""));
 
 		mockMvc.perform(post("/api/v1/fases/" + faseId(e.proyectoId(), "4.3") + "/riesgos")
 				.header("Authorization", "Bearer " + e.token())
@@ -211,6 +219,15 @@ class MpaControllerTest {
 		assertThat(texto).contains("NIIF para las PYMES; auditoria bajo NIA");
 		assertThat(texto).contains(nombreUnicoEquipo);
 		assertThat(texto).contains("Bs 15.000,00");
+		// V69: los tres apartados nuevos de la fase 1.
+		assertThat(texto).contains("Declara impuestos a tiempo; un juicio laboral abierto")
+				.contains("ERP local sin interfaz contable")
+				.contains("Compras a una empresa del socio mayoritario");
+		// V68: el umbral (5 % de los 15.000 redondeados) y la justificación.
+		assertThat(texto).contains("Umbral de errores claramente insignificantes (5 % de la materialidad global)")
+				.contains("Bs 750,00");
+		assertThat(texto).contains("Justificación del punto de referencia y del porcentaje")
+				.contains("Los ingresos son la cifra mas estable de la entidad");
 		assertThat(texto).contains(descripcionUnicaRiesgo);
 		// El modelo de riesgo de auditoría también queda en el documento: 4x3 = 12 → inherente Moderado,
 		// con control Moderado da incorrección material Moderada, y el auditor aceptó detección Baja.

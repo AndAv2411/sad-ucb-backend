@@ -14,10 +14,12 @@ public record EntornoExternoResponse(
 		String marcoNormativo,
 		String factoresEconomicosActuales,
 		String objetivosEstrategias,
+		/** V69 (NIA 250). */
+		String cumplimientoLeyes,
 		List<CompetidorDto> competidores,
 		OffsetDateTime version) {
 
 	public static EntornoExternoResponse vacio() {
-		return new EntornoExternoResponse(null, null, null, null, null, List.of(), null);
+		return new EntornoExternoResponse(null, null, null, null, null, null, List.of(), null);
 	}
 }

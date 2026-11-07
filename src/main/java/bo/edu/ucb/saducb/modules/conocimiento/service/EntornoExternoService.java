@@ -45,6 +45,7 @@ public class EntornoExternoService {
 						entidad.getMarcoNormativo(),
 						entidad.getFactoresEconomicosActuales(),
 						entidad.getObjetivosEstrategias(),
+						entidad.getCumplimientoLeyes(),
 						competidorRepository.findByEntornoExternoIdOrderByOrden(entidad.getId()).stream()
 								.map(c -> new CompetidorDto(c.getRazonSocial(), c.getOrden()))
 								.toList(),
@@ -70,6 +71,7 @@ public class EntornoExternoService {
 		entidad.setMarcoNormativo(request.marcoNormativo());
 		entidad.setFactoresEconomicosActuales(request.factoresEconomicosActuales());
 		entidad.setObjetivosEstrategias(request.objetivosEstrategias());
+		entidad.setCumplimientoLeyes(request.cumplimientoLeyes());
 		entidad = entornoExternoRepository.saveAndFlush(entidad);
 		// Postgres redondea actualizado_en a microsegundos; releer desde la fila real evita que la
 		// version devuelta (con la precision original del reloj de la JVM) no coincida despues con la
@@ -89,6 +91,7 @@ public class EntornoExternoService {
 				entidad.getMarcoNormativo(),
 				entidad.getFactoresEconomicosActuales(),
 				entidad.getObjetivosEstrategias(),
+				entidad.getCumplimientoLeyes(),
 				competidores,
 				entidad.getActualizadoEn());
 	}

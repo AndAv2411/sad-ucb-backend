@@ -133,6 +133,40 @@ class HallazgoControllerTest {
 				.andExpect(jsonPath("$.condicion").value("Version corregida"));
 	}
 
+	// V67: el impacto y la marca de debilidad de control interno se guardan y se releen; sin ellos, null y false.
+	@Test
+	void impactoYDebilidadDeControlInterno() throws Exception {
+		Escenario e = armarEscenario();
+		String creado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/hallazgos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(hallazgoJson("Sin impacto")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.impacto").doesNotExist())
+				.andExpect(jsonPath("$.debilidadControlInterno").value(false))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		Long hallazgoId = ((Number) JsonPath.read(creado, "$.id")).longValue();
+
+		mockMvc.perform(put("/api/v1/hallazgos/" + hallazgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"condicion":"Sin impacto","impacto":"ALTO","debilidadControlInterno":true}"""))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/hallazgos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$[0].impacto").value("ALTO"))
+				.andExpect(jsonPath("$[0].debilidadControlInterno").value(true));
+
+		mockMvc.perform(put("/api/v1/hallazgos/" + hallazgoId)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"condicion":"Sin impacto","impacto":"ENORME"}"""))
+				.andExpect(status().isBadRequest());
+	}
+
 	// DELETE saca el hallazgo del listado del proyecto.
 	@Test
 	void eliminarHallazgo() throws Exception {

@@ -31,7 +31,12 @@ public class NaturalezaEntidadService {
 		return naturalezaEntidadRepository
 				.findByFaseId(faseId)
 				.map(e -> new NaturalezaEntidadResponse(
-						e.getActividadPrincipal(), e.getEstructuraPropiedad(), e.getPrincipalesClientes(), e.getActualizadoEn()))
+						e.getActividadPrincipal(),
+						e.getEstructuraPropiedad(),
+						e.getPrincipalesClientes(),
+						e.getEntornoTi(),
+						e.getPartesRelacionadas(),
+						e.getActualizadoEn()))
 				.orElseGet(NaturalezaEntidadResponse::vacio);
 	}
 
@@ -51,6 +56,8 @@ public class NaturalezaEntidadService {
 		entidad.setActividadPrincipal(request.actividadPrincipal());
 		entidad.setEstructuraPropiedad(request.estructuraPropiedad());
 		entidad.setPrincipalesClientes(request.principalesClientes());
+		entidad.setEntornoTi(request.entornoTi());
+		entidad.setPartesRelacionadas(request.partesRelacionadas());
 		entidad = naturalezaEntidadRepository.saveAndFlush(entidad);
 		entityManager.refresh(entidad);
 
@@ -58,6 +65,8 @@ public class NaturalezaEntidadService {
 				request.actividadPrincipal(),
 				request.estructuraPropiedad(),
 				request.principalesClientes(),
+				request.entornoTi(),
+				request.partesRelacionadas(),
 				entidad.getActualizadoEn());
 	}
 }

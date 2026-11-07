@@ -85,6 +85,18 @@ public class Materialidad {
 	@Column(name = "resultado_normalizado_desempeno", precision = 14, scale = 2)
 	private BigDecimal resultadoNormalizadoDesempeno;
 
+	/** V68 (NIA 320): por qué ese punto de referencia y ese porcentaje. */
+	@Column(name = "justificacion")
+	private String justificacion;
+
+	/** V68 (NIA 450): fracción de la materialidad global (0,05 = 5 %), entre 1 % y 5 %. */
+	@Column(name = "porcentaje_insignificante", precision = 5, scale = 4)
+	private BigDecimal porcentajeInsignificante;
+
+	/** V68: el umbral de errores claramente insignificantes, calculado al guardar. */
+	@Column(name = "valor_insignificante", precision = 14, scale = 2)
+	private BigDecimal valorInsignificante;
+
 	@Version
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;

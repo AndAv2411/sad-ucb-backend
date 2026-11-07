@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -271,6 +272,69 @@ class FlujogramaRevisionControllerTest {
 		firmar(e, "preparar", e.ana()).andExpect(status().isOk());
 		firmar(e, "revisar", e.bruno()).andExpect(status().isOk());
 		firmar(e, "aprobar", e.sofia()).andExpect(status().isOk());
+	}
+
+	private ResultActions entendimiento(String token, Escenario e, Long cicloId, String cuerpo) throws Exception {
+		return como(token, put("/api/v1/fases/" + e.fase32() + "/flujogramas/" + cicloId + "/entendimiento"), cuerpo);
+	}
+
+	/**
+	 * V70: la narrativa del proceso y la prueba de recorrido de cada ciclo. Se guardan en el ciclo, con versión;
+	 * cambiarlas devuelve a pendiente la revisión del flujograma; revisar con otra versión a la vista, 409; y con la
+	 * 3.2 revisada ya no se editan.
+	 */
+	@Test
+	void elEntendimientoDelCicloSeGuardaYCambiarloDevuelveElFlujogramaAPendiente() throws Exception {
+		Escenario e = armarEscenario();
+		Long deVentas = subir(e, e.ventas(), "ventas.pdf");
+
+		String guardado = entendimiento(e.ana(), e, e.ventas(), """
+				{"narrativaProceso":"  El vendedor emite la factura y caja cobra  ","pruebaRecorrido":"Factura 1520 de marzo"}""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.narrativaProceso").value("El vendedor emite la factura y caja cobra"))
+				.andExpect(jsonPath("$.entendimientoVersion").isNotEmpty())
+				.andReturn().getResponse().getContentAsString();
+		String version = JsonPath.read(guardado, "$.entendimientoVersion");
+		// Se relee con el ciclo, que es donde lo toma la pantalla.
+		como(e.ana(), get("/api/v1/proyectos/" + e.proyectoId() + "/ciclos"), null)
+				.andExpect(jsonPath("$[?(@.nombre == 'Ventas')].pruebaRecorrido").value("Factura 1520 de marzo"));
+
+		// Aprobado con ese entendimiento a la vista; con otra versión a la vista, 409.
+		como(e.bruno(), post("/api/v1/fases/" + e.fase32() + "/flujogramas/" + e.ventas() + "/aprobar"),
+				"{\"evidenciaIds\":[%d],\"entendimientoVersion\":\"2026-01-01T00:00:00Z\"}".formatted(deVentas))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Flujograma desactualizado"));
+		como(e.bruno(), post("/api/v1/fases/" + e.fase32() + "/flujogramas/" + e.ventas() + "/aprobar"),
+				"{\"evidenciaIds\":[%d],\"entendimientoVersion\":\"%s\"}".formatted(deVentas, version))
+				.andExpect(status().isOk());
+
+		// Guardar lo mismo no toca la aprobación; cambiarlo, sí. Con una versión vieja, 409 y nada cambia.
+		entendimiento(e.ana(), e, e.ventas(), """
+				{"narrativaProceso":"El vendedor emite la factura y caja cobra","pruebaRecorrido":"Factura 1520 de marzo",\
+				"version":"%s"}""".formatted(version)).andExpect(status().isOk());
+		assertThat(estadoDe(listar(e), "Ventas")).isEqualTo("APROBADO");
+		entendimiento(e.ana(), e, e.ventas(), """
+				{"narrativaProceso":"Otra cosa","version":"2026-01-01T00:00:00Z"}""").andExpect(status().isConflict());
+		entendimiento(e.ana(), e, e.ventas(), """
+				{"narrativaProceso":"El vendedor factura, caja cobra y contabilidad registra",\
+				"pruebaRecorrido":"Factura 1520 de marzo","version":"%s"}""".formatted(version)).andExpect(status().isOk());
+		assertThat(estadoDe(listar(e), "Ventas")).isEqualTo("PENDIENTE");
+
+		// Un ciclo sin flujograma también lo tiene; uno de otro proyecto, 404; y el administrador no escribe.
+		entendimiento(e.ana(), e, e.compras(), "{\"narrativaProceso\":\"El jefe aprueba la orden de compra\"}")
+				.andExpect(status().isOk());
+		Escenario otro = armarEscenario();
+		entendimiento(e.ana(), e, otro.ventas(), "{\"narrativaProceso\":\"x\"}").andExpect(status().isNotFound());
+		String admin = token(crearUsuario("Admin", RolSistema.ADMINISTRADOR));
+		entendimiento(admin, e, e.ventas(), "{\"narrativaProceso\":\"x\"}").andExpect(status().isForbidden());
+
+		// Con la 3.2 revisada, el contenido queda bloqueado.
+		Long vigente = JsonPath.<List<Integer>>read(listar(e), "$[?(@.cicloNombre == 'Ventas')].evidenciaIds[0]")
+				.getFirst().longValue();
+		revisar(e.bruno(), e, e.ventas(), "aprobar", List.of(vigente), null).andExpect(status().isOk());
+		firmar(e, "preparar", e.ana()).andExpect(status().isOk());
+		firmar(e, "revisar", e.bruno()).andExpect(status().isOk());
+		entendimiento(e.ana(), e, e.ventas(), "{\"narrativaProceso\":\"Tarde\"}").andExpect(status().isConflict());
 	}
 
 	@Test

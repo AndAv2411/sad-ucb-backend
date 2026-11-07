@@ -22,6 +22,8 @@ public record EntornoExternoRequest(
 		@Size(max = MAX_TEXTO_LARGO) String marcoNormativo,
 		@Size(max = MAX_TEXTO_LARGO) String factoresEconomicosActuales,
 		@Size(max = MAX_TEXTO_LARGO) String objetivosEstrategias,
+		/** V69 (NIA 250): opcional. */
+		@Size(max = MAX_TEXTO_LARGO) String cumplimientoLeyes,
 		@Valid List<CompetidorDto> competidores,
 		OffsetDateTime version) {
 }

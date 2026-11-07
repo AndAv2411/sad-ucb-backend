@@ -102,7 +102,9 @@ public class HallazgoService {
 				|| !Objects.equals(h.getCriterio(), request.criterio())
 				|| !Objects.equals(h.getCausa(), request.causa())
 				|| !Objects.equals(h.getEfecto(), request.efecto())
-				|| !Objects.equals(h.getRecomendacion(), request.recomendacion());
+				|| !Objects.equals(h.getRecomendacion(), request.recomendacion())
+				|| h.getImpacto() != request.impacto()
+				|| h.isDebilidadControlInterno() != Boolean.TRUE.equals(request.debilidadControlInterno());
 		copiarCampos(h, request);
 		if (cambio && h.getEstado() == EstadoHallazgo.ACEPTADO) {
 			h.volverAPendiente();
@@ -185,6 +187,8 @@ public class HallazgoService {
 		h.setCausa(request.causa());
 		h.setEfecto(request.efecto());
 		h.setRecomendacion(request.recomendacion());
+		h.setImpacto(request.impacto());
+		h.setDebilidadControlInterno(Boolean.TRUE.equals(request.debilidadControlInterno()));
 	}
 
 	private Hallazgo obtenerHallazgo(Long id) {

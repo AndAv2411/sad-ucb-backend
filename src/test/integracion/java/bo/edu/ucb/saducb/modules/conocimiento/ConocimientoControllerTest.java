@@ -153,7 +153,7 @@ class ConocimientoControllerTest {
 				{"sectorEconomico":"Servicios financieros","marcoRegulatorio":"Ley 393 y circulares de ASFI",\
 				"marcoNormativo":"NIIF para las PYMES; auditoria bajo NIA",\
 				"factoresEconomicosActuales":"Tipo de cambio fijo","objetivosEstrategias":"Crecer en cartera PYME",\
-				"competidores":[]}""";
+				"cumplimientoLeyes":"Sin sanciones de ASFI en la gestion","competidores":[]}""";
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/entorno-externo")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
@@ -161,12 +161,14 @@ class ConocimientoControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.marcoRegulatorio").value("Ley 393 y circulares de ASFI"))
 				.andExpect(jsonPath("$.marcoNormativo").value("NIIF para las PYMES; auditoria bajo NIA"))
-				.andExpect(jsonPath("$.objetivosEstrategias").value("Crecer en cartera PYME"));
+				.andExpect(jsonPath("$.objetivosEstrategias").value("Crecer en cartera PYME"))
+				.andExpect(jsonPath("$.cumplimientoLeyes").value("Sin sanciones de ASFI en la gestion"));
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/entorno-externo").header("Authorization", "Bearer " + e.token()))
 				.andExpect(jsonPath("$.marcoRegulatorio").value("Ley 393 y circulares de ASFI"))
 				.andExpect(jsonPath("$.marcoNormativo").value("NIIF para las PYMES; auditoria bajo NIA"))
-				.andExpect(jsonPath("$.objetivosEstrategias").value("Crecer en cartera PYME"));
+				.andExpect(jsonPath("$.objetivosEstrategias").value("Crecer en cartera PYME"))
+				.andExpect(jsonPath("$.cumplimientoLeyes").value("Sin sanciones de ASFI en la gestion"));
 	}
 
 	// Caso simple sin lista hija: guardar naturaleza de la entidad y releerla devuelve los mismos datos.
@@ -175,16 +177,20 @@ class ConocimientoControllerTest {
 		Escenario e = armarEscenario();
 		String body = """
 				{"actividadPrincipal":"Venta al por menor","estructuraPropiedad":"Sociedad Anonima",\
-				"principalesClientes":"Consumidor final"}""";
+				"principalesClientes":"Consumidor final","entornoTi":"Sistema contable en la nube",\
+				"partesRelacionadas":"Alquila su local al gerente general"}""";
 		mockMvc.perform(put("/api/v1/fases/" + e.faseId() + "/naturaleza-entidad")
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(body))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.actividadPrincipal").value("Venta al por menor"));
+				.andExpect(jsonPath("$.actividadPrincipal").value("Venta al por menor"))
+				.andExpect(jsonPath("$.entornoTi").value("Sistema contable en la nube"));
 
 		mockMvc.perform(get("/api/v1/fases/" + e.faseId() + "/naturaleza-entidad").header("Authorization", "Bearer " + e.token()))
-				.andExpect(jsonPath("$.estructuraPropiedad").value("Sociedad Anonima"));
+				.andExpect(jsonPath("$.estructuraPropiedad").value("Sociedad Anonima"))
+				.andExpect(jsonPath("$.entornoTi").value("Sistema contable en la nube"))
+				.andExpect(jsonPath("$.partesRelacionadas").value("Alquila su local al gerente general"));
 	}
 
 	// Bug reportado desde el frontend (2026-09-09): estructuraPropiedad era VARCHAR(60), mientras sus

@@ -42,6 +42,10 @@ public class EntornoExterno {
 	@Column(name = "objetivos_estrategias")
 	private String objetivosEstrategias;
 
+	/** V69 (NIA 250): cómo cumple la entidad sus leyes y regulaciones, y el riesgo de incumplirlas. */
+	@Column(name = "cumplimiento_leyes")
+	private String cumplimientoLeyes;
+
 	@Version
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;

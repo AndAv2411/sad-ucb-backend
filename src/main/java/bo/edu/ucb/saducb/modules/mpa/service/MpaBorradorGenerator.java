@@ -282,6 +282,9 @@ public class MpaBorradorGenerator {
 		campo(doc, "Actividad principal", textoO(ne, NaturalezaEntidad::getActividadPrincipal));
 		campo(doc, "Estructura de propiedad", textoO(ne, NaturalezaEntidad::getEstructuraPropiedad));
 		campo(doc, "Principales clientes", textoO(ne, NaturalezaEntidad::getPrincipalesClientes));
+		// V69: NIA 315 y 550.
+		campo(doc, "Entorno de tecnología de la información", textoO(ne, NaturalezaEntidad::getEntornoTi));
+		campo(doc, "Partes relacionadas", textoO(ne, NaturalezaEntidad::getPartesRelacionadas));
 	}
 
 	private void objetivosYAlcance(XWPFDocument doc, MpaBorradorDatos datos) {
@@ -371,6 +374,17 @@ public class MpaBorradorGenerator {
 		fila(tabla, "Porcentaje de desempeño", porcentaje(m.getPorcentajeDesempeno()));
 		fila(tabla, "Materialidad de desempeño",
 				redondeadoOCalculado(m.getValorDesempenoRedondeado(), m.getValorDesempenoCalculado(), moneda));
+		// V68 (NIA 450): el umbral, solo si se definió; las materialidades anteriores no lo tienen.
+		if (m.getPorcentajeInsignificante() != null) {
+			fila(tabla, "Umbral de errores claramente insignificantes ("
+					+ porcentaje(m.getPorcentajeInsignificante()) + " de la materialidad global)",
+					montoOPendiente(m.getValorInsignificante(), moneda));
+		}
+		// V68 (NIA 320): la justificación del punto de referencia y del porcentaje.
+		if (m.getJustificacion() != null && !m.getJustificacion().isBlank()) {
+			subseccion(doc, "Justificación del punto de referencia y del porcentaje");
+			parrafo(doc, m.getJustificacion().strip());
+		}
 
 		if (!datos.cuentasMateriales().isEmpty()) {
 			subseccion(doc, "Materialidad específica por cuenta");
@@ -639,6 +653,16 @@ public class MpaBorradorGenerator {
 		seccion(doc, "8. Análisis de control interno");
 		parrafo(doc, "Se subieron " + datos.cantidadCuestionarios() + " cuestionario(s) de control interno — ver anexos en el sistema.");
 
+		// V70 (NIA 315): solo los ciclos que lo tienen escrito; sin ninguno, la sección no aparece.
+		if (!datos.entendimientos().isEmpty()) {
+			subseccion(doc, "Entendimiento de los ciclos de negocio");
+			for (MpaBorradorDatos.EntendimientoCiclo e : datos.entendimientos()) {
+				campo(doc, "Ciclo", e.cicloNombre());
+				campo(doc, "Narrativa del proceso", e.narrativaProceso() == null ? "" : e.narrativaProceso());
+				campo(doc, "Prueba de recorrido", e.pruebaRecorrido() == null ? "" : e.pruebaRecorrido());
+			}
+		}
+
 		subseccion(doc, "Anexo: Flujogramas de ciclos de negocio");
 		if (datos.flujogramas().isEmpty()) {
 			placeholder(doc, "No se subieron flujogramas todavía. " + SIN_DATOS);
@@ -669,6 +693,9 @@ public class MpaBorradorGenerator {
 				textoO(ee, EntornoExterno::getMarcoRegulatorio));
 		campo(doc, "Marco normativo — normas con las que se preparan los estados financieros y normas de auditoría "
 				+ "aplicables", textoO(ee, EntornoExterno::getMarcoNormativo));
+		// V69 (NIA 250): junto a los marcos, que es donde el MPA trata las leyes.
+		campo(doc, "Cumplimiento de leyes y regulaciones — cómo las cumple la entidad y riesgo de incumplimiento (NIA 250)",
+				textoO(ee, EntornoExterno::getCumplimientoLeyes));
 		placeholder(doc, "[Completar] con las demás disposiciones que apliquen al encargo.");
 	}
 

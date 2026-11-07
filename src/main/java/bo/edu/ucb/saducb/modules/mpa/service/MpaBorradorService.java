@@ -145,8 +145,13 @@ public class MpaBorradorService {
 		long cantidadCuestionarios =
 				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.CUESTIONARIO_CI, null, null).size();
 
-		Map<Long, String> nombrePorCiclo = cicloAuditoriaRepository.findByProyectoIdOrderByNombreAsc(proyectoId).stream()
+		List<CicloAuditoria> ciclos = cicloAuditoriaRepository.findByProyectoIdOrderByNombreAsc(proyectoId);
+		Map<Long, String> nombrePorCiclo = ciclos.stream()
 				.collect(Collectors.toMap(CicloAuditoria::getId, CicloAuditoria::getNombre));
+		List<MpaBorradorDatos.EntendimientoCiclo> entendimientos = ciclos.stream()
+				.filter(c -> c.getNarrativaProceso() != null || c.getPruebaRecorrido() != null)
+				.map(c -> new MpaBorradorDatos.EntendimientoCiclo(c.getNombre(), c.getNarrativaProceso(), c.getPruebaRecorrido()))
+				.toList();
 		List<Evidencia> flujogramasEvidencia =
 				evidenciaRepository.buscar(proyectoId, ContextoEvidencia.FLUJOGRAMA, null, null);
 		List<MpaBorradorDatos.FlujogramaAnexo> flujogramas = flujogramasEvidencia.stream()
@@ -175,7 +180,8 @@ public class MpaBorradorService {
 				fasePrograma == null ? List.of() : procedimientoService.listar(fasePrograma),
 				cantidadCuestionarios,
 				flujogramas,
-				mapasCalorAnexo);
+				mapasCalorAnexo,
+				entendimientos);
 		return mpaBorradorGenerator.generar(datos);
 	}
 

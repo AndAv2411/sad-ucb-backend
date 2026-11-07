@@ -34,6 +34,14 @@ public class NaturalezaEntidad {
 	@Column(name = "principales_clientes")
 	private String principalesClientes;
 
+	/** V69 (NIA 315): los sistemas de información de la entidad y su complejidad. */
+	@Column(name = "entorno_ti")
+	private String entornoTi;
+
+	/** V69 (NIA 550): las partes relacionadas y sus transacciones con la entidad. */
+	@Column(name = "partes_relacionadas")
+	private String partesRelacionadas;
+
 	@Version
 	@Column(name = "actualizado_en", nullable = false)
 	private OffsetDateTime actualizadoEn;

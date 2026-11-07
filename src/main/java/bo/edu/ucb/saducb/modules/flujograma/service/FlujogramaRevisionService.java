@@ -6,12 +6,15 @@ import bo.edu.ucb.saducb.common.exception.FaseNoEncontradaException;
 import bo.edu.ucb.saducb.common.exception.FlujogramaDesactualizadoException;
 import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
 import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
+import bo.edu.ucb.saducb.modules.ciclo.dto.CicloAuditoriaResponse;
+import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
 import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.evidencia.entity.Evidencia;
 import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.modules.flujograma.dto.EntendimientoCicloRequest;
 import bo.edu.ucb.saducb.modules.flujograma.dto.FlujogramaCicloResponse;
 import bo.edu.ucb.saducb.modules.flujograma.dto.RevisarFlujogramaRequest;
 import bo.edu.ucb.saducb.modules.flujograma.entity.EstadoFlujograma;
@@ -23,6 +26,7 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -90,9 +94,42 @@ public class FlujogramaRevisionService {
 		return ciclos.stream().map(c -> respuesta(c, nombres)).toList();
 	}
 
+	/**
+	 * La narrativa del proceso y la prueba de recorrido de un ciclo (V70, NIA 315). Es contenido de la 3.2: lo escribe
+	 * cualquier miembro, pasa la sub-fase a «En proceso» y con ella revisada o aprobada da 409
+	 * ({@code registrarEdicion}). Si los textos cambian, la revisión del flujograma del ciclo se descarta y vuelve a
+	 * pendiente, como con un archivo nuevo: el revisor aprobó un entendimiento que ya no es el mismo.
+	 */
+	@Transactional
+	public CicloAuditoriaResponse guardarEntendimiento(Long faseId, Long cicloId, EntendimientoCicloRequest request) {
+		Fase fase = faseDeFlujogramas(faseId);
+		faseService.registrarEdicion(faseId);
+		CicloAuditoria ciclo = cicloDelProyecto(fase, cicloId);
+		if (request.version() != null && !Objects.equals(request.version(), ciclo.getEntendimientoActualizadoEn())) {
+			throw new OptimisticLockingFailureException(
+					"La versión enviada para el entendimiento del ciclo " + cicloId + " no coincide con la actual.");
+		}
+		String narrativa = sinVacio(request.narrativaProceso());
+		String prueba = sinVacio(request.pruebaRecorrido());
+		if (Objects.equals(narrativa, ciclo.getNarrativaProceso()) && Objects.equals(prueba, ciclo.getPruebaRecorrido())) {
+			return CicloAuditoriaResponse.desde(ciclo);
+		}
+		ciclo.setNarrativaProceso(narrativa);
+		ciclo.setPruebaRecorrido(prueba);
+		// En microsegundos, que es lo que guarda Postgres: así la versión devuelta es la que el próximo PUT va a comparar.
+		ciclo.setEntendimientoActualizadoEn(OffsetDateTime.now().truncatedTo(ChronoUnit.MICROS));
+		cicloAuditoriaRepository.saveAndFlush(ciclo);
+		revisionRepository.findByFaseIdAndCicloId(faseId, cicloId).ifPresent(r -> {
+			revisionRepository.delete(r);
+			revisionRepository.flush();
+		});
+		return CicloAuditoriaResponse.desde(ciclo);
+	}
+
 	@Transactional
 	public FlujogramaCicloResponse aprobar(Long faseId, Long cicloId, RevisarFlujogramaRequest request) {
-		return revisar(faseId, cicloId, request.evidenciaIds(), EstadoFlujograma.APROBADO, null);
+		return revisar(faseId, cicloId, request.evidenciaIds(), request.entendimientoVersion(), EstadoFlujograma.APROBADO,
+				null);
 	}
 
 	@Transactional
@@ -100,16 +137,24 @@ public class FlujogramaRevisionService {
 		if (request.motivo() == null || request.motivo().isBlank()) {
 			throw new CampoInvalidoException("motivo", "escribe por qué se rechaza el flujograma");
 		}
-		return revisar(faseId, cicloId, request.evidenciaIds(), EstadoFlujograma.RECHAZADO, request.motivo().strip());
+		return revisar(faseId, cicloId, request.evidenciaIds(), request.entendimientoVersion(), EstadoFlujograma.RECHAZADO,
+				request.motivo().strip());
 	}
 
 	private FlujogramaCicloResponse revisar(
-			Long faseId, Long cicloId, List<Long> vistos, EstadoFlujograma estado, String motivo) {
+			Long faseId,
+			Long cicloId,
+			List<Long> vistos,
+			OffsetDateTime entendimientoVisto,
+			EstadoFlujograma estado,
+			String motivo) {
 		Fase fase = faseDeFlujogramas(faseId);
 		faseService.validarNoAprobada(faseId);
-		cicloAuditoriaRepository.findById(cicloId)
-				.filter(c -> c.getProyectoId().equals(fase.getProyectoId()))
-				.orElseThrow(() -> new CicloAuditoriaNoEncontradoException(cicloId));
+		CicloAuditoria delProyecto = cicloDelProyecto(fase, cicloId);
+		// V70: si el revisor dice qué entendimiento tiene a la vista y ya cambió, decide sobre otra cosa.
+		if (entendimientoVisto != null && !Objects.equals(entendimientoVisto, delProyecto.getEntendimientoActualizadoEn())) {
+			throw new FlujogramaDesactualizadoException();
+		}
 		CicloConFlujograma ciclo = flujogramas.de(fase).stream()
 				.filter(c -> c.cicloId().equals(cicloId))
 				.findFirst()
@@ -160,6 +205,16 @@ public class FlujogramaRevisionService {
 						fase.getProyectoId(),
 						fase.getId(),
 						revisor.getNombre() + " rechazó el flujograma de " + ciclo.cicloNombre() + " (3.2): " + motivo));
+	}
+
+	private CicloAuditoria cicloDelProyecto(Fase fase, Long cicloId) {
+		return cicloAuditoriaRepository.findById(cicloId)
+				.filter(c -> c.getProyectoId().equals(fase.getProyectoId()))
+				.orElseThrow(() -> new CicloAuditoriaNoEncontradoException(cicloId));
+	}
+
+	private static String sinVacio(String texto) {
+		return texto == null || texto.isBlank() ? null : texto.strip();
 	}
 
 	private Fase faseDeFlujogramas(Long faseId) {

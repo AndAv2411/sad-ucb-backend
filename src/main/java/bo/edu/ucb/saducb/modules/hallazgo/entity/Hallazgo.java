@@ -42,6 +42,15 @@ public class Hallazgo {
 	@Column(name = "recomendacion")
 	private String recomendacion;
 
+	/** V67: opcional. */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "impacto", length = 5)
+	private ImpactoHallazgo impacto;
+
+	/** V67: si el hallazgo es una debilidad de control interno. */
+	@Column(name = "debilidad_control_interno", nullable = false)
+	private boolean debilidadControlInterno;
+
 	/** La revisión (V64, P5): gerente, supervisor o socio lo aceptan o lo rechazan con motivo. */
 	@Enumerated(EnumType.STRING)
 	@Column(name = "estado", nullable = false, length = 10)

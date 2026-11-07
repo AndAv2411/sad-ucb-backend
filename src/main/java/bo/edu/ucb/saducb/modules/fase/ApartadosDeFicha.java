@@ -19,8 +19,10 @@ public final class ApartadosDeFicha {
 					"marcoNormativo",
 					"factoresEconomicosActuales",
 					"objetivosEstrategias",
+					"cumplimientoLeyes",
 					"competidores"),
-			"1.2", Set.of("actividadPrincipal", "estructuraPropiedad", "principalesClientes"),
+			"1.2", Set.of(
+					"actividadPrincipal", "estructuraPropiedad", "principalesClientes", "entornoTi", "partesRelacionadas"),
 			"2.1", Set.of("objetivoPrincipal", "objetivosEspecificos", "alcanceTrabajo", "enfoqueAuditoria", "equipo"));
 
 	public static boolean existe(String codigoSubFase, String clave) {

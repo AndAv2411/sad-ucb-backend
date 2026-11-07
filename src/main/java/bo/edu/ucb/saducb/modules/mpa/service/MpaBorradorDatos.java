@@ -34,9 +34,15 @@ public record MpaBorradorDatos(
 		List<ProcedimientoResponse> procedimientos,
 		long cantidadCuestionarios,
 		List<FlujogramaAnexo> flujogramas,
-		List<String> mapasCalorAnexo) {
+		List<String> mapasCalorAnexo,
+		/** V70: el entendimiento de los ciclos que lo tienen escrito en la 3.2, por nombre de ciclo. */
+		List<EntendimientoCiclo> entendimientos) {
 
 	/** Un flujograma subido (3.2), para listarlo en el anexo del MPA — el usuario pega/adjunta la imagen a mano. */
 	public record FlujogramaAnexo(String nombreArchivo, String cicloNombre) {
+	}
+
+	/** La narrativa del proceso y la prueba de recorrido de un ciclo (V70); cualquiera de las dos puede faltar. */
+	public record EntendimientoCiclo(String cicloNombre, String narrativaProceso, String pruebaRecorrido) {
 	}
 }

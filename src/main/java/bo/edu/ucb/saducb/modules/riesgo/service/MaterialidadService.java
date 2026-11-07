@@ -22,6 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MaterialidadService {
 
+	/** El umbral de errores claramente insignificantes (V68), en puntos porcentuales de la materialidad global. */
+	private static final BigDecimal INSIGNIFICANTE_MIN = BigDecimal.ONE;
+	private static final BigDecimal INSIGNIFICANTE_MAX = BigDecimal.valueOf(5);
+
 	private final MaterialidadRepository materialidadRepository;
 	private final MaterialidadEspecificaRepository especificaRepository;
 	private final FaseService faseService;
@@ -52,6 +56,9 @@ public class MaterialidadService {
 		validarDentroDelRango(
 				"porcentajeDesempeno", "% de desempeño", "rango de desempeño",
 				request.porcentajeDesempeno(), request.rangoDesempenoMin(), request.rangoDesempenoMax());
+		validarDentroDelRango(
+				"porcentajeInsignificante", "% del umbral de errores claramente insignificantes", "rango permitido",
+				request.porcentajeInsignificante(), INSIGNIFICANTE_MIN, INSIGNIFICANTE_MAX);
 
 		Materialidad m = materialidadRepository.findByFaseId(faseId).orElseGet(() -> {
 			Materialidad nueva = new Materialidad();
@@ -77,6 +84,8 @@ public class MaterialidadService {
 		m.setValorDesempenoRedondeado(request.valorDesempenoRedondeado());
 		m.setResultadoNormalizado(request.resultadoNormalizado());
 		m.setResultadoNormalizadoDesempeno(request.resultadoNormalizadoDesempeno());
+		m.setJustificacion(request.justificacion());
+		m.setPorcentajeInsignificante(request.porcentajeInsignificante());
 
 		// porcentajeSeleccionado/porcentajeDesempeno son fracciones (0.05 = 5%), pero rangoPieMin/Max
 		// están en puntos porcentuales (3.00 = 3%) tal cual aparecen en el Excel de referencia — por
@@ -86,6 +95,9 @@ public class MaterialidadService {
 		m.setMaterialidadCriterioMax(multiplicarPorcentajePuntos(request.valorBase(), request.rangoPieMax()));
 		m.setValorDesempenoCalculado(
 				multiplicar(baseDeDesempeno(request, m.getValorCalculado()), request.porcentajeDesempeno()));
+		// El umbral sale de la misma materialidad global que el desempeño: la redondeada si la hay.
+		m.setValorInsignificante(
+				multiplicar(baseDeDesempeno(request, m.getValorCalculado()), request.porcentajeInsignificante()));
 
 		m = materialidadRepository.saveAndFlush(m);
 		guardarEspecificas(m.getId(), request.materialidadesEspecificas());
@@ -225,6 +237,9 @@ public class MaterialidadService {
 				m.getValorDesempenoRedondeado(),
 				m.getResultadoNormalizado(),
 				m.getResultadoNormalizadoDesempeno(),
+				m.getJustificacion(),
+				m.getPorcentajeInsignificante(),
+				m.getValorInsignificante(),
 				m.getActualizadoEn());
 	}
 }

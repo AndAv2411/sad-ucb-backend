@@ -78,7 +78,14 @@ class MaterialidadServiceTest {
 				rangoMax == null ? null : bd(rangoMax), bd(porcentaje), redondeado == null ? null : bd(redondeado),
 				baseEspecifica == null ? null : bd(baseEspecifica), cuentas, null, null,
 				porcentajeDesempeno == null ? null : bd(porcentajeDesempeno),
-				desempenoRedondeado == null ? null : bd(desempenoRedondeado), null, null, version);
+				desempenoRedondeado == null ? null : bd(desempenoRedondeado), null, null, null, null, version);
+	}
+
+	/** Con el umbral de errores claramente insignificantes (V68) y su justificación. */
+	private static MaterialidadRequest conUmbral(String valorBase, String porcentaje, String redondeado, String insignificante) {
+		return new MaterialidadRequest(
+				false, "Ingresos", bd(valorBase), null, null, bd(porcentaje), redondeado == null ? null : bd(redondeado),
+				null, null, null, null, null, null, null, null, "Los ingresos son estables.", bd(insignificante), null);
 	}
 
 	@Test
@@ -156,6 +163,29 @@ class MaterialidadServiceTest {
 						OffsetDateTime.parse("2026-10-16T09:00:00Z"))))
 				.isInstanceOf(OptimisticLockingFailureException.class);
 		verify(repositorio, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void elUmbralSaleDeLaMaterialidadGlobalRedondeadaSiLaHay() {
+		MaterialidadResponse sinRedondeo = servicio.actualizar(FASE, conUmbral("1000000", "0.02", null, "0.05"));
+		assertThat(sinRedondeo.valorInsignificante()).as("5 % de 20.000").isEqualByComparingTo("1000.00");
+		assertThat(sinRedondeo.justificacion()).isEqualTo("Los ingresos son estables.");
+
+		MaterialidadResponse conRedondeo = servicio.actualizar(FASE, conUmbral("1000000", "0.02", "15000", "0.03"));
+		assertThat(conRedondeo.valorInsignificante()).as("3 % de 15.000").isEqualByComparingTo("450.00");
+	}
+
+	@Test
+	void elUmbralTieneQueEstarEntreUnoYCincoPorCiento() {
+		assertThatThrownBy(() -> servicio.actualizar(FASE, conUmbral("1000000", "0.02", null, "0.06")))
+				.isInstanceOf(CampoInvalidoException.class)
+				.hasMessageContaining("(6 %) tiene que estar dentro del rango permitido (1 % – 5 %).");
+		assertThatThrownBy(() -> servicio.actualizar(FASE, conUmbral("1000000", "0.02", null, "0.005")))
+				.isInstanceOf(CampoInvalidoException.class);
+		verify(repositorio, never()).saveAndFlush(any());
+
+		MaterialidadResponse borde = servicio.actualizar(FASE, conUmbral("1000000", "0.02", null, "0.01"));
+		assertThat(borde.valorInsignificante()).isEqualByComparingTo("200.00");
 	}
 
 	@Test
