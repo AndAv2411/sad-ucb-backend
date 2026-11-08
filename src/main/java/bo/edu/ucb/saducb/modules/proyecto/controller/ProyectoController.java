@@ -3,6 +3,7 @@ package bo.edu.ucb.saducb.modules.proyecto.controller;
 import bo.edu.ucb.saducb.modules.fase.dto.FaseIndiceResponse;
 import bo.edu.ucb.saducb.modules.fase.dto.RecordatorioResponse;
 import bo.edu.ucb.saducb.modules.fase.service.FaseService;
+import bo.edu.ucb.saducb.modules.proyecto.dto.DeclaracionIndependenciaRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRolRequest;
@@ -142,9 +143,28 @@ public class ProyectoController {
 
 	@GetMapping("/{id}/miembros")
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Listar miembros del proyecto")
-	public List<MiembroResponse> listarMiembros(@PathVariable Long id) {
-		return proyectoService.listarMiembros(id);
+	@Operation(
+			summary = "Listar miembros del proyecto",
+			description = "Con la declaración de independencia de cada uno (V71). El texto de la situación informada solo "
+					+ "va para el propio miembro, la dirección del proyecto y el administrador.")
+	public List<MiembroResponse> listarMiembros(
+			@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails principal) {
+		boolean esAdministrador = principal.getUsuario().getRolSistema() == RolSistema.ADMINISTRADOR;
+		return proyectoService.listarMiembros(id, principal.getUsuario().getId(), esAdministrador);
+	}
+
+	@PutMapping("/{id}/independencia")
+	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
+	@Operation(
+			summary = "Declarar la propia independencia en el proyecto (V71)",
+			description = "Cualquier miembro, por sí mismo (el administrador sin ser miembro no puede). Body {conSituacion, "
+					+ "situacion}: con conSituacion, la situación es obligatoria (400). Se puede volver a declarar; queda la "
+					+ "última. No condiciona ninguna firma.")
+	public MiembroResponse declararIndependencia(
+			@PathVariable Long id,
+			@Valid @RequestBody DeclaracionIndependenciaRequest request,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return proyectoService.declararIndependencia(id, principal.getUsuario().getId(), request);
 	}
 
 	@PostMapping("/{id}/miembros")

@@ -24,12 +24,17 @@ import bo.edu.ucb.saducb.modules.evidencia.repository.EvidenciaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.proyecto.entity.ProyectoMiembro;
+import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
 import bo.edu.ucb.saducb.modules.programa.service.ProcedimientoService;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadEspecificaRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -57,6 +62,8 @@ public class MpaBorradorService {
 	private final RiesgoRepository riesgoRepository;
 	private final EvidenciaRepository evidenciaRepository;
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
+	private final ProyectoMiembroRepository proyectoMiembroRepository;
+	private final UsuarioRepository usuarioRepository;
 	private final MpaBorradorGenerator mpaBorradorGenerator;
 
 	public MpaBorradorService(
@@ -77,6 +84,8 @@ public class MpaBorradorService {
 			AsuntoClaveService asuntoClaveService,
 			EvidenciaRepository evidenciaRepository,
 			CicloAuditoriaRepository cicloAuditoriaRepository,
+			ProyectoMiembroRepository proyectoMiembroRepository,
+			UsuarioRepository usuarioRepository,
 			MpaBorradorGenerator mpaBorradorGenerator) {
 		this.faseRepository = faseRepository;
 		this.proyectoRepository = proyectoRepository;
@@ -95,6 +104,8 @@ public class MpaBorradorService {
 		this.asuntoClaveService = asuntoClaveService;
 		this.evidenciaRepository = evidenciaRepository;
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
+		this.proyectoMiembroRepository = proyectoMiembroRepository;
+		this.usuarioRepository = usuarioRepository;
 		this.mpaBorradorGenerator = mpaBorradorGenerator;
 	}
 
@@ -163,6 +174,20 @@ public class MpaBorradorService {
 				.map(Evidencia::getNombreArchivo)
 				.toList();
 
+		// V71: la declaración de independencia de cada miembro del proyecto, por nombre.
+		List<ProyectoMiembro> miembros = proyectoMiembroRepository.findByProyectoId(proyectoId);
+		Map<Long, String> nombrePorUsuario = usuarioRepository
+				.findAllById(miembros.stream().map(ProyectoMiembro::getUsuarioId).toList()).stream()
+				.collect(Collectors.toMap(Usuario::getId, Usuario::getNombre));
+		List<MpaBorradorDatos.IndependenciaMiembro> independencia = miembros.stream()
+				.map(m -> new MpaBorradorDatos.IndependenciaMiembro(
+						nombrePorUsuario.getOrDefault(m.getUsuarioId(), ""),
+						m.getRol().name(),
+						m.getIndependenciaDeclaradaEn() != null,
+						m.getIndependenciaSituacion()))
+				.sorted(Comparator.comparing(MpaBorradorDatos.IndependenciaMiembro::nombre))
+				.toList();
+
 		MpaBorradorDatos datos = new MpaBorradorDatos(
 				proyecto,
 				entornoExterno,
@@ -181,7 +206,8 @@ public class MpaBorradorService {
 				cantidadCuestionarios,
 				flujogramas,
 				mapasCalorAnexo,
-				entendimientos);
+				entendimientos,
+				independencia);
 		return mpaBorradorGenerator.generar(datos);
 	}
 

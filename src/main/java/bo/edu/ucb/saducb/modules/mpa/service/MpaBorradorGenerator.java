@@ -323,6 +323,23 @@ public class MpaBorradorGenerator {
 			}
 		}
 		placeholder(doc, "Verificar que el equipo listado siga vigente antes de enviar la versión final.");
+
+		// V71 (NIA 220): lo que declaró cada miembro del proyecto en el sistema.
+		if (!datos.independencia().isEmpty()) {
+			subseccion(doc, "Independencia del equipo");
+			XWPFTable tabla = tablaConEncabezado(doc, new int[] {32, 18, 50}, "Miembro", "Rol", "Declaración");
+			for (MpaBorradorDatos.IndependenciaMiembro m : datos.independencia()) {
+				String declaracion = !m.declarada()
+						? "(pendiente)"
+						: m.situacion() == null ? "Sin situaciones que afecten su independencia" : "Informó: " + m.situacion();
+				fila(tabla, m.nombre(), rolEnPalabras(m.rol()), declaracion);
+			}
+		}
+	}
+
+	/** «SOCIO» → «Socio», como se lee en la pantalla. */
+	private static String rolEnPalabras(String rol) {
+		return rol.isEmpty() ? rol : rol.charAt(0) + rol.substring(1).toLowerCase(BOLIVIA);
 	}
 
 	private void presupuestoYRecursos(XWPFDocument doc, MpaBorradorDatos datos) {

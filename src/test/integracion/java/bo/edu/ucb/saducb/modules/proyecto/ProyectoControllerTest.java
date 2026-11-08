@@ -1227,4 +1227,80 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.content.length()").value(1))
 				.andExpect(jsonPath("$.content[0].id").value(propioId));
 	}
+
+	/**
+	 * V71: cada miembro declara su independencia por sí mismo. Pendiente al entrar; con una situación, el texto es
+	 * obligatorio y solo lo ven el propio miembro, la dirección y el administrador; el administrador sin ser miembro no
+	 * declara; queda en la bitácora del proyecto, sin el texto.
+	 */
+	@Test
+	void cadaMiembroDeclaraSuIndependenciaYLaSituacionSoloLaVeLaDireccion() throws Exception {
+		Usuario gerente = crearUsuario(RolSistema.USUARIO);
+		Usuario senior = crearUsuario(RolSistema.USUARIO);
+		Usuario junior = crearUsuario(RolSistema.USUARIO);
+		String tokenGerente = token(gerente.getEmail());
+		String tokenSenior = token(senior.getEmail());
+		String tokenJunior = token(junior.getEmail());
+		Long proyectoId = crearProyecto(tokenGerente, "GERENTE", "[]");
+		for (Usuario u : List.of(senior, junior)) {
+			mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+							.header("Authorization", "Bearer " + tokenGerente)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(u.getId(), u == senior ? "SENIOR" : "JUNIOR")))
+					.andExpect(status().isCreated());
+		}
+		String independencia = "/api/v1/proyectos/" + proyectoId + "/independencia";
+		String miembros = "/api/v1/proyectos/" + proyectoId + "/miembros";
+
+		// Al entrar, pendiente.
+		mockMvc.perform(get(miembros).header("Authorization", "Bearer " + tokenGerente))
+				.andExpect(jsonPath("$[?(@.usuarioId == %d)].independenciaDeclaradaEn".formatted(senior.getId())).value(
+						org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+
+		// Con situación, el texto es obligatorio.
+		mockMvc.perform(put(independencia).header("Authorization", "Bearer " + tokenSenior)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"conSituacion\":true,\"situacion\":\"  \"}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(put(independencia).header("Authorization", "Bearer " + tokenSenior)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"conSituacion\":true,\"situacion\":\"  Mi hermano es contador de la entidad  \"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.independenciaConSituacion").value(true))
+				.andExpect(jsonPath("$.independenciaSituacion").value("Mi hermano es contador de la entidad"));
+		mockMvc.perform(put(independencia).header("Authorization", "Bearer " + tokenJunior)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"conSituacion\":false,\"situacion\":\"ignorado\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.independenciaConSituacion").value(false))
+				.andExpect(jsonPath("$.independenciaSituacion").doesNotExist());
+
+		// El gerente ve el texto; el junior solo que hay una situación.
+		String deSenior = "$[?(@.usuarioId == %d)]".formatted(senior.getId());
+		mockMvc.perform(get(miembros).header("Authorization", "Bearer " + tokenGerente))
+				.andExpect(jsonPath(deSenior + ".independenciaSituacion")
+						.value(org.hamcrest.Matchers.contains("Mi hermano es contador de la entidad")));
+		mockMvc.perform(get(miembros).header("Authorization", "Bearer " + tokenJunior))
+				.andExpect(jsonPath(deSenior + ".independenciaConSituacion").value(org.hamcrest.Matchers.contains(true)))
+				.andExpect(jsonPath(deSenior + ".independenciaSituacion")
+						.value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+
+		// El administrador lee todo, pero no declara por nadie; quien no es del proyecto, tampoco.
+		String tokenAdmin = token(crearUsuario(RolSistema.ADMINISTRADOR).getEmail());
+		mockMvc.perform(get(miembros).header("Authorization", "Bearer " + tokenAdmin))
+				.andExpect(jsonPath(deSenior + ".independenciaSituacion")
+						.value(org.hamcrest.Matchers.contains("Mi hermano es contador de la entidad")));
+		mockMvc.perform(put(independencia).header("Authorization", "Bearer " + tokenAdmin)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"conSituacion\":false}"))
+				.andExpect(status().isForbidden());
+		String tokenAjeno = token(crearUsuario(RolSistema.USUARIO).getEmail());
+		mockMvc.perform(put(independencia).header("Authorization", "Bearer " + tokenAjeno)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"conSituacion\":false}"))
+				.andExpect(status().isForbidden());
+
+		// En la bitácora del proyecto, sin el texto de la situación.
+		mockMvc.perform(get("/api/v1/proyectos/" + proyectoId + "/actividad").header("Authorization", "Bearer " + tokenGerente))
+				.andExpect(status().isOk())
+				.andExpect(content -> assertThat(content.getResponse().getContentAsString())
+						.contains("INDEPENDENCIA_DECLARADA")
+						.doesNotContain("Mi hermano es contador"));
+	}
 }

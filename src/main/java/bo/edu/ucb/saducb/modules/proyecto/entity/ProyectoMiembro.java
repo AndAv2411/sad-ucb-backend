@@ -35,6 +35,14 @@ public class ProyectoMiembro {
 	@Column(name = "rol", nullable = false, length = 20)
 	private RolProyecto rol;
 
+	/** V71: cuándo declaró su independencia respecto de la entidad auditada; {@code null}, pendiente. */
+	@Column(name = "independencia_declarada_en")
+	private OffsetDateTime independenciaDeclaradaEn;
+
+	/** V71: la situación que informó al declarar, si la hay. */
+	@Column(name = "independencia_situacion")
+	private String independenciaSituacion;
+
 	@Column(name = "creado_en", nullable = false, updatable = false)
 	private OffsetDateTime creadoEn;
 

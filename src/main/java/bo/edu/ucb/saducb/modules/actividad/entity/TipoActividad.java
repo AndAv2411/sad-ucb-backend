@@ -57,6 +57,8 @@ public enum TipoActividad {
 	MIEMBRO_AGREGADO(GrupoActividad.EQUIPO),
 	MIEMBRO_ROL_CAMBIADO(GrupoActividad.EQUIPO),
 	MIEMBRO_QUITADO(GrupoActividad.EQUIPO),
+	/** V71: un miembro declaró su independencia; el detalle dice si informó una situación (no el texto). */
+	INDEPENDENCIA_DECLARADA(GrupoActividad.EQUIPO),
 	INVITACION_ENVIADA(GrupoActividad.EQUIPO),
 	/** La escribe el invitado: {@code rol}. */
 	INVITACION_ACEPTADA(GrupoActividad.EQUIPO),

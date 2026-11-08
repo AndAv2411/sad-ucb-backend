@@ -125,7 +125,7 @@ class SistemaControllerTest {
 				.andExpect(jsonPath("$.backend.estado").value("FUNCIONANDO"))
 				.andExpect(jsonPath("$.backend.datos", hasKey("Versión")))
 				.andExpect(jsonPath("$.baseDeDatos.estado").value("FUNCIONANDO"))
-				.andExpect(jsonPath("$.baseDeDatos.datos['Última migración']").value("V70"))
+				.andExpect(jsonPath("$.baseDeDatos.datos['Última migración']").value("V71"))
 				.andExpect(jsonPath("$.ia.estado").value("FUNCIONANDO"))
 				.andExpect(jsonPath("$.errores24h", hasKey("BACKEND")))
 				.andExpect(jsonPath("$.errores24h", hasKey("FRONTEND")))

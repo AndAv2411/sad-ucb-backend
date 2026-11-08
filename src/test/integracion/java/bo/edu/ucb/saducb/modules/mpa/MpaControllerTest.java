@@ -219,6 +219,8 @@ class MpaControllerTest {
 		assertThat(texto).contains("NIIF para las PYMES; auditoria bajo NIA");
 		assertThat(texto).contains(nombreUnicoEquipo);
 		assertThat(texto).contains("Bs 15.000,00");
+		// V71: la independencia de cada miembro; nadie la declaró todavía.
+		assertThat(texto).contains("Independencia del equipo").contains("(pendiente)");
 		// V69: los tres apartados nuevos de la fase 1.
 		assertThat(texto).contains("Declara impuestos a tiempo; un juicio laboral abierto")
 				.contains("ERP local sin interfaz contable")

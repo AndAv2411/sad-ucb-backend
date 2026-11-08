@@ -23,6 +23,7 @@ import bo.edu.ucb.saducb.modules.fase.dto.FaseResumenResponse;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.fase.repository.FaseRepository;
+import bo.edu.ucb.saducb.modules.proyecto.dto.DeclaracionIndependenciaRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroRequest;
 import bo.edu.ucb.saducb.modules.proyecto.dto.MiembroResponse;
 import bo.edu.ucb.saducb.modules.proyecto.dto.ProyectoCreateRequest;
@@ -39,6 +40,7 @@ import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import bo.edu.ucb.saducb.security.ProyectoMembresiaCache;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,18 +199,46 @@ public class ProyectoService {
 		// registrado en el `detalle` JSON del log (capturado desde el parámetro `id` del método).
 	}
 
-	public List<MiembroResponse> listarMiembros(Long proyectoId) {
+	/**
+	 * El equipo. La situación que alguien informó al declarar su independencia (V71) la ven el propio miembro, la
+	 * dirección del proyecto y el administrador; los demás solo ven que hay una.
+	 */
+	public List<MiembroResponse> listarMiembros(Long proyectoId, Long solicitanteId, boolean esAdministrador) {
 		List<ProyectoMiembro> miembros = proyectoMiembroRepository.findByProyectoId(proyectoId);
 		Map<Long, Usuario> usuariosPorId = usuarioRepository
 				.findAllById(miembros.stream().map(ProyectoMiembro::getUsuarioId).toList())
 				.stream()
 				.collect(Collectors.toMap(Usuario::getId, Function.identity()));
+		boolean direccion = esAdministrador || miembros.stream()
+				.anyMatch(m -> m.getUsuarioId().equals(solicitanteId) && m.getRol().esDireccion());
 		return miembros.stream()
 				.map(m -> {
 					Usuario usuario = usuariosPorId.get(m.getUsuarioId());
-					return MiembroResponse.desde(m, usuario.getNombre(), usuario.getEmail());
+					boolean verSituacion = direccion || m.getUsuarioId().equals(solicitanteId);
+					return MiembroResponse.desde(m, usuario.getNombre(), usuario.getEmail(), verSituacion);
 				})
 				.toList();
+	}
+
+	/**
+	 * Quien la manda declara su independencia respecto de la entidad auditada en este proyecto (V71; NIA 220). Puede
+	 * volver a declararla si su situación cambia: queda la última. No condiciona ninguna firma.
+	 */
+	@Transactional
+	public MiembroResponse declararIndependencia(Long proyectoId, Long usuarioId, DeclaracionIndependenciaRequest request) {
+		ProyectoMiembro miembro = proyectoMiembroRepository
+				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
+				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
+		String situacion = request.situacion() == null ? "" : request.situacion().strip();
+		if (request.conSituacion() && situacion.isEmpty()) {
+			throw new CampoInvalidoException("situacion", "describe la situación que podría afectar tu independencia");
+		}
+		miembro.setIndependenciaDeclaradaEn(OffsetDateTime.now());
+		miembro.setIndependenciaSituacion(request.conSituacion() ? situacion : null);
+		registrarMiembro(proyectoId, TipoActividad.INDEPENDENCIA_DECLARADA, usuarioId,
+				"conSituacion", request.conSituacion());
+		Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow();
+		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail(), true);
 	}
 
 	@Transactional
@@ -224,7 +254,8 @@ public class ProyectoService {
 		Usuario usuario = usuarioRepository.findById(request.usuarioId()).orElseThrow();
 		actividadService.registrar(proyectoId, null, TipoActividad.MIEMBRO_AGREGADO,
 				"nombre", usuario.getNombre(), "rol", request.rol().name());
-		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
+		// Recién agregado no declaró nada todavía: no hay situación que mostrar.
+		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail(), false);
 	}
 
 	@Transactional
@@ -243,7 +274,8 @@ public class ProyectoService {
 		}
 		proyectoMembresiaCache.invalidar(proyectoId, usuarioId);
 		Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow();
-		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail());
+		// Cambiar roles es de la dirección, que ve la situación.
+		return MiembroResponse.desde(miembro, usuario.getNombre(), usuario.getEmail(), true);
 	}
 
 	@Transactional

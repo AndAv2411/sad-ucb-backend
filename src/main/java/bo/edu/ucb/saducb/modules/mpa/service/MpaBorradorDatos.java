@@ -36,7 +36,9 @@ public record MpaBorradorDatos(
 		List<FlujogramaAnexo> flujogramas,
 		List<String> mapasCalorAnexo,
 		/** V70: el entendimiento de los ciclos que lo tienen escrito en la 3.2, por nombre de ciclo. */
-		List<EntendimientoCiclo> entendimientos) {
+		List<EntendimientoCiclo> entendimientos,
+		/** V71: la declaración de independencia de cada miembro del proyecto, por nombre. */
+		List<IndependenciaMiembro> independencia) {
 
 	/** Un flujograma subido (3.2), para listarlo en el anexo del MPA — el usuario pega/adjunta la imagen a mano. */
 	public record FlujogramaAnexo(String nombreArchivo, String cicloNombre) {
@@ -44,5 +46,9 @@ public record MpaBorradorDatos(
 
 	/** La narrativa del proceso y la prueba de recorrido de un ciclo (V70); cualquiera de las dos puede faltar. */
 	public record EntendimientoCiclo(String cicloNombre, String narrativaProceso, String pruebaRecorrido) {
+	}
+
+	/** La declaración de independencia de un miembro (V71); {@code situacion}, si la informó. */
+	public record IndependenciaMiembro(String nombre, String rol, boolean declarada, String situacion) {
 	}
 }
