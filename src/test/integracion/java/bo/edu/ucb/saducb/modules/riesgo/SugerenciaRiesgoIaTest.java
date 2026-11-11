@@ -217,6 +217,80 @@ class SugerenciaRiesgoIaTest {
 		assertThat((String) JsonPath.read(enviado, "$.contexto.observaciones[0].subfase")).startsWith("1.2 ");
 	}
 
+	// 2026-11-11: también llegan los apartados nuevos del perfil (NIA 250, TI y partes relacionadas, V69), los factores
+	// de fraude presentes con la conclusión (V72), el entendimiento de los ciclos (V70) y el impacto y la debilidad de
+	// control de los hallazgos (V67). Todo enmascarado, y cada fuente nombrada en la pantalla.
+	@Test
+	void tambienLeeFraudeEntendimientoDeCiclosYLosApartadosNuevosDelPerfil() throws Exception {
+		Escenario e = armarEscenario();
+		String bearer = "Bearer " + e.token();
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("1.1") + "/entorno-externo")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"cumplimientoLeyes\":\"Embotelladora Andina tiene un juicio laboral abierto\",\"competidores\":[]}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("1.2") + "/naturaleza-entidad")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"entornoTi":"ERP local sin interfaz contable",\
+								"partesRelacionadas":"Compras a una empresa de Rosario Quispe Mamani"}"""))
+				.andExpect(status().isOk());
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("4.3") + "/fraude")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"respuestas":[{"codigo":"O7","respuesta":"SI","observacion":"Embotelladora Andina cobra en efectivo"},\
+								{"codigo":"A5","respuesta":"NO"}],"conclusion":"Riesgo de fraude bajo, con foco en el efectivo"}"""))
+				.andExpect(status().isOk());
+		String ciclo = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Ventas\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Long cicloId = ((Number) JsonPath.read(ciclo, "$.id")).longValue();
+		mockMvc.perform(put("/api/v1/fases/" + e.fase("3.2") + "/flujogramas/" + cicloId + "/entendimiento")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"narrativaProceso":"El vendedor de Embotelladora Andina factura y caja cobra",\
+								"pruebaRecorrido":"Factura 1520 sin firma de recepción"}"""))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/hallazgos")
+						.header("Authorization", bearer)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"condicion":"Despachos sin orden firmada","impacto":"ALTO","debilidadControlInterno":true}"""))
+				.andExpect(status().isCreated());
+
+		sugerir(e)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.fuentesConsultadas[?(@ == '1 factor de riesgo de fraude de 4.3')]").exists())
+				.andExpect(jsonPath("$.fuentesConsultadas[?(@ == 'Entendimiento de 1 ciclo de 3.2')]").exists());
+
+		String enviado = IA.peticiones("/ia/sugerir-riesgos").getFirst().cuerpoComoTexto();
+		assertThat(enviado).doesNotContainIgnoringCase("Andina").doesNotContain("Quispe");
+		assertThat((String) JsonPath.read(enviado, "$.perfil_entidad.cumplimiento_leyes"))
+				.isEqualTo("ENTIDAD_01 tiene un juicio laboral abierto");
+		assertThat((String) JsonPath.read(enviado, "$.perfil_entidad.entorno_ti")).isEqualTo("ERP local sin interfaz contable");
+		assertThat((String) JsonPath.read(enviado, "$.perfil_entidad.partes_relacionadas"))
+				.isEqualTo("Compras a una empresa de PERSONA_01");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.fraude.presentes[0].grupo")).isEqualTo("Oportunidades");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.fraude.presentes[0].factor"))
+				.isEqualTo("La entidad maneja montos importantes de efectivo o bienes de valor fáciles de sustraer.");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.fraude.presentes[0].observacion"))
+				.isEqualTo("ENTIDAD_01 cobra en efectivo");
+		assertThat((List<?>) JsonPath.read(enviado, "$.contexto.fraude.presentes")).hasSize(1);
+		assertThat((String) JsonPath.read(enviado, "$.contexto.fraude.conclusion"))
+				.isEqualTo("Riesgo de fraude bajo, con foco en el efectivo");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.entendimiento_ciclos[0].ciclo")).isEqualTo("Ventas");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.entendimiento_ciclos[0].narrativa_proceso"))
+				.isEqualTo("El vendedor de ENTIDAD_01 factura y caja cobra");
+		assertThat((String) JsonPath.read(enviado, "$.contexto.hallazgos[0]"))
+				.isEqualTo("Condición: Despachos sin orden firmada; impacto alto; revela una debilidad de control interno");
+	}
+
 	// V60: los documentos limitados a otros usos de la IA (la guía de asuntos clave, por ejemplo) no se consultan.
 	@Test
 	void noConsultaLosDocumentosLimitadosAOtrosUsos() throws Exception {

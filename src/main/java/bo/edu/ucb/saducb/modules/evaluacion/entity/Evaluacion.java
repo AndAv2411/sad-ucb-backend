@@ -34,6 +34,19 @@ public class Evaluacion {
 	@Column(name = "nota", precision = 5, scale = 2)
 	private BigDecimal nota;
 
+	/** V73: los cuatro criterios de la rúbrica, de 0 a 25; null en una evaluación con la nota directa. */
+	@Column(name = "puntaje_conocimiento", precision = 4, scale = 2)
+	private BigDecimal puntajeConocimiento;
+
+	@Column(name = "puntaje_papeles", precision = 4, scale = 2)
+	private BigDecimal puntajePapeles;
+
+	@Column(name = "puntaje_equipo", precision = 4, scale = 2)
+	private BigDecimal puntajeEquipo;
+
+	@Column(name = "puntaje_plazos", precision = 4, scale = 2)
+	private BigDecimal puntajePlazos;
+
 	@Column(name = "comentario")
 	private String comentario;
 

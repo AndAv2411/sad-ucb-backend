@@ -454,6 +454,8 @@ public class MpaBorradorGenerator {
 					.toList());
 		}
 
+		factoresDeFraude(doc, datos.fraude());
+
 		mapasDeCalor(doc, riesgos);
 
 		// Las imágenes que el equipo haya subido aparte siguen listadas, para adjuntarlas a mano. Sin ninguna, el
@@ -464,6 +466,34 @@ public class MpaBorradorGenerator {
 			for (String nombreArchivo : datos.mapasCalorAnexo()) {
 				placeholder(doc, "☐ " + nombreArchivo);
 			}
+		}
+	}
+
+	/**
+	 * Los factores de riesgo de fraude de la NIA 240 (V72): solo los marcados «Sí», agrupados como en la norma, con la
+	 * observación del equipo, y la conclusión. Sin evaluación guardada, la sección no se imprime.
+	 */
+	private void factoresDeFraude(XWPFDocument doc, MpaBorradorDatos.Fraude fraude) {
+		if (fraude == null) {
+			return;
+		}
+		subseccion(doc, "Factores de riesgo de fraude (NIA 240)");
+		if (fraude.presentes().isEmpty()) {
+			parrafo(doc, "El equipo no identificó factores de riesgo de fraude presentes en la entidad.");
+		} else {
+			parrafo(doc, "Factores de riesgo de fraude que el equipo identificó como presentes en la entidad:");
+			String grupoActual = null;
+			for (MpaBorradorDatos.FactorPresente f : fraude.presentes()) {
+				if (!f.grupo().equals(grupoActual)) {
+					grupoActual = f.grupo();
+					XWPFParagraph p = doc.createParagraph();
+					etiqueta(p, grupoActual);
+				}
+				vineta(doc, f.observacion() == null ? f.texto() : f.texto() + " Observación: " + f.observacion());
+			}
+		}
+		if (fraude.conclusion() != null) {
+			campo(doc, "Conclusión sobre el riesgo de fraude", fraude.conclusion());
 		}
 	}
 

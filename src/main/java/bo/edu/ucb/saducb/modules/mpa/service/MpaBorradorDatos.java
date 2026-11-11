@@ -38,7 +38,9 @@ public record MpaBorradorDatos(
 		/** V70: el entendimiento de los ciclos que lo tienen escrito en la 3.2, por nombre de ciclo. */
 		List<EntendimientoCiclo> entendimientos,
 		/** V71: la declaración de independencia de cada miembro del proyecto, por nombre. */
-		List<IndependenciaMiembro> independencia) {
+		List<IndependenciaMiembro> independencia,
+		/** V72: los factores de riesgo de fraude marcados «Sí» en la 4.3 y la conclusión; null si nunca se guardó. */
+		Fraude fraude) {
 
 	/** Un flujograma subido (3.2), para listarlo en el anexo del MPA — el usuario pega/adjunta la imagen a mano. */
 	public record FlujogramaAnexo(String nombreArchivo, String cicloNombre) {
@@ -50,5 +52,13 @@ public record MpaBorradorDatos(
 
 	/** La declaración de independencia de un miembro (V71); {@code situacion}, si la informó. */
 	public record IndependenciaMiembro(String nombre, String rol, boolean declarada, String situacion) {
+	}
+
+	/** Un factor de riesgo de fraude presente (V72): su grupo de la NIA 240, su texto y la observación del equipo. */
+	public record FactorPresente(String grupo, String texto, String observacion) {
+	}
+
+	/** La evaluación de los factores de riesgo de fraude de la 4.3 (V72). */
+	public record Fraude(List<FactorPresente> presentes, String conclusion) {
 	}
 }

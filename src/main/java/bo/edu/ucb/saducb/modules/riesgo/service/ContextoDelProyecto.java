@@ -4,6 +4,8 @@ import bo.edu.ucb.saducb.modules.alcance.entity.AlcanceObjetivo;
 import bo.edu.ucb.saducb.modules.alcance.repository.AlcanceObjetivoRepository;
 import bo.edu.ucb.saducb.modules.asunto.entity.AsuntoClave;
 import bo.edu.ucb.saducb.modules.asunto.repository.AsuntoClaveRepository;
+import bo.edu.ucb.saducb.modules.ciclo.entity.CicloAuditoria;
+import bo.edu.ucb.saducb.modules.ciclo.repository.CicloAuditoriaRepository;
 import bo.edu.ucb.saducb.modules.fase.entity.EstadoFase;
 import bo.edu.ucb.saducb.modules.fase.entity.Fase;
 import bo.edu.ucb.saducb.modules.hallazgo.entity.EstadoHallazgo;
@@ -13,6 +15,7 @@ import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
+import bo.edu.ucb.saducb.modules.riesgo.dto.EvaluacionFraudeResponse;
 import bo.edu.ucb.saducb.modules.riesgo.entity.Materialidad;
 import bo.edu.ucb.saducb.modules.riesgo.entity.MaterialidadEspecifica;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadEspecificaRepository;
@@ -38,7 +41,13 @@ import org.springframework.stereotype.Component;
  *   <li><b>Muestreo (4.2)</b>, solo para los procedimientos de 5.3: la prueba que ya está diseñada.
  *   <li><b>Asuntos clave (5.1)</b>, también solo para los procedimientos (2026-10-08): lo que más atención pide del
  *       encargo, y lo que el equipo ya dijo que hará el auditor.
+ *   <li><b>Factores de riesgo de fraude (4.3, V72)</b>, desde el 2026-11-11: los presentes, con su observación, y la
+ *       conclusión del equipo. La NIA 240 pide considerarlos al valorar los riesgos y al diseñar las respuestas.
+ *   <li><b>Entendimiento de los ciclos (3.2, V70)</b>, desde el 2026-11-11: cómo funciona cada proceso y lo que mostró
+ *       la prueba de recorrido.
  * </ul>
+ *
+ * <p>Los hallazgos llevan, desde el 2026-11-11, su impacto y si revelan una debilidad de control interno (V67).
  *
  * <p>Todo el texto pasa por el {@link Enmascarador}. Los montos van tal cual: no identifican a nadie, y sin ellos la
  * materialidad no le dice nada al modelo. Los topes de largo los pone el servicio de IA, que es el que sabe cuánto
@@ -63,6 +72,8 @@ public class ContextoDelProyecto {
 	private final MuestreoRepository muestreoRepository;
 	private final MuestreoElementoRepository muestreoElementoRepository;
 	private final AsuntoClaveRepository asuntoClaveRepository;
+	private final CicloAuditoriaRepository cicloAuditoriaRepository;
+	private final EvaluacionFraudeService evaluacionFraudeService;
 
 	public ContextoDelProyecto(
 			MaterialidadRepository materialidadRepository,
@@ -71,7 +82,9 @@ public class ContextoDelProyecto {
 			HallazgoRepository hallazgoRepository,
 			MuestreoRepository muestreoRepository,
 			MuestreoElementoRepository muestreoElementoRepository,
-			AsuntoClaveRepository asuntoClaveRepository) {
+			AsuntoClaveRepository asuntoClaveRepository,
+			CicloAuditoriaRepository cicloAuditoriaRepository,
+			EvaluacionFraudeService evaluacionFraudeService) {
 		this.materialidadRepository = materialidadRepository;
 		this.materialidadEspecificaRepository = materialidadEspecificaRepository;
 		this.alcanceObjetivoRepository = alcanceObjetivoRepository;
@@ -79,6 +92,8 @@ public class ContextoDelProyecto {
 		this.muestreoRepository = muestreoRepository;
 		this.muestreoElementoRepository = muestreoElementoRepository;
 		this.asuntoClaveRepository = asuntoClaveRepository;
+		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
+		this.evaluacionFraudeService = evaluacionFraudeService;
 	}
 
 	public Contexto armar(Proyecto proyecto, List<Fase> fases, Enmascarador enmascarador, boolean paraProcedimientos) {
@@ -91,6 +106,8 @@ public class ContextoDelProyecto {
 		alcance(faseIdPorCodigo.get("2.1"), enmascarador, datos, fuentes);
 		hallazgos(proyecto.getId(), enmascarador, datos, fuentes);
 		observaciones(fases, enmascarador, datos, fuentes);
+		fraude(faseIdPorCodigo.get("4.3"), enmascarador, datos, fuentes);
+		entendimientoCiclos(proyecto.getId(), enmascarador, datos, fuentes);
 		if (paraProcedimientos) {
 			muestreo(faseIdPorCodigo.get("4.2"), enmascarador, datos, fuentes);
 			asuntosClave(faseIdPorCodigo.get("5.1"), enmascarador, datos, fuentes);
@@ -186,6 +203,55 @@ public class ContextoDelProyecto {
 		}
 	}
 
+	/**
+	 * Los factores de riesgo de fraude presentes en la 4.3 (V72), con su grupo de la NIA 240 y la observación, y la
+	 * conclusión. Sin evaluación guardada, o sin factores presentes ni conclusión, no va nada.
+	 */
+	private void fraude(Long faseId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
+		if (faseId == null) {
+			return;
+		}
+		EvaluacionFraudeResponse evaluacion = evaluacionFraudeService.obtener(faseId);
+		List<EvaluacionFraudeResponse.Factor> presentes = evaluacionFraudeService.presentes(faseId);
+		if (evaluacion.version() == null || (presentes.isEmpty() && vacio(evaluacion.conclusion()))) {
+			return;
+		}
+		List<Map<String, Object>> lista = new ArrayList<>();
+		for (EvaluacionFraudeResponse.Factor f : presentes) {
+			Map<String, Object> factor = new LinkedHashMap<>();
+			factor.put("grupo", f.grupoNombre());
+			factor.put("factor", f.texto());
+			factor.put("observacion", e.enmascarar(f.observacion()));
+			lista.add(factor);
+		}
+		Map<String, Object> fraude = new LinkedHashMap<>();
+		fraude.put("presentes", lista);
+		fraude.put("conclusion", e.enmascarar(evaluacion.conclusion()));
+		datos.put("fraude", fraude);
+		fuentes.add(presentes.size() == 1
+				? "1 factor de riesgo de fraude de 4.3"
+				: presentes.size() + " factores de riesgo de fraude de 4.3");
+	}
+
+	/** El entendimiento de cada ciclo de la 3.2 (V70): solo los ciclos que tienen algo escrito. */
+	private void entendimientoCiclos(Long proyectoId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
+		List<Map<String, Object>> lista = new ArrayList<>();
+		for (CicloAuditoria c : cicloAuditoriaRepository.findByProyectoIdOrderByNombreAsc(proyectoId)) {
+			if (vacio(c.getNarrativaProceso()) && vacio(c.getPruebaRecorrido())) {
+				continue;
+			}
+			Map<String, Object> ciclo = new LinkedHashMap<>();
+			ciclo.put("ciclo", e.enmascarar(c.getNombre()));
+			ciclo.put("narrativa_proceso", e.enmascarar(c.getNarrativaProceso()));
+			ciclo.put("prueba_recorrido", e.enmascarar(c.getPruebaRecorrido()));
+			lista.add(ciclo);
+		}
+		if (!lista.isEmpty()) {
+			datos.put("entendimiento_ciclos", lista);
+			fuentes.add(lista.size() == 1 ? "Entendimiento de 1 ciclo de 3.2" : "Entendimiento de " + lista.size() + " ciclos de 3.2");
+		}
+	}
+
 	/** Los asuntos clave de la 5.1 (V53), con lo que ya está escrito de cada uno. */
 	private void asuntosClave(Long faseId, Enmascarador e, Map<String, Object> datos, List<String> fuentes) {
 		List<AsuntoClave> asuntos = faseId == null ? List.of() : asuntoClaveRepository.findByFaseIdOrderByCreadoEnAscIdAsc(faseId);
@@ -235,13 +301,22 @@ public class ContextoDelProyecto {
 				: muestreos.size() + " muestreos de 4.2");
 	}
 
-	/** "Condición: …; criterio: …; causa: …; efecto: …", solo con lo que está escrito. */
+	/**
+	 * "Condición: …; criterio: …; causa: …; efecto: …", solo con lo que está escrito; desde el 2026-11-11, con el impacto
+	 * y la marca de debilidad de control interno (V67) si las tiene.
+	 */
 	static String resumen(Hallazgo h) {
 		StringJoiner partes = new StringJoiner("; ");
 		agregar(partes, "Condición", h.getCondicion());
 		agregar(partes, "criterio", h.getCriterio());
 		agregar(partes, "causa", h.getCausa());
 		agregar(partes, "efecto", h.getEfecto());
+		if (h.getImpacto() != null && partes.length() > 0) {
+			partes.add("impacto " + h.getImpacto().name().toLowerCase(java.util.Locale.ROOT));
+		}
+		if (h.isDebilidadControlInterno() && partes.length() > 0) {
+			partes.add("revela una debilidad de control interno");
+		}
 		return partes.toString();
 	}
 

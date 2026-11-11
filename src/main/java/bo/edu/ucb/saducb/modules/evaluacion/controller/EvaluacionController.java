@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/proyectos/{id}/evaluaciones")
-@Tag(name = "Evaluación académica", description = "Nota del revisor sobre un miembro del proyecto (escala 0-100)")
+@Tag(name = "Evaluación académica", description = "Nota del revisor sobre un miembro del proyecto: rúbrica de cuatro criterios de 0 a 25 (V73)")
 @SecurityRequirement(name = "bearerAuth")
 public class EvaluacionController {
 
@@ -46,7 +46,7 @@ public class EvaluacionController {
 	@PreAuthorize("@proyectoSecurity.esDireccion(#id, authentication)")
 	@Operation(
 			summary = "Calificar a un miembro del proyecto",
-			description = "Solo un revisor (GERENTE/SUPERVISOR). Volver a calificar al mismo usuario actualiza la nota existente (upsert por proyecto+usuario).")
+			description = "Solo un revisor (GERENTE/SUPERVISOR). Con la rúbrica (puntajes), la nota es la suma de los cuatro criterios. Volver a calificar al mismo usuario actualiza la nota existente (upsert por proyecto+usuario).")
 	public EvaluacionResponse calificar(
 			@PathVariable Long id, @Valid @RequestBody EvaluacionRequest request, @AuthenticationPrincipal CustomUserDetails principal) {
 		return evaluacionService.calificar(id, request, principal.getUsuario().getId());

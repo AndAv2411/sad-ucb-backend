@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 /**
  * El perfil de la entidad que va a la IA: lo escrito en 1.1 (entorno externo) y 1.2 (naturaleza de la entidad),
  * enmascarado y con las claves en snake_case que espera el servicio. Lo usan las sugerencias de riesgos (4.3) y, desde
- * el 2026-10-08, las de asuntos clave (5.1).
+ * el 2026-10-08, las de asuntos clave (5.1). Desde el 2026-11-11 suma los apartados de V69: el cumplimiento de leyes y
+ * regulaciones (NIA 250) de la 1.1, y el entorno de TI y las partes relacionadas de la 1.2.
  */
 @Component
 public class PerfilDeLaEntidad {
@@ -39,11 +40,14 @@ public class PerfilDeLaEntidad {
 			agregar(perfil, "marco_normativo", entorno.getMarcoNormativo(), enmascarador);
 			agregar(perfil, "factores_economicos", entorno.getFactoresEconomicosActuales(), enmascarador);
 			agregar(perfil, "objetivos_estrategias", entorno.getObjetivosEstrategias(), enmascarador);
+			agregar(perfil, "cumplimiento_leyes", entorno.getCumplimientoLeyes(), enmascarador);
 		}
 		if (naturaleza != null) {
 			agregar(perfil, "actividad_principal", naturaleza.getActividadPrincipal(), enmascarador);
 			agregar(perfil, "estructura_propiedad", naturaleza.getEstructuraPropiedad(), enmascarador);
 			agregar(perfil, "principales_clientes", naturaleza.getPrincipalesClientes(), enmascarador);
+			agregar(perfil, "entorno_ti", naturaleza.getEntornoTi(), enmascarador);
+			agregar(perfil, "partes_relacionadas", naturaleza.getPartesRelacionadas(), enmascarador);
 		}
 		return perfil;
 	}

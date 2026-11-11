@@ -302,9 +302,11 @@ class NotaSubfaseControllerTest {
 	@Test
 	void misTareasJuntaLasAbiertasQueRecibiPrimeroLasQueVencenAntes() throws Exception {
 		Escenario e = armarEscenario();
+		// Relativas a hoy (2026-11-11): con fechas fijas, la prueba dejó de pasar cuando «Vence antes» quedó en el pasado.
+		java.time.LocalDate hoy = bo.edu.ucb.saducb.common.FechasRazonables.hoy();
 		nota(e.ana(), e.fases().get("1.1"), e.brunoId(), "Sin fecha", null);
-		nota(e.carla(), e.fases().get("4.3"), e.brunoId(), "Vence después", "2026-12-15");
-		nota(e.ana(), e.fases().get("2.2"), e.brunoId(), "Vence antes", "2026-11-10");
+		nota(e.carla(), e.fases().get("4.3"), e.brunoId(), "Vence después", hoy.plusDays(30).toString());
+		nota(e.ana(), e.fases().get("2.2"), e.brunoId(), "Vence antes", hoy.plusDays(1).toString());
 		String[] lista = nota(e.ana(), e.fases().get("3.1"), e.brunoId(), "Ya hecha", null);
 		mockMvc.perform(post("/api/v1/notas/" + lista[0] + "/lista").header("Authorization", "Bearer " + e.bruno()))
 				.andExpect(status().isOk());

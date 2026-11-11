@@ -162,6 +162,14 @@ class MpaControllerTest {
 						"riesgoControl":"MODERADO","riesgoDeteccion":"BAJO","justificacionNivel":"El inventario es la cuenta mas grande y no se cuenta hace dos anios"}"""
 						.formatted(descripcionUnicaRiesgo)));
 
+		// V72: un factor de fraude presente con su observación, otro descartado, y la conclusión.
+		mockMvc.perform(put("/api/v1/fases/" + faseId(e.proyectoId(), "4.3") + "/fraude")
+				.header("Authorization", "Bearer " + e.token())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"respuestas":[{"codigo":"O7","respuesta":"SI","observacion":"Ventas al contado en sucursales"},						{"codigo":"A5","respuesta":"NO"}],"conclusion":"Riesgo de fraude bajo con un foco en el efectivo"}"""))
+				.andExpect(status().isOk());
+
 		String nombreUnicoCiclo = "Ventas " + UUID.randomUUID();
 		String cicloCreado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
 						.header("Authorization", "Bearer " + e.token())
@@ -219,6 +227,11 @@ class MpaControllerTest {
 		assertThat(texto).contains("NIIF para las PYMES; auditoria bajo NIA");
 		assertThat(texto).contains(nombreUnicoEquipo);
 		assertThat(texto).contains("Bs 15.000,00");
+		// V72: solo los factores de fraude presentes, con su grupo y su observación, y la conclusión.
+		assertThat(texto).contains("Factores de riesgo de fraude (NIA 240)").contains("Oportunidades")
+				.contains("bienes de valor fáciles de sustraer. Observación: Ventas al contado en sucursales")
+				.contains("Riesgo de fraude bajo con un foco en el efectivo")
+				.doesNotContain("La relación entre la gerencia y el auditor actual o anterior es tensa.");
 		// V71: la independencia de cada miembro; nadie la declaró todavía.
 		assertThat(texto).contains("Independencia del equipo").contains("(pendiente)");
 		// V69: los tres apartados nuevos de la fase 1.
@@ -308,6 +321,8 @@ class MpaControllerTest {
 		assertThat(texto).doesNotContain("ver el numeral 11");
 		assertThat(texto).contains("No se subieron flujogramas todavía");
 		assertThat(texto).contains("Todavía no hay riesgos valorados");
+		// V72: sin evaluación de fraude guardada, la subsección no se imprime.
+		assertThat(texto).doesNotContain("Factores de riesgo de fraude");
 		// Sin imágenes subidas, el anexo para adjuntarlas no se imprime.
 		assertThat(texto).doesNotContain("Anexo: Mapa de calor de riesgos");
 	}

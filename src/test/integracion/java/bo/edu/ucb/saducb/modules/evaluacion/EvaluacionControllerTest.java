@@ -157,6 +157,40 @@ class EvaluacionControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// V73: con la rúbrica, la nota es la suma de los cuatro criterios (y la nota enviada se ignora); un criterio fuera
+	// de 0-25 o sin ninguno de los dos da 400.
+	@Test
+	void conLaRubricaLaNotaEsLaSumaDeLosCriterios() throws Exception {
+		Escenario e = armarEscenario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones")
+						.header("Authorization", "Bearer " + e.tokenRevisor())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"usuarioId":%d,"nota":10,"puntajes":{"conocimiento":25,"papeles":20,"equipo":22.5,"plazos":15},\
+								"comentario":"Buen trabajo"}""".formatted(e.operativoId())))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.nota").value(82.50))
+				.andExpect(jsonPath("$.puntajes.conocimiento").value(25))
+				.andExpect(jsonPath("$.puntajes.equipo").value(22.5));
+
+		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones").header("Authorization", "Bearer " + e.tokenRevisor()))
+				.andExpect(jsonPath("$[0].nota").value(82.50))
+				.andExpect(jsonPath("$[0].puntajes.plazos").value(15.00));
+
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones")
+						.header("Authorization", "Bearer " + e.tokenRevisor())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"usuarioId":%d,"puntajes":{"conocimiento":26,"papeles":20,"equipo":20,"plazos":20}}"""
+								.formatted(e.operativoId())))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/evaluaciones")
+						.header("Authorization", "Bearer " + e.tokenRevisor())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d}".formatted(e.operativoId())))
+				.andExpect(status().isBadRequest());
+	}
+
 	// GET también exige revisor, igual que POST — son notas del equipo, no algo que un miembro
 	// operativo deba poder leer sobre sus compañeros llamando a la API directo.
 	@Test

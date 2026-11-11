@@ -32,6 +32,7 @@ import bo.edu.ucb.saducb.modules.programa.service.ProcedimientoService;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadEspecificaRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.RiesgoRepository;
+import bo.edu.ucb.saducb.modules.riesgo.service.EvaluacionFraudeService;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import java.util.Comparator;
@@ -64,6 +65,7 @@ public class MpaBorradorService {
 	private final CicloAuditoriaRepository cicloAuditoriaRepository;
 	private final ProyectoMiembroRepository proyectoMiembroRepository;
 	private final UsuarioRepository usuarioRepository;
+	private final EvaluacionFraudeService evaluacionFraudeService;
 	private final MpaBorradorGenerator mpaBorradorGenerator;
 
 	public MpaBorradorService(
@@ -86,6 +88,7 @@ public class MpaBorradorService {
 			CicloAuditoriaRepository cicloAuditoriaRepository,
 			ProyectoMiembroRepository proyectoMiembroRepository,
 			UsuarioRepository usuarioRepository,
+			EvaluacionFraudeService evaluacionFraudeService,
 			MpaBorradorGenerator mpaBorradorGenerator) {
 		this.faseRepository = faseRepository;
 		this.proyectoRepository = proyectoRepository;
@@ -106,6 +109,7 @@ public class MpaBorradorService {
 		this.cicloAuditoriaRepository = cicloAuditoriaRepository;
 		this.proyectoMiembroRepository = proyectoMiembroRepository;
 		this.usuarioRepository = usuarioRepository;
+		this.evaluacionFraudeService = evaluacionFraudeService;
 		this.mpaBorradorGenerator = mpaBorradorGenerator;
 	}
 
@@ -188,6 +192,19 @@ public class MpaBorradorService {
 				.sorted(Comparator.comparing(MpaBorradorDatos.IndependenciaMiembro::nombre))
 				.toList();
 
+		// V72: los factores de riesgo de fraude marcados «Sí» y la conclusión; sin evaluación guardada, null.
+		MpaBorradorDatos.Fraude fraude = null;
+		if (fase43 != null) {
+			var evaluacion = evaluacionFraudeService.obtener(fase43);
+			if (evaluacion.version() != null) {
+				fraude = new MpaBorradorDatos.Fraude(
+						evaluacionFraudeService.presentes(fase43).stream()
+								.map(f -> new MpaBorradorDatos.FactorPresente(f.grupoNombre(), f.texto(), f.observacion()))
+								.toList(),
+						evaluacion.conclusion());
+			}
+		}
+
 		MpaBorradorDatos datos = new MpaBorradorDatos(
 				proyecto,
 				entornoExterno,
@@ -207,7 +224,8 @@ public class MpaBorradorService {
 				flujogramas,
 				mapasCalorAnexo,
 				entendimientos,
-				independencia);
+				independencia,
+				fraude);
 		return mpaBorradorGenerator.generar(datos);
 	}
 

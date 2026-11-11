@@ -5,6 +5,7 @@ import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.evaluacion.dto.EvaluacionRequest;
 import bo.edu.ucb.saducb.modules.evaluacion.dto.EvaluacionResponse;
+import bo.edu.ucb.saducb.modules.evaluacion.dto.PuntajesRubrica;
 import bo.edu.ucb.saducb.modules.evaluacion.entity.Evaluacion;
 import bo.edu.ucb.saducb.modules.evaluacion.repository.EvaluacionRepository;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
@@ -40,6 +41,9 @@ public class EvaluacionService {
 		if (!usuarioRepository.existsById(request.usuarioId())) {
 			throw new UsuarioNoEncontradoException(request.usuarioId());
 		}
+		if (request.puntajes() == null && request.nota() == null) {
+			throw new CampoInvalidoException("puntajes", "califica cada criterio de la rúbrica");
+		}
 		if (request.usuarioId().equals(evaluadoPorId)) {
 			throw new CampoInvalidoException("usuarioId", "no puedes ponerte nota a ti mismo");
 		}
@@ -55,7 +59,12 @@ public class EvaluacionService {
 					return nueva;
 				});
 		evaluacion.setEvaluadoPor(evaluadoPorId);
-		evaluacion.setNota(request.nota());
+		PuntajesRubrica p = request.puntajes();
+		evaluacion.setNota(p == null ? request.nota() : p.total());
+		evaluacion.setPuntajeConocimiento(p == null ? null : p.conocimiento());
+		evaluacion.setPuntajePapeles(p == null ? null : p.papeles());
+		evaluacion.setPuntajeEquipo(p == null ? null : p.equipo());
+		evaluacion.setPuntajePlazos(p == null ? null : p.plazos());
 		evaluacion.setComentario(request.comentario());
 		evaluacionRepository.save(evaluacion);
 		return EvaluacionResponse.desde(evaluacion);
