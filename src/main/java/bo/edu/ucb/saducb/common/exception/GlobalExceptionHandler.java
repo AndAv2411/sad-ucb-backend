@@ -127,6 +127,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.BAD_REQUEST, "Correo no admitido", ex.getMessage());
 	}
 
+	@ExceptionHandler(RegistroSoloConGoogleException.class)
+	public ProblemDetail manejarRegistroSoloConGoogle(RegistroSoloConGoogleException ex) {
+		return problema(HttpStatus.FORBIDDEN, "Registro con Google", ex.getMessage());
+	}
+
 	@ExceptionHandler(EmailYaRegistradoException.class)
 	public ProblemDetail manejarEmailDuplicado(EmailYaRegistradoException ex) {
 		return problema(HttpStatus.CONFLICT, "Email duplicado", ex.getMessage());
@@ -140,6 +145,12 @@ public class GlobalExceptionHandler {
 		String constraint = nombreDeConstraint(ex);
 		if (constraint != null && CONSTRAINTS_DE_EMAIL.contains(constraint)) {
 			return problema(HttpStatus.CONFLICT, "Email duplicado", "Ya existe un usuario registrado con ese email.");
+		}
+		// Dos /auth/refresh simultáneos con el mismo token pasan los dos la comprobación de «ya usado», y el segundo choca
+		// con este UNIQUE al revocarlo (revisión del 2026-11-29, #8). Es un refresh repetido, no un error del servidor:
+		// lo mismo que responde un refresh ya canjeado. El segundo nunca llegó a emitir tokens.
+		if ("token_revocado_token_jti_key".equals(constraint)) {
+			return problema(HttpStatus.UNAUTHORIZED, "Token inválido", "El refresh token ya fue utilizado o revocado");
 		}
 		return manejarErrorNoControlado(ex, request);
 	}
@@ -267,6 +278,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(OrdenDesactualizadoException.class)
 	public ProblemDetail manejarOrdenDesactualizado(OrdenDesactualizadoException ex) {
 		return problema(HttpStatus.CONFLICT, "Orden desactualizado", ex.getMessage());
+	}
+
+	@ExceptionHandler(CicloEnUsoException.class)
+	public ProblemDetail manejarCicloEnUso(CicloEnUsoException ex) {
+		return problema(HttpStatus.CONFLICT, "Ciclo en uso", ex.getMessage());
 	}
 
 	@ExceptionHandler(CicloConPreguntasException.class)
@@ -482,6 +498,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(BalanceMinimoRolException.class)
 	public ProblemDetail manejarBalanceMinimoRol(BalanceMinimoRolException ex) {
 		return problema(HttpStatus.CONFLICT, "Balance de roles", ex.getMessage());
+	}
+
+	@ExceptionHandler(SoloDireccionException.class)
+	public ProblemDetail manejarSoloDireccion(SoloDireccionException ex) {
+		return problema(HttpStatus.FORBIDDEN, ex.getTitulo(), ex.getMessage());
 	}
 
 	@ExceptionHandler(CambioRolPropioException.class)

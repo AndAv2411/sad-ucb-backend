@@ -176,25 +176,42 @@ class GoogleAuthTest {
 		assertThat(usuarioRepository.findByEmail(email).orElseThrow().getNombre()).isEqualTo("Nombre de Google");
 	}
 
-	// Una cuenta con contraseña y correo de Gmail se vincula sola, queda en la bitácora, y la contraseña sigue valiendo.
+	// Una cuenta con contraseña y correo de Gmail se vincula sola y queda en la bitácora. Desde la revisión del 2026-11-29
+	// la contraseña **deja de valer** y se cierran sus sesiones: no hay forma de saber quién la puso (antes cualquiera
+	// registraba un correo ajeno con su contraseña, y al entrar el dueño con Google quedaba dentro de la cuenta del otro,
+	// que seguía entrando). El dueño puede definir una nueva desde su perfil, confirmando con Google.
 	@Test
-	void cuentaConPasswordYCorreoDeGmailSeVinculaSola() throws Exception {
+	void cuentaConPasswordAlVincularseConGooglePierdeLaContrasenaYSusSesiones() throws Exception {
 		String email = email("gmail.com");
 		Usuario existente = cuentaConPassword(email);
 		String sub = sub();
+		String sesionAnterior = accessToken(mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
+				.andExpect(status().isOk()));
 
-		entrarConGoogle(GOOGLE.idToken(sub, email)).andExpect(status().isOk());
+		String sesionGoogle = accessToken(entrarConGoogle(GOOGLE.idToken(sub, email)).andExpect(status().isOk()));
 
-		assertThat(usuarioRepository.findById(existente.getId()).orElseThrow().getGoogleSub()).isEqualTo(sub);
+		Usuario vinculado = usuarioRepository.findById(existente.getId()).orElseThrow();
+		assertThat(vinculado.getGoogleSub()).isEqualTo(sub);
+		assertThat(vinculado.getPasswordHash()).isNull();
 		assertThat(jdbcTemplate.queryForObject(
 						"SELECT count(*) FROM auditoria_log WHERE accion = 'USUARIO_GOOGLE_VINCULADO' AND usuario_id = ?",
 						Integer.class,
 						existente.getId()))
 				.isEqualTo(1);
+		// La contraseña ya no entra, y la sesión que se abrió con ella quedó cerrada.
 		mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
-				.andExpect(status().isOk());
+				.andExpect(status().is4xxClientError());
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + sesionAnterior))
+				.andExpect(status().isUnauthorized());
+		// La sesión que acaba de abrir con Google sí vale.
+		mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + sesionGoogle))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.tienePassword").value(false))
+				.andExpect(jsonPath("$.vinculadoConGoogle").value(true));
 	}
 
 	// Una cuenta de Google Workspace (trae "hd", como las de la UCB) también es dueña de su correo.

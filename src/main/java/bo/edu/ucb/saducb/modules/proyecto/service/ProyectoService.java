@@ -242,12 +242,14 @@ public class ProyectoService {
 	}
 
 	@Transactional
-	public MiembroResponse agregarMiembro(Long proyectoId, MiembroRequest request) {
+	public MiembroResponse agregarMiembro(Long proyectoId, MiembroRequest request, Long solicitanteId) {
 		obtenerProyecto(proyectoId);
 		validarUsuarioExiste(request.usuarioId());
 		if (proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(proyectoId, request.usuarioId())) {
 			throw new MiembroYaExisteException(request.usuarioId(), proyectoId);
 		}
+		ReglasDeMiembros.validarRolOtorgable(
+				proyectoMiembroRepository.findByProyectoId(proyectoId), solicitanteId, request.rol());
 		ProyectoMiembro miembro =
 				proyectoMiembroRepository.save(new ProyectoMiembro(proyectoId, request.usuarioId(), request.rol()));
 		proyectoMembresiaCache.invalidar(proyectoId, request.usuarioId());
@@ -279,11 +281,13 @@ public class ProyectoService {
 	}
 
 	@Transactional
-	public void eliminarMiembro(Long proyectoId, Long usuarioId) {
+	public void eliminarMiembro(Long proyectoId, Long usuarioId, Long solicitanteId) {
 		ProyectoMiembro miembro = proyectoMiembroRepository
 				.findByProyectoIdAndUsuarioId(proyectoId, usuarioId)
 				.orElseThrow(() -> new MiembroNoEncontradoException(usuarioId, proyectoId));
-		if (proyectoMiembroRepository.findByProyectoId(proyectoId).size() <= 1) {
+		java.util.List<ProyectoMiembro> miembros = proyectoMiembroRepository.findByProyectoId(proyectoId);
+		ReglasDeMiembros.validarQuitar(miembros, solicitanteId, usuarioId);
+		if (miembros.size() <= 1) {
 			throw new UltimoMiembroException(proyectoId);
 		}
 		validarBalanceMinimo(proyectoId, usuarioId, miembro.getRol(), null);

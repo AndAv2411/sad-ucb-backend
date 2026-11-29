@@ -677,11 +677,29 @@ public class PoblacionExcelParser {
 		}
 	}
 
-	private BigDecimal parsearDecimal(String texto, Cell cell) {
-		if (esNumerica(cell)) {
-			return BigDecimal.valueOf(cell.getNumericCellValue()).setScale(2, RoundingMode.HALF_UP);
+	/**
+	 * Lo más grande que entra en las columnas de montos del muestreo ({@code NUMERIC(16,2)}: catorce cifras enteras).
+	 * Revisión del 2026-11-29 (#9): un saldo o una suma más grande daba «numeric field overflow» al guardar, un 500.
+	 */
+	static final BigDecimal MAXIMO_MONTO = new BigDecimal("99999999999999.99");
+
+	/** La suma de los saldos de la población, o un aviso si no entra en la base. */
+	public static BigDecimal sumarSaldos(List<FilaPoblacionDto> filas) {
+		BigDecimal total =
+				filas.stream().map(FilaPoblacionDto::saldo).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+		if (total.abs().compareTo(MAXIMO_MONTO) > 0) {
+			throw new ArchivoInvalidoException("La suma de los saldos supera el máximo que admite el sistema "
+					+ "(99.999.999.999.999,99): revisa que la columna del saldo sea la de los importes.");
 		}
-		return MontoExcel.interpretar(texto);
+		return total;
+	}
+
+	/** El saldo de la celda; {@code null} (saldo ilegible, se avisa con su fila) si no es un monto o no entra en la base. */
+	private BigDecimal parsearDecimal(String texto, Cell cell) {
+		BigDecimal valor = esNumerica(cell)
+				? BigDecimal.valueOf(cell.getNumericCellValue()).setScale(2, RoundingMode.HALF_UP)
+				: MontoExcel.interpretar(texto);
+		return valor == null || valor.abs().compareTo(MAXIMO_MONTO) > 0 ? null : valor;
 	}
 
 	private String valorONull(String texto) {

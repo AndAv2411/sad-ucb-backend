@@ -368,4 +368,42 @@ class InvitacionControllerTest {
 		mockMvc.perform(get("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones").header("Authorization", "Bearer " + tokenAjeno))
 				.andExpect(status().isForbidden());
 	}
+
+	// Revisión del 2026-11-29 (#2): cualquier miembro invitaba con cualquier rol, también SOCIO, y un estudiante se
+	// invitaba con una segunda cuenta como socio para aprobarse y calificarse. Con dirección en el proyecto, solo la
+	// dirección invita con un rol de dirección; un operativo sigue invitando con roles operativos.
+	@Test
+	void unOperativoNoInvitaConRolDeDireccionSiElProyectoYaTieneDireccion() throws Exception {
+		Escenario e = armarEscenario(); // el creador es GERENTE
+		Usuario junior = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"JUNIOR\"}".formatted(junior.getId())))
+				.andExpect(status().isCreated());
+		String tokenJunior = token(junior.getEmail());
+
+		for (String rol : new String[] {"SOCIO", "GERENTE", "SUPERVISOR"}) {
+			Usuario otraCuenta = crearUsuario();
+			mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+							.header("Authorization", "Bearer " + tokenJunior)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(invitacionJson(otraCuenta.getEmail(), rol)))
+					.andExpect(status().isForbidden())
+					.andExpect(jsonPath("$.title").value("Rol de dirección"));
+		}
+		Usuario companero = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+						.header("Authorization", "Bearer " + tokenJunior)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(invitacionJson(companero.getEmail(), "SENIOR")))
+				.andExpect(status().isCreated());
+		// La dirección sí invita con un rol de dirección.
+		Usuario socio = crearUsuario();
+		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/invitaciones")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(invitacionJson(socio.getEmail(), "SOCIO")))
+				.andExpect(status().isCreated());
+	}
 }

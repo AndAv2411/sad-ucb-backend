@@ -51,6 +51,11 @@ sad-ucb:
       bucket: ${GCS_BUCKET:sad-ucb-dev}
   diccionario:
     tipos-mime-permitidos: application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  registro:
+    # Crear una cuenta propia con correo y contraseña (RegistroProperties). Apagado: no comprueba que la persona sea
+    # dueña del correo, y desde internet cualquiera registraba un @ucb.edu.bo ajeno (revisión del 2026-11-29). Las cuentas
+    # nuevas se crean con Google; se enciende el día que haya verificación por correo. En dev está encendido.
+    con-password: ${SAD_UCB_REGISTRO_CON_PASSWORD:false}
   google:
     # "Iniciar sesión con Google" (OpenID Connect). El Client ID es el de la consola de Google (Google Auth Platform >
     # Clients) y es público: va también en el frontend (VITE_GOOGLE_CLIENT_ID), y acá sirve para comprobar que el ID

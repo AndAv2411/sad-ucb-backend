@@ -2,33 +2,43 @@
 
 [![CI](https://github.com/AndAv2411/sad-ucb-backend/actions/workflows/ci.yaml/badge.svg)](https://github.com/AndAv2411/sad-ucb-backend/actions/workflows/ci.yaml)
 
-Backend del **Sistema de Auditoría Digital UCB (SAD-UCB)**: una API REST que digitaliza el proceso de planificación de una auditoría financiera (conocimiento de la entidad, alcance, control interno, riesgos, materialidad, muestreo, y la elaboración del Memorándum de Planificación de Auditoría), con flujo de aprobación entre roles operativos y revisores.
+Backend del **Sistema de Auditoría Digital UCB (SAD-UCB)**: una API REST que digitaliza la **planificación** de una
+auditoría financiera en las 12 sub-fases que se enseñan en la Carrera de Contaduría Pública. Cubre el conocimiento
+de la entidad, alcance y objetivos, tiempo y recursos, cuestionarios de control interno y flujogramas por ciclo,
+materialidad, muestreo, riesgos y factores de fraude, asuntos clave, el Memorándum de Planificación y el programa de
+auditoría. Tiene un flujo de tres firmas (preparado, revisado, aprobado) entre los roles de un equipo de auditoría y
+un asistente de IA que sugiere con fuente normativa.
 
-Trabajo dirigido de Ingeniería de Sistemas — Universidad Católica Boliviana (UCB).
+Trabajo dirigido de Ingeniería de Sistemas — Universidad Católica Boliviana (UCB). Repos hermanos:
+`sad-ucb-frontend` (Vue 3) y `sad-ucb-ia` (servicio de IA en Python).
 
 ## Stack
 
 - **Java 21** / **Spring Boot 4.1.0** (Web, Security, Data JPA, Validation, Actuator)
-- **PostgreSQL 18** (imagen `pgvector/pgvector:pg18` — el proyecto reserva la extensión pgvector para el futuro microservicio de IA) + **Flyway** para las migraciones
-- **JWT** (access + refresh token con rotación) para autenticación, `springdoc-openapi` para la documentación de la API
-- **Apache POI** para leer/generar Excel y Word (`.xlsx`, `.docx`)
-- **Maven** (con Maven Wrapper — no hace falta tener Maven instalado)
-- **Testcontainers** para los tests de integración (arrancan su propio Postgres efímero, no tocan la base de desarrollo)
+- **PostgreSQL 18** con **pgvector** (imagen `pgvector/pgvector:pg18`; los vectores de la base de conocimientos los
+  escribe y consulta el servicio de IA) + **Flyway** para las migraciones
+- **JWT** (access + refresh token con rotación), inicio de sesión con **Google** (OpenID Connect) y
+  `springdoc-openapi` para la documentación de la API
+- **Apache POI** para leer y generar Excel y Word (`.xlsx`, `.docx`)
+- **Maven** (con Maven Wrapper: no hace falta tener Maven instalado)
+- **Testcontainers** para los tests de integración (levantan su propio Postgres efímero y no tocan la base de
+  desarrollo) y **JaCoCo** para la cobertura
 - **Docker** / **GitHub Actions** para build e integración continua
 
-Arquitectura: monolito modular, un paquete por sub-dominio bajo `modules/` (`seguridad`, `proyecto`, `fase`, `conocimiento`, `alcance`, `riesgo`, `muestreo`, `evidencia`, `ciclo`, `invitacion`, `diccionario`, `hallazgo`, `evaluacion`, `mpa`, `notificacion`, `dashboard`), más `common/` (excepciones, manejo global de errores) y `security/` (JWT, RBAC por proyecto).
+Arquitectura: monolito modular, un paquete por sub-dominio bajo `modules/`, más `common/` (excepciones, manejo
+global de errores, bitácora), `security/` (JWT, RBAC por proyecto) y `shared/` (almacenamiento de archivos y cliente
+del servicio de IA).
 
 ## Prerrequisitos
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) — para levantar Postgres local y para correr los tests (usan Testcontainers, necesitan Docker corriendo)
-- JDK 21 (opcional tenerlo instalado aparte — el Maven Wrapper se encarga de Maven, pero igual hace falta un JDK 21 en el `PATH`)
-
-No hace falta instalar Maven ni PostgreSQL a mano.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), para levantar Postgres local y para correr los
+  tests (Testcontainers necesita Docker corriendo)
+- JDK 21 en el `PATH` (el Maven Wrapper se encarga de Maven)
 
 ## Cómo levantar la app en local
 
 ```bash
-# 1. Postgres local (Docker Compose)
+# 1. Postgres local y draw.io (editor de flujogramas de la 3.2, en :8090)
 docker compose up -d
 
 # 2. La app, en el perfil "dev" (datasource local + siembra un usuario ADMINISTRADOR inicial)
@@ -41,21 +51,16 @@ docker compose up -d
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
-Sin comillas, PowerShell corta el argumento en el primer punto: Maven recibe `-Dspring-boot` y
-`.run.profiles=dev` por separado, y falla con *"Unknown lifecycle phase `.run.profiles=dev`"*. En
-Git Bash y en `cmd` funciona sin comillas. Otra forma, que evita el problema del todo, es pasar el
-perfil por variable de entorno (dura lo que dure esa terminal):
+Sin comillas, PowerShell corta el argumento en el primer punto y Maven falla con *"Unknown lifecycle phase
+`.run.profiles=dev`"*. Otra forma es pasar el perfil por variable de entorno: `$env:SPRING_PROFILES_ACTIVE = "dev"`.
 
-```powershell
-$env:SPRING_PROFILES_ACTIVE = "dev"
-./mvnw spring-boot:run
-```
+Para las sugerencias de la IA, levantar el servicio de `sad-ucb-ia` y apuntarle con
+`SAD_UCB_IA_URL=http://localhost:8000`. Sin esa variable, los endpoints de IA responden 503 y el resto del sistema
+funciona igual.
 
-(`set SPRING_PROFILES_ACTIVE=dev` es la sintaxis de `cmd`; en PowerShell no hace nada.)
-
-**Sin el perfil `dev` la app no arranca**, a propósito: el `application.yaml` base no define ninguna
-base de datos, así que falla con *"Failed to configure a DataSource: 'url' attribute is not
-specified"*. Así un despliegue mal configurado se detiene en vez de conectarse a la base equivocada.
+**Sin el perfil `dev` la app no arranca**, a propósito: el `application.yaml` base no define ninguna base de datos,
+así que falla con *"Failed to configure a DataSource"*. Así un despliegue mal configurado se detiene en vez de
+conectarse a la base equivocada.
 
 Confirmar que levantó:
 
@@ -66,7 +71,10 @@ curl http://localhost:8080/actuator/health
 
 ### Usuario de arranque
 
-Si al arrancar no hay ningún ADMINISTRADOR **activo** en la base, se crea uno (o se reactiva la cuenta, si ya existía con ese correo). En el perfil `dev` los datos tienen valores por defecto; fuera de `dev` no tienen ninguno, así que el mecanismo solo actúa si se configuran a propósito —es el rescate para cuando nadie puede administrar el sistema— y, sin ellos ni un administrador activo, la app se niega a arrancar.
+Si al arrancar no hay ningún ADMINISTRADOR **activo** en la base, se crea uno (o se reactiva la cuenta, si ya existía
+con ese correo). En el perfil `dev` los datos tienen valores por defecto. Fuera de `dev` no tienen ninguno: el
+mecanismo solo actúa si se configura a propósito, como rescate cuando nadie puede administrar el sistema. Sin esa
+configuración y sin un administrador activo, la app se niega a arrancar.
 
 | Campo | Valor por defecto | Variable de entorno para cambiarlo |
 |---|---|---|
@@ -76,104 +84,95 @@ Si al arrancar no hay ningún ADMINISTRADOR **activo** en la base, se crea uno (
 
 ### Documentación interactiva de la API
 
-Con la app corriendo:
+Con la app corriendo en el perfil `dev`:
 - Swagger UI: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-- OpenAPI JSON crudo: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
+- OpenAPI JSON: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
 
-**Solo existen en el perfil `dev`**; fuera de él responden 404. El porqué, en [Seguridad](#seguridad).
+**Solo existen en el perfil `dev`**: fuera de él responden 404 (ver [Seguridad](#seguridad)).
 
 ## Seguridad
 
-Lo que el backend aplica por sí mismo —no el frontend—, con el motivo de cada decisión en
-[`HANDOFF.md`](HANDOFF.md).
+Lo que el backend aplica por sí mismo, no el frontend.
 
-**Documentación de la API solo en desarrollo.** Swagger UI y `/v3/api-docs` están **apagados por
-defecto** y se encienden únicamente en el perfil `dev`:
+**Documentación de la API solo en desarrollo.** Swagger UI y `/v3/api-docs` están apagados en `application.yaml` y
+se encienden en `application-dev.yaml`. Publicada, no abre ningún endpoint, pero le daría a cualquiera el mapa
+completo de la API. Si hace falta en un entorno real, se enciende con `SPRINGDOC_API_DOCS_ENABLED=true` y
+`SPRINGDOC_SWAGGER_UI_ENABLED=true`. Lo fija `ErroresDeSpringMvcTest.laDocumentacionDeLaApiNoSeExponeFueraDeDev`.
 
-```yaml
-# application.yaml — rige en cualquier entorno
-springdoc:
-  api-docs:
-    enabled: false
-  swagger-ui:
-    enabled: false
-```
+**Fuera de `dev`, todo arranca cerrado**: sin base de datos por defecto, sin credenciales de administrador conocidas
+y sin registro con contraseña.
 
-```yaml
-# application-dev.yaml — solo con el perfil dev, pisa lo anterior
-springdoc:
-  api-docs:
-    enabled: true
-  swagger-ui:
-    enabled: true
-```
-
-Que la documentación sea pública no abre ningún endpoint —cada uno sigue exigiendo su token y su rol—,
-pero en producción le entregaría a cualquiera el mapa completo de la API: cada ruta, cada parámetro, qué
-es público y qué no. Si hace falta en un entorno real, se enciende a propósito con
-`SPRINGDOC_API_DOCS_ENABLED=true` y `SPRINGDOC_SWAGGER_UI_ENABLED=true`. Lo fija
-`ErroresDeSpringMvcTest.laDocumentacionDeLaApiNoSeExponeFueraDeDev`, que funciona porque los tests
-corren sin el perfil `dev` y ven la misma configuración que un despliegue.
-
-**Fuera de `dev`, todo arranca cerrado.** Es el mismo criterio de la línea anterior aplicado al resto:
-sin el perfil `dev` no hay base de datos configurada (la app no arranca, en vez de conectarse a una por
-defecto) ni credenciales de administrador conocidas. Y si no queda ningún administrador activo ni hay
-configuración de rescate (`BOOTSTRAP_ADMIN_*`), la app se niega a arrancar: es preferible a un sistema
-que funciona y nadie puede administrar.
+**Cuentas.**
+- Las cuentas nuevas se crean **con Google** y un correo de un dominio admitido (`ucb.edu.bo` por defecto).
+- El registro con correo y contraseña está **apagado** fuera de `dev` (`SAD_UCB_REGISTRO_CON_PASSWORD`): no puede
+  comprobar que la persona sea dueña del correo. `POST /auth/register` responde 403 hasta que exista una
+  verificación por correo.
+- Vincular Google a una cuenta que tenía contraseña borra esa contraseña y cierra las sesiones abiertas.
 
 **Sesiones.**
-- JWT: access token de 30 minutos y refresh token de 7 días, **rotativo** — cada renovación invalida
-  el refresh usado.
-- **Cerrar sesión revoca el par completo** (access y refresh) de ese dispositivo, sin que el cliente
-  tenga que mandar nada.
+- JWT: access token de 30 minutos y refresh token de 7 días, **rotativo**: cada renovación invalida el refresh
+  usado. Dos renovaciones simultáneas con el mismo refresh dan 401 a la segunda, nunca un 500.
+- **Cerrar sesión revoca el par completo** (access y refresh) de ese dispositivo.
 - **Cambiar la contraseña cierra todas las sesiones**, en cualquier dispositivo.
 - Las revocaciones vencidas se purgan solas, una vez por día (`SAD_UCB_TOKENS_PURGA_CRON`).
 
-**Contraseñas.** Política de 8 a 72 bytes con al menos una letra y un número (NIST SP 800-63B: largo
-antes que reglas de composición), con hash bcrypt. Como no hay servicio de correo, un administrador
-puede **restablecer** la contraseña de otra persona: el sistema genera una temporal, la muestra una
-sola vez, y mientras no se defina una propia **toda la API responde 403** salvo el perfil, el cambio
-de contraseña y el cierre de sesión.
+**Contraseñas.** De 8 a 72 bytes con al menos una letra y un número (NIST SP 800-63B: largo antes que reglas de
+composición), con hash bcrypt. Como no hay servicio de correo, un administrador puede **restablecer** la contraseña
+de otra persona: el sistema genera una temporal y la muestra una sola vez. Mientras no se defina una propia, **toda
+la API responde 403**, salvo el perfil, el cambio de contraseña y el cierre de sesión.
 
-**Permisos.** RBAC por proyecto: el rol de cada persona depende del proyecto, no del sistema. El
-`ADMINISTRADOR` administra usuarios y ve todos los proyectos, pero **solo lee** los que no son suyos:
-separación de funciones a propósito.
+**Permisos.** RBAC por proyecto: el rol de cada persona depende del proyecto, no del sistema.
+- Los roles de dirección (gerente, supervisor, socio) solo los otorga la dirección del proyecto. La excepción es un
+  proyecto que todavía no tiene dirección.
+- Quitar a otro miembro también es solo de la dirección. Cualquiera puede salir de un proyecto.
+- El `ADMINISTRADOR` administra usuarios y ve todos los proyectos, pero **solo lee** los que no son suyos: separación
+  de funciones a propósito.
 
-**Errores.** Siempre `ProblemDetail` (RFC 7807), nunca una traza de stack ni un mensaje interno de
-Spring. Los errores de validación responden **400 nombrando el campo**, siempre en español, sin
-importar el idioma del navegador.
+**Contenido firmado.** Una sub-fase revisada o aprobada no se edita. Tampoco se borra ni se renombra un ciclo que
+ella usa: responde 409 «Ciclo en uso».
 
-**Bitácora.** Las acciones de administración de usuarios, las transiciones de fase y el borrado
-de proyectos quedan registrados, sin la contraseña. Es de solo lectura desde la aplicación.
+**Errores.** Siempre `ProblemDetail` (RFC 7807), nunca una traza de stack. Los errores de validación responden **400
+nombrando el campo**, siempre en español. Un error interno lleva un **código de referencia** (`X-Referencia`) que el
+usuario ve y el administrador busca en «Estado del sistema».
+
+**Bitácoras.** La del sistema registra la administración de usuarios (sin contraseñas), el banco de preguntas, las
+firmas de las sub-fases, el borrado de archivos y de proyectos. La de cada proyecto registra la actividad del equipo
+(ediciones, firmas, aceptaciones de la IA). Las dos son de solo lectura desde la aplicación.
 
 **Lo que no está resuelto, dicho a propósito:**
-- **No hay límite de intentos** en los endpoints públicos de `/auth`. Va en la infraestructura
-  (Cloud Run, balanceador) al desplegar, no en el código — anotado en `NEXT_STEPS.md`.
-- **El registro confirma si un correo ya tiene cuenta.** Sin servicio de correo no hay forma de
-  ocultarlo sin romperle el flujo a quien de verdad olvidó que estaba registrado. El login no lo
-  revela. Decisión razonada en `HANDOFF.md`.
-- **La bitácora la escribe la propia aplicación**, así que quien tenga acceso directo a la base
-  podría alterarla. Un registro inalterable (NIST SP 800-53 AU-9) queda fuera de alcance.
+- **No hay límite de intentos** en los endpoints públicos de `/auth`. Va en la infraestructura (Cloud Run,
+  balanceador) al desplegar.
+- **El servicio de IA no pide credenciales.** Hoy solo escucha en la máquina del backend. Antes de desplegarlo en la
+  nube hace falta un token compartido o IAM.
+- **La bitácora la escribe la propia aplicación**, así que quien tenga acceso directo a la base podría alterarla.
+  Un registro inalterable (NIST SP 800-53 AU-9) queda fuera de alcance.
 
 ## Variables de entorno
 
-Todas tienen un default razonable para desarrollo local — solo hace falta setearlas en un despliegue real.
+Todas tienen un valor por defecto para desarrollo local, en `src/main/resources/application.yaml`. Solo hace falta
+fijarlas en un despliegue.
 
-| Variable | Para qué | Default (dev) |
+| Variable | Para qué | Por defecto |
 |---|---|---|
 | `JWT_SECRET` | Firma de los tokens JWT | secreto de desarrollo, inseguro a propósito |
-| `SAD_UCB_STORAGE_TIPO` | `local` (filesystem) o `gcs` (Google Cloud Storage, todavía sin probar contra un bucket real) | `local` |
-| `SAD_UCB_STORAGE_DIR` | Carpeta donde se guardan los archivos subidos, si `SAD_UCB_STORAGE_TIPO=local` | `./data/evidencias` |
-| `GCS_BUCKET` | Bucket de GCS, si `SAD_UCB_STORAGE_TIPO=gcs` | `sad-ucb-dev` |
+| `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | Conexión a la base, fuera del perfil `dev` | — |
+| `BOOTSTRAP_ADMIN_EMAIL` / `_PASSWORD` / `_NOMBRE` | ADMINISTRADOR inicial, o de rescate fuera de `dev` | en `dev`, la tabla de arriba; fuera, vacías |
 | `SAD_UCB_CORS_ALLOWED_ORIGINS` | Orígenes permitidos por CORS, separados por coma | `http://localhost:5173,http://localhost:3000,http://localhost:4200` |
-| `BOOTSTRAP_ADMIN_EMAIL` / `_PASSWORD` / `_NOMBRE` | Credenciales del ADMINISTRADOR inicial, o de rescate fuera de `dev` | en `dev`, ver tabla de arriba; fuera, vacías |
-| `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | Conexión a la base, fuera del perfil `dev` (que ya trae `localhost:5432` hardcodeado) | — |
-| `SAD_UCB_IA_URL` | URL del servicio de IA (Python). Vacía, los endpoints de IA responden 503 y el resto sigue igual | vacía |
+| `SAD_UCB_STORAGE_TIPO` | `local` (disco) o `gcs` (Google Cloud Storage, sin probar contra un bucket real) | `local` |
+| `SAD_UCB_STORAGE_DIR` | Carpeta de los archivos subidos, con `local` | `./data/evidencias` |
+| `GCS_BUCKET` | Bucket de GCS, con `gcs` | `sad-ucb-dev` |
+| `SAD_UCB_REGISTRO_CON_PASSWORD` | Permitir crear cuentas con correo y contraseña | `false` (`true` en `dev`) |
+| `SAD_UCB_REGISTRO_DOMINIOS_PERMITIDOS` | Dominios con que se crea una cuenta, separados por coma | `ucb.edu.bo` |
+| `SAD_UCB_GOOGLE_CLIENT_ID` | Client ID de Google (público; el *client secret* no se usa). Vacío, `/auth/google*` responde 503 | vacío (en `dev`, el del proyecto) |
+| `SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS` | Dominios admitidos al crear una cuenta con Google. Vacío = cualquiera | vacío |
+| `SAD_UCB_IA_URL` | URL del servicio de IA. Vacía, los endpoints de IA responden 503 | vacía |
 | `SAD_UCB_IA_TIMEOUT_RESPUESTA` | Tope para esperar al servicio de IA | `5m` |
-| `SAD_UCB_GOOGLE_CLIENT_ID` | Client ID de Google para «Continuar con Google» (público; el *client secret* no se usa). Vacío, los endpoints `/auth/google*` responden 503 | vacío (en el perfil `dev`, el del proyecto `sad-ucb`) |
-| `SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS` | Dominios de correo admitidos al entrar con Google, separados por coma. Vacío = cualquier cuenta de Google | vacío |
-| `SPRINGDOC_API_DOCS_ENABLED` / `SPRINGDOC_SWAGGER_UI_ENABLED` | Encender a propósito la documentación de la API fuera de `dev` | `false` (`true` en `dev`) |
-| `SAD_UCB_TOKENS_PURGA_CRON` | Cuándo se purgan las revocaciones de tokens vencidas | `0 30 3 * * *` (3:30, todos los días) |
+| `SAD_UCB_IA_CONSULTAS_SIMULTANEAS` | Consultas a la IA que se atienden a la vez en todo el sistema | `1` |
+| `SAD_UCB_IA_CONSULTAS_POR_PROYECTO` | Consultas que la IA responde por proyecto (una que falla no cuenta); `0`, sin límite | `10` |
+| `SAD_UCB_SISTEMA_RETENCION_DIAS` | Días que se guardan los errores técnicos de «Estado del sistema» | `30` |
+| `SAD_UCB_SISTEMA_ENLACE_REGISTROS` | Enlace a los registros completos (por ejemplo, Cloud Logging). Vacío, sin enlace | vacío |
+| `SAD_UCB_TOKENS_PURGA_CRON` / `SAD_UCB_SISTEMA_PURGA_CRON` | Cuándo se purgan las revocaciones vencidas y los errores viejos | `0 30 3 * * *` / `0 45 3 * * *` |
+| `SPRINGDOC_API_DOCS_ENABLED` / `SPRINGDOC_SWAGGER_UI_ENABLED` | Encender la documentación de la API fuera de `dev` | `false` (`true` en `dev`) |
 
 ## Tests
 
@@ -181,7 +180,16 @@ Todas tienen un default razonable para desarrollo local — solo hace falta sete
 ./mvnw clean test
 ```
 
-Corre la suite completa de tests de integración (Testcontainers levanta su propio Postgres por corrida — necesita Docker corriendo, no toca la base de `docker compose`). **411 tests.** Casi todos son de integración reales contra la app completa (`MockMvc` + Spring context), no mocks aislados; unos pocos son unitarios puros, donde no hace falta levantar nada (el generador de contraseñas temporales, el modelo de riesgo). Corren **sin** el perfil `dev`, así que ven la misma configuración que un despliegue.
+Están separados por tipo (ver [`src/test/README.md`](src/test/README.md)):
+- `src/test/unitarias/java`: sin Spring ni base, con Mockito.
+- `src/test/integracion/java`: la app completa con `MockMvc` contra un Postgres propio de Testcontainers.
+
+Corren **sin** el perfil `dev`, así que ven la misma configuración que un despliegue. La última corrida completa fue
+de **806 tests**, el 2026-11-11, y tarda unos 10 minutos. La cobertura de JaCoCo queda en
+`target/site/jacoco/index.html`. Para una sola clase: `./mvnw -q test -Dtest='Clase#metodo'`.
+
+Testcontainers levanta sus Postgres en el mismo Docker que la base local. Con otra base en uso en ese Docker (por
+ejemplo, un despliegue de prueba), conviene no correr la suite completa a la vez.
 
 ## Imagen Docker
 
@@ -195,57 +203,65 @@ docker run -p 8080:8080 \
   sad-ucb-backend
 ```
 
-Build multi-stage (`eclipse-temurin:21-jdk` para compilar, `eclipse-temurin:21-jre` para correr), usuario no-root, sin perfil `dev` — la configuración fuera de `dev` se arma enteramente con variables de entorno (binding relajado de Spring Boot), no hace falta un `application-prod.yaml`. Como corre sin `dev`, **la imagen no expone Swagger** (ver [Seguridad](#seguridad)).
+Build multi-stage (`eclipse-temurin:21-jdk` para compilar, `eclipse-temurin:21-jre` para correr), usuario no-root,
+sin perfil `dev`. La configuración se arma entera con variables de entorno, así que no hace falta un
+`application-prod.yaml`. La CI construye la imagen y comprueba que levante `UP`.
 
 ## Estructura del proyecto
 
 ```
 src/main/java/bo/edu/ucb/saducb/
-├── common/          # ProblemDetail (RFC 7807), excepciones compartidas, auditoría
-├── security/        # JWT, RBAC por proyecto (ProyectoSecurity), CustomUserDetails
-├── shared/          # StorageService (abstrae local/GCS) e IaClient (cliente del servicio de IA)
+├── common/          # Excepciones, GlobalExceptionHandler (ProblemDetail), bitácora del sistema
+├── security/        # JWT, RBAC por proyecto (ProyectoSecurity), filtro de contraseña temporal
+├── shared/          # Almacenamiento de archivos (local o GCS) y cliente del servicio de IA
 ├── config/          # Seguridad y CORS, OpenAPI, caché, idioma de la validación, tareas programadas
 └── modules/
-    ├── seguridad/    # Usuarios, auth, tokens
-    ├── proyecto/     # Proyectos, miembros
-    ├── invitacion/   # Invitar miembros por email (aceptar/rechazar)
-    ├── fase/         # Máquina de estados de las 11 sub-fases
-    ├── conocimiento/ # 1.1 Entorno externo, 1.2 Naturaleza de la entidad
-    ├── alcance/      # 2.1 Alcance y objetivos, 2.2 Tiempo y recursos
-    ├── ciclo/        # Catálogo de ciclos de negocio (para emparejar evidencia)
-    ├── evidencia/     # Subida/descarga de archivos, genérico por contexto
-    ├── riesgo/        # 4.1 Materialidad, 4.3 Riesgos + mapa de calor
-    ├── muestreo/      # 4.2 Muestreo de auditoría (MUM)
+    ├── seguridad/     # Usuarios, auth (contraseña y Google), tokens
+    ├── proyecto/      # Proyectos, miembros y su declaración de independencia
+    ├── invitacion/    # Invitar miembros (aceptar o rechazar)
+    ├── fase/          # Las 12 sub-fases, su máquina de estados y los apartados de las fichas
+    ├── conocimiento/  # 1.1 Entorno externo, 1.2 Naturaleza de la entidad
+    ├── alcance/       # 2.1 Alcance y objetivos, 2.2 Tiempo y recursos
+    ├── ciclo/         # Ciclos de negocio del proyecto (3.1 y 3.2)
+    ├── cuestionario/  # 3.1 Preguntas de control interno y banco de preguntas
+    ├── flujograma/    # 3.2 Flujogramas (draw.io) y entendimiento de cada ciclo
+    ├── evidencia/     # Subida y descarga de archivos, con versiones
+    ├── riesgo/        # 4.1 Materialidad, 4.3 Riesgos, mapa de calor y factores de fraude
+    ├── muestreo/      # 4.2 Muestreo de auditoría
+    ├── asunto/        # 5.1 Asuntos clave de auditoría
     ├── mpa/           # 5.2 Memorándum de Planificación de Auditoría
-    ├── diccionario/   # Biblioteca de plantillas/normativa/videos
-    ├── hallazgo/      # Hallazgos de auditoría
-    ├── evaluacion/    # Nota del revisor sobre un miembro
-    ├── notificacion/  # Notificaciones in-app
-    └── dashboard/     # Resumen agregado del usuario
+    ├── programa/      # 5.3 Programa de auditoría (procedimientos)
+    ├── hallazgo/      # Hallazgos, con su impacto
+    ├── evaluacion/    # Evaluación del equipo con rúbrica
+    ├── nota/          # Notas por sub-fase, con fecha límite
+    ├── actividad/     # Bitácora del proyecto
+    ├── diccionario/   # Plantillas, normativa y videos; base de conocimientos de la IA
+    ├── notificacion/  # Notificaciones en la aplicación
+    ├── dashboard/     # Resumen del usuario
+    └── sistema/       # Estado del sistema y errores técnicos
 ```
 
 Convención por módulo: `entity/`, `repository/`, `dto/`, `service/`, `controller/`.
 
-Las migraciones de base de datos están en `src/main/resources/db/migration/` (Flyway) — `V1__baseline.sql` es el esquema original y **nunca se edita**, todo cambio posterior es una migración aditiva nueva (`V2`, `V3`, ...).
+Las migraciones están en `src/main/resources/db/migration/` (Flyway). `V1__baseline.sql` es el esquema original.
+Una migración aplicada **no se edita nunca**: todo cambio es una migración nueva. La más alta es la **V73**.
+`sad_ucb_postgresql.sql` y `sad_ucb_vertabelo.sql` son documentación del esquema original; la fuente real son las
+migraciones.
 
-## Documentación del proyecto
-
-| Archivo | Para qué |
-|---|---|
-| [`HANDOFF.md`](HANDOFF.md) | Contexto completo de dominio: modelo de datos, reglas de negocio, máquina de estados, RBAC, decisiones cerradas |
-| [`NEXT_STEPS.md`](NEXT_STEPS.md) | Qué está implementado, qué falta, decisiones tomadas sesión por sesión — la memoria del proyecto entre sesiones de trabajo |
-| [`GUIA_ENDPOINTS_FRONTEND.md`](GUIA_ENDPOINTS_FRONTEND.md) | Cada pantalla del frontend mapeada a los endpoints exactos que necesita |
-| [`PARA_FRONTEND_CLAUDE.md`](PARA_FRONTEND_CLAUDE.md) | Bootstrap de contexto para trabajar en el repo del frontend (Vue.js, aparte) |
-| [`sad_ucb_cambios.md`](sad_ucb_cambios.md) | Changelog del diseño original del esquema (de 24 a 28 tablas) |
-| `sad_ucb_postgresql.sql` / `sad_ucb_vertabelo.sql` | Documentación de referencia del esquema completo (no son leídos por Docker ni Flyway — la fuente real es `V1__baseline.sql` + las migraciones) |
+La documentación de trabajo (contexto del dominio, decisiones e historial) se mantiene fuera de este repositorio.
 
 ## Estado del proyecto
 
-Backend funcionalmente completo para el flujo de planificación de auditoría (conocimiento de la entidad → alcance → control interno → riesgos y materialidad → MPA), con invitaciones, notificaciones, diccionario y hallazgos. Pendiente, bloqueado por factores externos a este repo:
+Todos los módulos de la planificación están implementados, incluida la IA. Las sugerencias de riesgos (4.3), asuntos
+clave (5.1) y procedimientos (5.3) funcionan con Gemini y con un modelo local (Ollama), con el candado pedagógico:
+nada se guarda solo y aceptar exige una justificación escrita.
 
-- **Integración con IA** (sugerencias de riesgos, candidatos de muestreo) — diseñada, sin implementar, a la espera de resolver el método de pago de la API de Gemini. Lo único que ya existe es la carga de la base de conocimiento desde el diccionario (`POST/DELETE /diccionario/{id}/ia`), que responde 503 hasta que exista el servicio Python.
-- **Despliegue real a Google Cloud** (Cloud Run + GCS) — el código de almacenamiento en GCS existe pero nunca se probó contra un bucket real, no hay cuenta de GCP todavía. Todo corre local por ahora.
-- **Limitar intentos en los endpoints públicos de `/auth`** — va en la infraestructura, el día del despliegue.
+El sistema se probó en una **prueba piloto** con estudiantes: frontend en Firebase Hosting, backend, base e IA en un
+servidor propio. Pendiente:
+
+- **Despliegue en Google Cloud** (Cloud Run, Cloud SQL y Cloud Storage): preparado y presupuestado, sin ejecutar.
+- **Límite de intentos** en `/auth` y **autenticación** entre el backend y el servicio de IA, al desplegar.
+- **Verificación por correo**, para volver a permitir cuentas con contraseña.
 
 ## Autor
 

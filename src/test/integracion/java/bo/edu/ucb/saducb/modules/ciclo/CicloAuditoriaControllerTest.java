@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -37,6 +38,9 @@ class CicloAuditoriaControllerTest {
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	private Usuario crearUsuario() {
 		Usuario usuario = new Usuario();
@@ -191,5 +195,49 @@ class CicloAuditoriaControllerTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(cicloJson("y")))
 				.andExpect(status().isForbidden());
+	}
+
+	// Revisión del 2026-11-29 (#4): borrar un ciclo solo se frenaba si tenía preguntas y la 3.1 estaba revisada. Con la
+	// 3.2, la 4.3 o la 5.3 aprobadas, el borrado se llevaba en cascada lo aprobado (revisión del flujograma, secciones,
+	// observaciones, el entendimiento del ciclo) y dejaba sin ciclo los riesgos y procedimientos. Ahora, si una sub-fase
+	// revisada o aprobada usa el ciclo, ni se borra ni se renombra; la descripción sí se puede cambiar.
+	@Test
+	void unCicloQueUsaUnaSubfaseRevisadaNoSeBorraNiSeRenombra() throws Exception {
+		Escenario e = armarEscenario();
+		Long usado = crearCiclo(e, "Ventas");
+		Long libre = crearCiclo(e, "Sin usar");
+		jdbcTemplate.update("UPDATE ciclo_auditoria SET narrativa_proceso = 'El área comercial factura…' WHERE id = ?", usado);
+		jdbcTemplate.update("UPDATE fase SET estado = 'APROBADO' WHERE proyecto_id = ? AND codigo = '3.2'", e.proyectoId());
+
+		mockMvc.perform(delete("/api/v1/ciclos/" + usado).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.title").value("Ciclo en uso"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("3.2")));
+		mockMvc.perform(put("/api/v1/ciclos/" + usado)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cicloJson("Ventas y cobranzas")))
+				.andExpect(status().isConflict());
+		// Cambiar solo la descripción no altera lo aprobado.
+		mockMvc.perform(put("/api/v1/ciclos/" + usado)
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"nombre\":\"Ventas\",\"descripcion\":\"Otra descripción\"}"))
+				.andExpect(status().isOk());
+		// Un ciclo que ninguna sub-fase revisada usa se borra igual que siempre.
+		mockMvc.perform(delete("/api/v1/ciclos/" + libre).header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isNoContent());
+	}
+
+	private Long crearCiclo(Escenario e, String nombre) throws Exception {
+		String creado = mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/ciclos")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(cicloJson(nombre)))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return ((Number) JsonPath.read(creado, "$.id")).longValue();
 	}
 }

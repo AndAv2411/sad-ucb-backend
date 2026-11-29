@@ -4,6 +4,7 @@ import bo.edu.ucb.saducb.common.NombreComparable;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaNoEncontradoException;
 import bo.edu.ucb.saducb.common.exception.CicloAuditoriaYaExisteException;
 import bo.edu.ucb.saducb.common.exception.CicloConPreguntasException;
+import bo.edu.ucb.saducb.common.exception.CicloEnUsoException;
 import bo.edu.ucb.saducb.modules.actividad.entity.TipoActividad;
 import bo.edu.ucb.saducb.modules.actividad.service.ActividadProyectoService;
 import bo.edu.ucb.saducb.modules.ciclo.dto.CicloAuditoriaRequest;
@@ -58,6 +59,9 @@ public class CicloAuditoriaService {
 	public CicloAuditoriaResponse actualizar(Long cicloId, CicloAuditoriaRequest request) {
 		CicloAuditoria c = obtenerCiclo(cicloId);
 		validarNombreLibre(c.getProyectoId(), request.nombre(), c.getId());
+		if (!NombreComparable.limpio(request.nombre()).equals(c.getNombre())) {
+			validarNoUsadoEnSubfaseCerrada(c, true);
+		}
 		String antes = c.getNombre();
 		copiarCampos(c, request);
 		cicloAuditoriaRepository.save(c);
@@ -72,6 +76,10 @@ public class CicloAuditoriaService {
 	 * Borrar un ciclo borra en cascada sus preguntas del cuestionario de la 3.1 (V48). Por eso, si tiene preguntas y la
 	 * 3.1 está revisada o aprobada, no se puede: cambiaría lo que se revisó (409 «Ciclo en uso», que nombra la 3.1
 	 * porque se puede pedir desde la 3.2). Los archivos no se borran: quedan sin ciclo, como siempre.
+	 *
+	 * <p>Desde la revisión del 2026-11-29 (#4) vale para cualquier sub-fase revisada o aprobada que use el ciclo (la
+	 * 3.2, la 4.3, la 5.3…): antes solo se miraba la 3.1, y el borrado se llevaba la revisión aprobada de un flujograma o
+	 * su entendimiento, y dejaba sin ciclo riesgos y procedimientos aprobados.
 	 */
 	@Transactional
 	public void eliminar(Long cicloId) {
@@ -87,6 +95,7 @@ public class CicloAuditoriaService {
 								ciclo.getNombre(), f.getEstado() == EstadoFase.APROBADO ? "aprobada" : "revisada");
 					});
 		}
+		validarNoUsadoEnSubfaseCerrada(ciclo, false);
 		actividadService.registrar(ciclo.getProyectoId(), null, TipoActividad.CICLO_BORRADO,
 				"nombre", ciclo.getNombre(), "preguntas", preguntas > 0 ? preguntas : null);
 		cicloAuditoriaRepository.delete(ciclo);
@@ -109,6 +118,15 @@ public class CicloAuditoriaService {
 	private void copiarCampos(CicloAuditoria c, CicloAuditoriaRequest request) {
 		c.setNombre(NombreComparable.limpio(request.nombre()));
 		c.setDescripcion(request.descripcion());
+	}
+
+	/** 409 «Ciclo en uso» si una sub-fase revisada o aprobada lo usa (ver la consulta del repositorio). */
+	private void validarNoUsadoEnSubfaseCerrada(CicloAuditoria ciclo, boolean renombrar) {
+		cicloAuditoriaRepository.subfasesCerradasQueLoUsan(ciclo.getId()).stream().findFirst().ifPresent(fila -> {
+			String[] partes = fila.split("\\|", 2);
+			throw new CicloEnUsoException(
+					ciclo.getNombre(), partes[0], "APROBADO".equals(partes[1]) ? "aprobada" : "revisada", renombrar);
+		});
 	}
 
 	private CicloAuditoria obtenerCiclo(Long id) {

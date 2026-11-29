@@ -18,6 +18,7 @@ import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
 import bo.edu.ucb.saducb.modules.proyecto.entity.ProyectoMiembro;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoMiembroRepository;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
+import bo.edu.ucb.saducb.modules.proyecto.service.ReglasDeMiembros;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import bo.edu.ucb.saducb.security.ProyectoMembresiaCache;
@@ -65,6 +66,10 @@ public class InvitacionService {
 		if (proyectoMiembroRepository.existsByProyectoIdAndUsuarioId(proyectoId, invitado.getId())) {
 			throw new MiembroYaExisteException(invitado.getId(), proyectoId);
 		}
+		// La misma regla que agregar un miembro (revisión del 2026-11-29): si no, invitar a una segunda cuenta como SOCIO
+		// y aceptar desde ella era la misma escalada con un clic más.
+		ReglasDeMiembros.validarRolOtorgable(
+				proyectoMiembroRepository.findByProyectoId(proyectoId), invitadoPorId, request.rol());
 		if (invitacionProyectoRepository.existsByProyectoIdAndUsuarioInvitadoIdAndEstado(
 				proyectoId, invitado.getId(), EstadoInvitacion.PENDIENTE)) {
 			throw new InvitacionYaExisteException(invitado.getId(), proyectoId);

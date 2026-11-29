@@ -16,6 +16,10 @@ sad-ucb:
   # Sin límite en desarrollo: los proyectos de demostración ya tienen muchas consultas.
   ia:
     consultas-por-proyecto: ${SAD_UCB_IA_CONSULTAS_POR_PROYECTO:0}
+  # En desarrollo se puede crear cuentas con contraseña: el ensayo de punta a punta y las auditorías del frontend las
+  # crean así. Fuera de dev está apagado (revisión del 2026-11-29: no comprobaba que la persona fuera dueña del correo).
+  registro:
+    con-password: ${SAD_UCB_REGISTRO_CON_PASSWORD:true}
   google:
     client-id: ${SAD_UCB_GOOGLE_CLIENT_ID:856279888168-9evs8j76rdrv42ca3nojb8bt0mmuabrv.apps.googleusercontent.com}
 

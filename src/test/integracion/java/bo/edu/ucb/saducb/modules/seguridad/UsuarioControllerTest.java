@@ -31,7 +31,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest
+// Estas pruebas crean cuentas con /auth/register, que desde el 2026-11-29 está apagado por defecto (ver
+// RegistroSoloConGoogleTest): acá se enciende.
+@SpringBootTest(properties = "sad-ucb.registro.con-password=true")
 @AutoConfigureMockMvc
 class UsuarioControllerTest {
 

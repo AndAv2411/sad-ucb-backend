@@ -170,9 +170,16 @@ public class ProyectoController {
 	@PostMapping("/{id}/miembros")
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Agregar un miembro al proyecto")
-	public MiembroResponse agregarMiembro(@PathVariable Long id, @Valid @RequestBody MiembroRequest request) {
-		return proyectoService.agregarMiembro(id, request);
+	@Operation(
+			summary = "Agregar un miembro al proyecto",
+			description = "Cualquier miembro, con un rol operativo (SENIOR, JUNIOR). Un rol de dirección (GERENTE, "
+					+ "SUPERVISOR, SOCIO) solo lo da la dirección, salvo que el proyecto todavía no tenga dirección: si no, "
+					+ "403 «Rol de dirección» (revisión del 2026-11-29).")
+	public MiembroResponse agregarMiembro(
+			@PathVariable Long id,
+			@Valid @RequestBody MiembroRequest request,
+			@AuthenticationPrincipal CustomUserDetails principal) {
+		return proyectoService.agregarMiembro(id, request, principal.getUsuario().getId());
 	}
 
 	@PutMapping("/{id}/miembros/{usuarioId}")
@@ -191,8 +198,12 @@ public class ProyectoController {
 	@DeleteMapping("/{id}/miembros/{usuarioId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize("@proyectoSecurity.esMiembro(#id, authentication)")
-	@Operation(summary = "Quitar un miembro del proyecto")
-	public void eliminarMiembro(@PathVariable Long id, @PathVariable Long usuarioId) {
-		proyectoService.eliminarMiembro(id, usuarioId);
+	@Operation(
+			summary = "Quitar un miembro del proyecto",
+			description = "A otro miembro lo quita la dirección (si el proyecto tiene); cada uno puede quitarse a sí mismo. "
+					+ "Si no, 403 «Quitar miembros» (revisión del 2026-11-29).")
+	public void eliminarMiembro(
+			@PathVariable Long id, @PathVariable Long usuarioId, @AuthenticationPrincipal CustomUserDetails principal) {
+		proyectoService.eliminarMiembro(id, usuarioId, principal.getUsuario().getId());
 	}
 }

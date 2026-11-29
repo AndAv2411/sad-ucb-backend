@@ -235,10 +235,7 @@ public class MuestreoService {
 				ContextoEvidencia.POBLACION_MUESTREO, null, usuarioId);
 
 		String nombre = (nombrePoblacion == null || nombrePoblacion.isBlank()) ? archivo.getOriginalFilename() : nombrePoblacion.strip();
-		BigDecimal totalMonto = filas.stream()
-				.map(FilaPoblacionDto::saldo)
-				.filter(Objects::nonNull)
-				.reduce(BigDecimal.ZERO, BigDecimal::add);
+		BigDecimal totalMonto = PoblacionExcelParser.sumarSaldos(filas);
 		muestreo.setPoblacionNombre(nombre.length() > 150 ? nombre.substring(0, 150) : nombre);
 		muestreo.setTotalRegistrosPoblacion(filas.size());
 		muestreo.setTotalMontoPoblacion(totalMonto);

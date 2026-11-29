@@ -186,4 +186,34 @@ class PoblacionExcelParserBateriaTest {
 		assertThat(importar(xlsx).filas().get(0).codigo()).isEqualTo("VERDADERO");
 	}
 
+
+	// Revisión del 2026-11-29 (#9): la columna del saldo es NUMERIC(16,2), hasta 99.999.999.999.999,99. Un saldo más
+	// grande daba «numeric field overflow» al guardar, un 500. Ahora entra como saldo ilegible, con su fila, como un
+	// «s/d»; y si los saldos son legibles pero su suma no entra, se rechaza el archivo diciéndolo.
+	@Test
+	void unSaldoQueNoEntraEnLaBaseEntraComoIlegible() throws Exception {
+		byte[] xlsx = libro(wb -> {
+			celda(wb, 2, 3).setCellValue(1e15);
+			celda(wb, 3, 3).setCellValue("123456789012345678,00");
+		});
+		PoblacionExcelParser.ResultadoParseo r = importar(xlsx);
+		assertThat(r.filas().get(1).saldo()).isNull();
+		assertThat(r.filas().get(2).saldo()).isNull();
+		assertThat(r.saldosIlegibles()).extracting(SaldoIlegible::fila).containsExactly(3, 4);
+		assertThat(r.filas().get(0).saldo()).isEqualByComparingTo("100");
+	}
+
+	@Test
+	void unaSumaDeSaldosQueNoEntraEnLaBaseSeRechaza() throws Exception {
+		byte[] xlsx = libro(wb -> {
+			for (int f = 1; f <= 5; f++) {
+				celda(wb, f, 3).setCellValue(90_000_000_000_000d);
+			}
+		});
+		PoblacionExcelParser.ResultadoParseo r = importar(xlsx);
+		assertThatThrownBy(() -> PoblacionExcelParser.sumarSaldos(r.filas()))
+				.isInstanceOf(ArchivoInvalidoException.class)
+				.hasMessageContaining("suma de los saldos");
+		assertThat(PoblacionExcelParser.sumarSaldos(r.filas().subList(0, 1))).isEqualByComparingTo("90000000000000");
+	}
 }

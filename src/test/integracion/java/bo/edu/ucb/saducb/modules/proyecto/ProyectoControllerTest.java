@@ -181,6 +181,8 @@ class ProyectoControllerTest {
 	}
 
 	// Editar el proyecto y agregar miembros no requiere ser revisor — cualquier miembro (incluido un operativo) puede hacerlo.
+	// Mientras el proyecto no tenga dirección, también con un rol de dirección: si no, un proyecto creado por un JUNIOR
+	// solo nunca podría sumar a su gerente o socio (revisión del 2026-11-29).
 	@Test
 	void miembroOperativoPuedeEditarProyectoYAgregarMiembros() throws Exception {
 		Usuario creador = crearUsuario(RolSistema.USUARIO);
@@ -277,8 +279,9 @@ class ProyectoControllerTest {
 		mockMvc.perform(post("/api/v1/fases/" + fases.get(0).getId() + "/revisar").header("Authorization", "Bearer " + tokenRevisor))
 				.andExpect(status().isOk());
 		Usuario socio = crearUsuario(RolSistema.USUARIO);
+		// Con un gerente en el proyecto, el socio lo suma la dirección (revisión del 2026-11-29).
 		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
-						.header("Authorization", "Bearer " + tokenOperativo)
+						.header("Authorization", "Bearer " + tokenRevisor)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())))
 				.andExpect(status().isCreated());
@@ -313,13 +316,17 @@ class ProyectoControllerTest {
 				.andExpect(jsonPath("$.content[0].faltaSocio").value(true))
 				.andExpect(jsonPath("$.content[0].faltaRevisor").value(true));
 
+		// El socio lo suma el creador (el proyecto todavía no tiene dirección); el supervisor, el socio (revisión del
+		// 2026-11-29: con dirección, un rol de dirección lo da la dirección).
+		String quienSuma = token;
 		for (String rol : List.of("SOCIO", "SUPERVISOR")) {
 			Usuario otro = crearUsuario(RolSistema.USUARIO);
 			mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
-							.header("Authorization", "Bearer " + token)
+							.header("Authorization", "Bearer " + quienSuma)
 							.contentType(MediaType.APPLICATION_JSON)
 							.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(otro.getId(), rol)))
 					.andExpect(status().isCreated());
+			quienSuma = token(otro.getEmail());
 		}
 		mockMvc.perform(get("/api/v1/proyectos").header("Authorization", "Bearer " + token))
 				.andExpect(jsonPath("$.content[0].faltaSocio").value(false))
@@ -398,8 +405,9 @@ class ProyectoControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.rol").value("SENIOR"));
 
+		// A otro miembro lo quita la dirección (revisión del 2026-11-29).
 		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + otro.getId())
-						.header("Authorization", "Bearer " + token))
+						.header("Authorization", "Bearer " + tokenRevisor))
 				.andExpect(status().isNoContent());
 
 		mockMvc.perform(
@@ -626,6 +634,72 @@ class ProyectoControllerTest {
 						.content("""
 								{"rol":"SENIOR"}"""))
 				.andExpect(status().isForbidden());
+	}
+
+	// Revisión del 2026-11-29 (#1): agregar miembros pedía solo ser miembro, y un JUNIOR sumaba una segunda cuenta suya
+	// como SOCIO o GERENTE para aprobarse y calificarse. Con dirección en el proyecto, un rol de dirección solo lo da la
+	// dirección; un operativo sigue sumando compañeros con roles operativos.
+	@Test
+	void unOperativoNoDaRolDeDireccionSiElProyectoYaTieneDireccion() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+		Usuario junior = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"JUNIOR\"}".formatted(junior.getId())))
+				.andExpect(status().isCreated());
+		String tokenJunior = token(junior.getEmail());
+
+		for (String rol : new String[] {"SOCIO", "GERENTE", "SUPERVISOR"}) {
+			Usuario segundaCuenta = crearUsuario(RolSistema.USUARIO);
+			mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+							.header("Authorization", "Bearer " + tokenJunior)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(segundaCuenta.getId(), rol)))
+					.andExpect(status().isForbidden())
+					.andExpect(jsonPath("$.title").value("Rol de dirección"));
+		}
+		Usuario companero = crearUsuario(RolSistema.USUARIO);
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + tokenJunior)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"SENIOR\"}".formatted(companero.getId())))
+				.andExpect(status().isCreated());
+	}
+
+	// Y quitaba a cualquiera, también al socio si quedaba un gerente. Ahora a otro lo quita la dirección; cada uno puede
+	// quitarse a sí mismo.
+	@Test
+	void unOperativoNoQuitaAOtroPeroSiPuedeIrse() throws Exception {
+		Usuario creador = crearUsuario(RolSistema.USUARIO);
+		String token = token(creador.getEmail());
+		Long proyectoId = crearProyecto(token, "GERENTE", "[]");
+		Usuario socio = crearUsuario(RolSistema.USUARIO);
+		Usuario junior = crearUsuario(RolSistema.USUARIO);
+		Usuario senior = crearUsuario(RolSistema.USUARIO);
+		for (Object[] m : new Object[][] {{socio, "SOCIO"}, {junior, "JUNIOR"}, {senior, "SENIOR"}}) {
+			mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+							.header("Authorization", "Bearer " + token)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(((Usuario) m[0]).getId(), m[1])))
+					.andExpect(status().isCreated());
+		}
+		String tokenJunior = token(junior.getEmail());
+
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + socio.getId())
+						.header("Authorization", "Bearer " + tokenJunior))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + senior.getId())
+						.header("Authorization", "Bearer " + tokenJunior))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + junior.getId())
+						.header("Authorization", "Bearer " + tokenJunior))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(delete("/api/v1/proyectos/" + proyectoId + "/miembros/" + senior.getId())
+						.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
 	}
 
 	// No se puede quitar al último miembro de un proyecto — dejaría el proyecto huérfano (nadie podría
@@ -1135,7 +1209,7 @@ class ProyectoControllerTest {
 				.andExpect(status().isOk());
 		Usuario socio = crearUsuario(RolSistema.USUARIO);
 		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
-						.header("Authorization", "Bearer " + token)
+						.header("Authorization", "Bearer " + tokenRevisor)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())))
 				.andExpect(status().isCreated());

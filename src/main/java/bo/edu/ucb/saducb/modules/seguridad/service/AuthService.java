@@ -11,6 +11,7 @@ import bo.edu.ucb.saducb.common.exception.CuentaGoogleNoRegistradaException;
 import bo.edu.ucb.saducb.common.exception.CuentaSinPasswordException;
 import bo.edu.ucb.saducb.common.exception.DominioNoPermitidoException;
 import bo.edu.ucb.saducb.common.exception.EmailYaRegistradoException;
+import bo.edu.ucb.saducb.common.exception.RegistroSoloConGoogleException;
 import bo.edu.ucb.saducb.common.exception.PasswordYaDefinidaException;
 import bo.edu.ucb.saducb.common.exception.TokenInvalidoException;
 import bo.edu.ucb.saducb.common.exception.UsuarioNoEncontradoException;
@@ -84,6 +85,9 @@ public class AuthService {
 
 	@Transactional
 	public UsuarioResponse registrar(RegisterRequest request) {
+		if (!registroProperties.conPassword()) {
+			throw new RegistroSoloConGoogleException();
+		}
 		validarCorreoParaRegistro(request.email());
 		if (usuarioRepository.existsByEmail(request.email())) {
 			throw new EmailYaRegistradoException(request.email());
@@ -294,6 +298,13 @@ public class AuthService {
 							+ "y por seguridad no se vincula solo.");
 		}
 		usuario.setGoogleSub(identidad.sub());
+		// Revisión del 2026-11-29 (#3): no hay forma de saber quién puso esa contraseña. Antes cualquiera registraba un
+		// correo ajeno con la suya, y al entrar el dueño con Google quedaba dentro de esa cuenta mientras el otro seguía
+		// entrando. Google prueba que esta persona es la dueña del correo: la contraseña se borra y se cierran las
+		// sesiones abiertas con ella. El dueño puede definir una nueva desde su perfil, confirmando con Google.
+		usuario.setPasswordHash(null);
+		usuario.setPasswordTemporal(false);
+		usuario.setTokenGeneracion(usuario.getTokenGeneracion() + 1);
 		auditoriaService.registrarComo(
 				usuario.getId(),
 				"USUARIO_GOOGLE_VINCULADO",
