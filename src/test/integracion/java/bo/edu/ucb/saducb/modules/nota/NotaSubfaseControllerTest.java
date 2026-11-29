@@ -102,16 +102,21 @@ class NotaSubfaseControllerTest {
 		Long proyectoId = ((Number) JsonPath.read(proyecto, "$.id")).longValue();
 		Usuario bruno = crearUsuario("Bruno Gerente", RolSistema.USUARIO);
 		Usuario carla = crearUsuario("Carla Socia", RolSistema.USUARIO);
-		for (var m : List.of(Map.entry(bruno, "GERENTE"), Map.entry(carla, "SOCIO"))) {
-			mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
-							.header("Authorization", "Bearer " + tokenAna)
-							.contentType(MediaType.APPLICATION_JSON)
-							.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(m.getKey().getId(), m.getValue())))
-					.andExpect(status().isCreated());
-		}
+		String tokenBruno = token(bruno);
+		// Ana suma al gerente y el gerente al socio: un rol de dirección lo da la dirección (ReglasDeMiembros).
+		sumar(proyectoId, tokenAna, bruno, "GERENTE");
+		sumar(proyectoId, tokenBruno, carla, "SOCIO");
 		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
 				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
-		return new Escenario(fases, tokenAna, ana.getId(), token(bruno), bruno.getId(), token(carla), carla.getId());
+		return new Escenario(fases, tokenAna, ana.getId(), tokenBruno, bruno.getId(), token(carla), carla.getId());
+	}
+
+	private void sumar(Long proyectoId, String token, Usuario usuario, String rol) throws Exception {
+		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
+						.header("Authorization", "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"usuarioId\":%d,\"rol\":\"%s\"}".formatted(usuario.getId(), rol)))
+				.andExpect(status().isCreated());
 	}
 
 	private ResultActions escribir(String token, Long faseId, Long para, String texto, String fecha) throws Exception {

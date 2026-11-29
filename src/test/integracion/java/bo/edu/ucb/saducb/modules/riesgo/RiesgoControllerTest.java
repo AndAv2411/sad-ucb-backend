@@ -558,7 +558,7 @@ class RiesgoControllerTest {
 				.andExpect(jsonPath("$.detail").value("No se puede editar contenido de una fase en estado REVISADO"));
 		Usuario socio = crearUsuario();
 		mockMvc.perform(post("/api/v1/proyectos/" + e.proyectoId() + "/miembros")
-				.header("Authorization", "Bearer " + e.token())
+				.header("Authorization", "Bearer " + tokenRevisor)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())));
 		mockMvc.perform(post("/api/v1/fases/" + e.faseId() + "/aprobar").header("Authorization", "Bearer " + token(socio.getEmail())))

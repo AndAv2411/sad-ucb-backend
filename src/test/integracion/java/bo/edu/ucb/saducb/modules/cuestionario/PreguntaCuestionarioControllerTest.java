@@ -111,7 +111,8 @@ class PreguntaCuestionarioControllerTest {
 		Usuario revisor = crearUsuario("Bruno Gerente", RolSistema.USUARIO);
 		Usuario socio = crearUsuario("Carla Socia", RolSistema.USUARIO);
 		agregarMiembro(proyectoId, tokenOperativo, revisor, "GERENTE");
-		agregarMiembro(proyectoId, tokenOperativo, socio, "SOCIO");
+		// Al socio lo suma el gerente: un rol de dirección lo da la dirección (ReglasDeMiembros).
+		agregarMiembro(proyectoId, token(revisor), socio, "SOCIO");
 
 		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
 				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));

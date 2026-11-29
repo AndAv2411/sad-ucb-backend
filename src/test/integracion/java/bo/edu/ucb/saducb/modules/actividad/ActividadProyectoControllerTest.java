@@ -55,7 +55,10 @@ class ActividadProyectoControllerTest {
 	@Autowired
 	private FaseRepository faseRepository;
 
-	/** Ana (SENIOR) creó el proyecto; Bruno es GERENTE, Carla SOCIA; Diego entró por invitación y se fue. */
+	/**
+	 * Ana (SENIOR) creó el proyecto y sumó a Bruno como GERENTE, que sumó a Carla como SOCIA; Diego entró por invitación
+	 * y se fue.
+	 */
 	private record Escenario(Long proyectoId, Long fase31, String ana, String bruno, Long brunoId) {
 	}
 
@@ -118,7 +121,8 @@ class ActividadProyectoControllerTest {
 		String miembros = "/api/v1/proyectos/" + proyectoId + "/miembros";
 		enviar("POST", miembros, tAna, "{\"usuarioId\":%d,\"rol\":\"GERENTE\"}".formatted(bruno.getId()))
 				.andExpect(status().isCreated());
-		enviar("POST", miembros, tAna, "{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(carla.getId()))
+		// Al socio lo suma el gerente: un rol de dirección lo da la dirección (ReglasDeMiembros).
+		enviar("POST", miembros, tBruno, "{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(carla.getId()))
 				.andExpect(status().isCreated());
 
 		Long ventas = id(enviar("POST", "/api/v1/proyectos/" + proyectoId + "/ciclos", tAna, "{\"nombre\":\"Ventas\"}")
@@ -225,7 +229,7 @@ class ActividadProyectoControllerTest {
 				.allMatch(t -> t.startsWith("PREGUNTA_") || t.startsWith("FASE_"));
 		assertThat(tipos(bitacora(e, e.ana(), "&usuarioId=" + e.brunoId()))).containsExactly(
 				"MIEMBRO_QUITADO", "MIEMBRO_ROL_CAMBIADO", "INVITACION_ENVIADA",
-				"PREGUNTA_APROBADA", "FASE_OBSERVADA", "PREGUNTA_RECHAZADA");
+				"PREGUNTA_APROBADA", "FASE_OBSERVADA", "PREGUNTA_RECHAZADA", "MIEMBRO_AGREGADO");
 		// En UTC («…Z»): un «+» en la URL se leería como espacio.
 		String manana = OffsetDateTime.now(ZoneOffset.UTC).plusDays(1).withNano(0).toString();
 		assertThat(tipos(bitacora(e, e.ana(), "&desde=" + manana))).isEmpty();

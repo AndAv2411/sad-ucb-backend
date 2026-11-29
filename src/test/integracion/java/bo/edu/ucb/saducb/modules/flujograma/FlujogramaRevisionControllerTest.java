@@ -116,13 +116,15 @@ class FlujogramaRevisionControllerTest {
 				.formatted(UUID.randomUUID())).andExpect(status().isCreated()));
 		Usuario bruno = crearUsuario("Bruno Gerente", RolSistema.USUARIO);
 		Usuario sofia = crearUsuario("Sofía Socia", RolSistema.USUARIO);
+		String tokenBruno = token(bruno);
+		// Ana suma al gerente y el gerente a la socia: un rol de dirección lo da la dirección (ReglasDeMiembros).
 		miembro(proyectoId, ana, bruno, "GERENTE");
-		miembro(proyectoId, ana, sofia, "SOCIO");
+		miembro(proyectoId, tokenBruno, sofia, "SOCIO");
 		Map<String, Long> fases = faseRepository.findByProyectoIdOrderByOrden(proyectoId).stream()
 				.collect(Collectors.toMap(Fase::getCodigo, Fase::getId));
 		Long ventas = ciclo(proyectoId, ana, "Ventas");
 		Long compras = ciclo(proyectoId, ana, "Compras");
-		return new Escenario(proyectoId, fases, anaUsuario, ana, token(bruno), token(sofia), ventas, compras);
+		return new Escenario(proyectoId, fases, anaUsuario, ana, tokenBruno, token(sofia), ventas, compras);
 	}
 
 	private Long ciclo(Long proyectoId, String token, String nombre) throws Exception {

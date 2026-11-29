@@ -108,7 +108,7 @@ class FaseControllerTest {
 		// V37: el socio aprueba lo que el revisor revisó.
 		Usuario socio = crearUsuario();
 		mockMvc.perform(post("/api/v1/proyectos/" + proyectoId + "/miembros")
-						.header("Authorization", "Bearer " + tokenOperativo)
+						.header("Authorization", "Bearer " + tokenRevisor)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"usuarioId\":%d,\"rol\":\"SOCIO\"}".formatted(socio.getId())))
 				.andExpect(status().isCreated());
