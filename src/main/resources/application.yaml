@@ -78,6 +78,10 @@ sad-ucb:
     # deshabilitada: sus endpoints responden 503 y el resto del sistema sigue igual (degradación elegante,
     # HANDOFF.md §7).
     url: ${SAD_UCB_IA_URL:}
+    # Secreto compartido con el servicio de IA (2026-11-30), que lo exige en todo salvo /health: el mismo valor
+    # que su SAD_UCB_IA_TOKEN. Vacío, no se manda: solo en local, con la IA en 127.0.0.1. En Cloud Run, de
+    # Secret Manager.
+    token: ${SAD_UCB_IA_TOKEN:}
     timeout-conexion: 5s
     # Tope para esperar la respuesta. Indexar una norma larga puede tardar y se hace dentro de la misma
     # petición (en Cloud Run la CPU se corta al responder), así que el timeout de petición del backend en

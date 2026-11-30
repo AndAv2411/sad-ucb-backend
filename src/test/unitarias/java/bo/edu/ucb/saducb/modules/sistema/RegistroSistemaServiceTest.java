@@ -82,7 +82,7 @@ class RegistroSistemaServiceTest {
 		when(entorno.getActiveProfiles()).thenReturn(new String[0]);
 
 		EstadoSistemaService estado = new EstadoSistemaService(jdbc,
-				new IaProperties("", Duration.ofSeconds(5), Duration.ofMinutes(5)), consultas, registros, build, entorno, "");
+				new IaProperties("", Duration.ofSeconds(5), Duration.ofMinutes(5), ""), consultas, registros, build, entorno, "");
 		EstadoSistemaResponse r = estado.estado();
 
 		assertThat(r.ia().estado()).isEqualTo("APAGADA");
@@ -104,7 +104,7 @@ class RegistroSistemaServiceTest {
 		when(entorno.getActiveProfiles()).thenReturn(new String[] {"dev"});
 
 		EstadoSistemaResponse r = new EstadoSistemaService(jdbc, new IaProperties(null, Duration.ofSeconds(5),
-				Duration.ofMinutes(5)), mock(RagConsultaLogRepository.class), registros, build, entorno,
+				Duration.ofMinutes(5), null), mock(RagConsultaLogRepository.class), registros, build, entorno,
 				"https://console.cloud.google.com/logs").estado();
 
 		assertThat(r.baseDeDatos().estado()).isEqualTo("SIN_RESPUESTA");

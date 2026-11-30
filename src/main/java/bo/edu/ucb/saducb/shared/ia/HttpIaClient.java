@@ -68,7 +68,12 @@ class HttpIaClient implements IaClient {
 				.build();
 		JdkClientHttpRequestFactory fabrica = new JdkClientHttpRequestFactory(httpClient);
 		fabrica.setReadTimeout(propiedades.timeoutRespuesta());
-		return new HttpIaClient(RestClient.builder().baseUrl(propiedades.url()).requestFactory(fabrica).build());
+		RestClient.Builder constructor = RestClient.builder().baseUrl(propiedades.url()).requestFactory(fabrica);
+		if (propiedades.conToken()) {
+			// En cada llamada (2026-11-30): la IA responde 401 a cualquier otra cosa que no sea /health.
+			constructor.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + propiedades.token().strip());
+		}
+		return new HttpIaClient(constructor.build());
 	}
 
 	@Override
@@ -295,7 +300,12 @@ class HttpIaClient implements IaClient {
 			if (ex.getStatusCode().value() == 409) {
 				throw new BaseConocimientoVaciaException();
 			}
-			log.warn("El servicio de IA rechazó la solicitud a {}: {}", ruta, ex.getMessage());
+			if (esTokenRechazado(ex)) {
+				log.error("El servicio de IA rechazó el token en {}: revisar que SAD_UCB_IA_TOKEN sea el mismo en el "
+						+ "backend y en la IA", ruta);
+			} else {
+				log.warn("El servicio de IA rechazó la solicitud a {}: {}", ruta, ex.getMessage());
+			}
 			throw new IaNoDisponibleException("Rechazó la solicitud a " + ruta + ": " + ex.getMessage());
 		} catch (RestClientException ex) {
 			throw traducir(ex, "consultar " + ruta);
@@ -388,8 +398,18 @@ class HttpIaClient implements IaClient {
 				&& RECHAZOS_DEL_DOCUMENTO.contains(rechazo.getStatusCode().value())) {
 			return new DocumentoNoProcesableException(detalleDe(rechazo));
 		}
-		log.warn("El servicio de IA falló al {}: {}", operacion, ex.getMessage());
+		if (esTokenRechazado(ex)) {
+			log.error("El servicio de IA rechazó el token al {}: revisar que SAD_UCB_IA_TOKEN sea el mismo en el "
+					+ "backend y en la IA", operacion);
+		} else {
+			log.warn("El servicio de IA falló al {}: {}", operacion, ex.getMessage());
+		}
 		return new IaNoDisponibleException("Falló al " + operacion + ": " + ex);
+	}
+
+	/** Un 401 de la IA es configuración, no una caída: el token no coincide o falta (2026-11-30). */
+	private static boolean esTokenRechazado(RestClientException ex) {
+		return ex instanceof HttpClientErrorException rechazo && rechazo.getStatusCode().value() == 401;
 	}
 
 	/** El "detail" con el que responde FastAPI ({"detail": "..."}), o null si el cuerpo no lo trae. */

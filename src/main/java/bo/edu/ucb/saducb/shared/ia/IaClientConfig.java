@@ -24,6 +24,10 @@ public class IaClientConfig {
 			return new IaNoConfiguradaClient();
 		}
 		log.info("Servicio de IA configurado en {}", propiedades.url());
+		if (!propiedades.conToken()) {
+			log.warn("Sin SAD_UCB_IA_TOKEN: si el servicio de IA tiene token, responderá 401 a todo. Sin token en los "
+					+ "dos lados solo sirve en local, con la IA escuchando en 127.0.0.1");
+		}
 		return HttpIaClient.crear(propiedades);
 	}
 }

@@ -117,6 +117,8 @@ public class EstadoSistemaService {
 		}
 		Map<String, String> datos = new LinkedHashMap<>();
 		datos.put("Dirección", URI.create(ia.url()).getHost());
+		// /health no lo pide, así que «Responde» no prueba el token: se informa si está puesto (2026-11-30).
+		datos.put("Token", ia.conToken() ? "Configurado" : "Sin token (solo en local)");
 		long t0 = System.nanoTime();
 		try {
 			clienteSalud.get().uri(ia.url().replaceAll("/+$", "") + "/health").retrieve().toBodilessEntity();

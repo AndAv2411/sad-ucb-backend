@@ -166,6 +166,7 @@ fijarlas en un despliegue.
 | `SAD_UCB_GOOGLE_CLIENT_ID` | Client ID de Google (público; el *client secret* no se usa). Vacío, `/auth/google*` responde 503 | vacío (en `dev`, el del proyecto) |
 | `SAD_UCB_GOOGLE_DOMINIOS_PERMITIDOS` | Dominios admitidos al crear una cuenta con Google. Vacío = cualquiera | vacío |
 | `SAD_UCB_IA_URL` | URL del servicio de IA. Vacía, los endpoints de IA responden 503 | vacía |
+| `SAD_UCB_IA_TOKEN` | Secreto compartido con el servicio de IA (el mismo `SAD_UCB_IA_TOKEN` allá), que lo exige en todo salvo `/health`. Vacío, solo en local; **obligatorio en Cloud Run** | vacío |
 | `SAD_UCB_IA_TIMEOUT_RESPUESTA` | Tope para esperar al servicio de IA | `5m` |
 | `SAD_UCB_IA_CONSULTAS_SIMULTANEAS` | Consultas a la IA que se atienden a la vez en todo el sistema | `1` |
 | `SAD_UCB_IA_CONSULTAS_POR_PROYECTO` | Consultas que la IA responde por proyecto (una que falla no cuenta); `0`, sin límite | `10` |
@@ -185,7 +186,7 @@ Están separados por tipo (ver [`src/test/README.md`](src/test/README.md)):
 - `src/test/integracion/java`: la app completa con `MockMvc` contra un Postgres propio de Testcontainers.
 
 Corren **sin** el perfil `dev`, así que ven la misma configuración que un despliegue. La última corrida completa fue
-de **823 tests**, el 2026-11-30 (dos pruebas se ajustaron a V74 y se volvieron a correr por clase), y tarda unos
+de **828 tests**, el 2026-11-30 (con el piloto abajo, sin fallos), y tarda unos
 10 minutos. La cobertura de JaCoCo queda en
 `target/site/jacoco/index.html`. Para una sola clase: `./mvnw -q test -Dtest='Clase#metodo'`.
 
