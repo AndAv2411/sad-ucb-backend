@@ -10,7 +10,8 @@ package bo.edu.ucb.saducb.shared.ia;
 public enum UsoIa {
 	RIESGOS("Riesgos (4.3)"),
 	PROCEDIMIENTOS("Programa de auditoría (5.3)"),
-	ASUNTOS_CLAVE("Asuntos clave (5.1)");
+	ASUNTOS_CLAVE("Asuntos clave (5.1)"),
+	PREGUNTAS_CONTROL("Cuestionario de control interno (3.1)");
 
 	private final String etiqueta;
 

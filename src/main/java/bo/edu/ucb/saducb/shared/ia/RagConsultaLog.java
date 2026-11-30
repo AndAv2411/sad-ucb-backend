@@ -27,6 +27,8 @@ public class RagConsultaLog {
 	public static final String SUGERENCIA_PROCEDIMIENTO = "SUGERENCIA_PROCEDIMIENTO";
 	/** Desde V56 (B7c). */
 	public static final String SUGERENCIA_ASUNTO_CLAVE = "SUGERENCIA_ASUNTO_CLAVE";
+	/** Preguntas del cuestionario de control interno de la 3.1 (V74). */
+	public static final String SUGERENCIA_PREGUNTA_CONTROL = "SUGERENCIA_PREGUNTA_CONTROL";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)

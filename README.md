@@ -185,7 +185,8 @@ Están separados por tipo (ver [`src/test/README.md`](src/test/README.md)):
 - `src/test/integracion/java`: la app completa con `MockMvc` contra un Postgres propio de Testcontainers.
 
 Corren **sin** el perfil `dev`, así que ven la misma configuración que un despliegue. La última corrida completa fue
-de **806 tests**, el 2026-11-11, y tarda unos 10 minutos. La cobertura de JaCoCo queda en
+de **823 tests**, el 2026-11-30 (dos pruebas se ajustaron a V74 y se volvieron a correr por clase), y tarda unos
+10 minutos. La cobertura de JaCoCo queda en
 `target/site/jacoco/index.html`. Para una sola clase: `./mvnw -q test -Dtest='Clase#metodo'`.
 
 Testcontainers levanta sus Postgres en el mismo Docker que la base local. Con otra base en uso en ese Docker (por
@@ -244,7 +245,7 @@ src/main/java/bo/edu/ucb/saducb/
 Convención por módulo: `entity/`, `repository/`, `dto/`, `service/`, `controller/`.
 
 Las migraciones están en `src/main/resources/db/migration/` (Flyway). `V1__baseline.sql` es el esquema original.
-Una migración aplicada **no se edita nunca**: todo cambio es una migración nueva. La más alta es la **V73**.
+Una migración aplicada **no se edita nunca**: todo cambio es una migración nueva. La más alta es la **V74**.
 `sad_ucb_postgresql.sql` y `sad_ucb_vertabelo.sql` son documentación del esquema original; la fuente real son las
 migraciones.
 

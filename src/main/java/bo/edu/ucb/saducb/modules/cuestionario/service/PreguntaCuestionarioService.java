@@ -24,6 +24,7 @@ import bo.edu.ucb.saducb.modules.notificacion.service.NotificacionService;
 import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
 import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
+import bo.edu.ucb.saducb.shared.ia.JustificacionAceptacion;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.OffsetDateTime;
@@ -120,8 +121,22 @@ public class PreguntaCuestionarioService {
 		p.setOrden(preguntaRepository.maximoOrden(faseId, request.cicloId()) + 1);
 		p.setTexto(request.texto().strip());
 		p.setCreadoPor(usuarioAutenticado().getId());
+		// La procedencia de la IA, solo al crear (V74), como en los asuntos clave: editar no la cambia.
+		p.setSugeridoPorIa(Boolean.TRUE.equals(request.sugeridoPorIa()));
+		p.setSinRespaldoNormativo(p.isSugeridoPorIa() && Boolean.TRUE.equals(request.sinRespaldoNormativo()));
+		p.setJustificacionAceptacion(
+				JustificacionAceptacion.alCrear(p.isSugeridoPorIa(), request.justificacionAceptacion()));
+		p.setFuente(p.isSugeridoPorIa() ? fuenteLimpia(request.fuente()) : null);
 		PreguntaCuestionarioResponse respuesta = guardar(p);
-		actividadService.registrar(fase, TipoActividad.PREGUNTA_ESCRITA, "texto", p.getTexto(), "ciclo", p.getCicloNombre());
+		// Una entrada por pregunta, como en los asuntos clave y los riesgos: la de la IA ya dice qué se agregó, y
+		// «escribió una pregunta» sería falso.
+		if (p.isSugeridoPorIa()) {
+			actividadService.registrar(fase, TipoActividad.SUGERENCIA_IA_ACEPTADA, "que", "PREGUNTA_CONTROL",
+					"texto", p.getTexto(), "ciclo", p.getCicloNombre(), "justificacion", p.getJustificacionAceptacion(),
+					"sinRespaldo", p.isSinRespaldoNormativo() ? true : null);
+		} else {
+			actividadService.registrar(fase, TipoActividad.PREGUNTA_ESCRITA, "texto", p.getTexto(), "ciclo", p.getCicloNombre());
+		}
 		return respuesta;
 	}
 
@@ -172,6 +187,8 @@ public class PreguntaCuestionarioService {
 		PreguntaCuestionario p = obtenerPregunta(preguntaId);
 		faseService.registrarEdicion(p.getFaseId());
 		compararVersion(p, request.version());
+		p.setJustificacionAceptacion(JustificacionAceptacion.alEditar(
+				p.isSugeridoPorIa(), p.getJustificacionAceptacion(), request.justificacionAceptacion()));
 		String texto = request.texto().strip();
 		if (!texto.equals(p.getTexto())) {
 			boolean estabaRevisada = p.getEstado() != EstadoPregunta.PENDIENTE;
@@ -251,6 +268,11 @@ public class PreguntaCuestionarioService {
 		return PreguntaCuestionarioResponse.desde(p, nombres::get);
 	}
 
+	/** La fuente que trajo la sugerencia, sin espacios de más; vacía queda null. */
+	private static String fuenteLimpia(String fuente) {
+		return fuente == null || fuente.isBlank() ? null : fuente.strip();
+	}
+
 	private static void compararVersion(PreguntaCuestionario p, OffsetDateTime version) {
 		if (version != null && !Objects.equals(version, p.getActualizadoEn())) {
 			throw new OptimisticLockingFailureException(
@@ -259,7 +281,7 @@ public class PreguntaCuestionarioService {
 	}
 
 	/** La sub-fase, si es la 3.1 y el ciclo, si viene, es del proyecto. Sin ciclo, la pregunta va aparte (V58). */
-	Fase faseDelCuestionario(Long faseId, Long cicloId) {
+	public Fase faseDelCuestionario(Long faseId, Long cicloId) {
 		Fase fase = obtenerFase(faseId);
 		if (!FirmasDelCuestionario.CODIGO_FASE.equals(fase.getCodigo())) {
 			throw new CampoInvalidoException("faseId", "las preguntas del cuestionario son de la sub-fase 3.1");

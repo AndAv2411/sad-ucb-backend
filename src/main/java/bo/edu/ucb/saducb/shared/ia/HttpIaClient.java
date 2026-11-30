@@ -34,6 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * POST   /ia/sugerir-riesgos            JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
  * POST   /ia/sugerir-procedimientos     JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
  * POST   /ia/sugerir-asuntos-clave      JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
+ * POST   /ia/sugerir-preguntas-control  JSON (snake_case)               → 200 {"sugerencias": [...], "respaldo", ...}
  * GET    /ia/base                                                       → 200 {"documentos", "fragmentos", ...}
  * </pre>
  *
@@ -234,6 +235,41 @@ class HttpIaClient implements IaClient {
 		} catch (RuntimeException ex) {
 			log.error("Respuesta inesperada del servicio de IA al sugerir asuntos clave: {}", respuesta, ex);
 			throw new IaNoDisponibleException("Respuesta inesperada al sugerir asuntos clave: " + ex);
+		}
+	}
+
+	@Override
+	public RespuestaSugerenciasPreguntaControl sugerirPreguntasControl(SolicitudSugerenciasPreguntaControl solicitud) {
+		Map<String, Object> cuerpo = new LinkedHashMap<>();
+		cuerpo.put("proyecto_id", solicitud.proyectoId());
+		cuerpo.put("perfil_entidad", solicitud.perfilEntidad());
+		cuerpo.put("ciclo", solicitud.ciclo());
+		cuerpo.put("entendimiento", solicitud.entendimiento());
+		cuerpo.put("preguntas_existentes", solicitud.preguntasExistentes());
+		cuerpo.put("maximo", solicitud.maximo());
+		cuerpo.put("top_k", solicitud.topK());
+		cuerpo.put("contexto", solicitud.contexto());
+		cuerpo.put("excluir_documentos", solicitud.excluirDocumentos());
+
+		Map<?, ?> respuesta = consultar("/ia/sugerir-preguntas-control", cuerpo);
+		try {
+			List<RespuestaSugerenciasPreguntaControl.Sugerencia> sugerencias = new ArrayList<>();
+			for (Object o : (List<?>) respuesta.get("sugerencias")) {
+				Map<?, ?> s = (Map<?, ?>) o;
+				sugerencias.add(new RespuestaSugerenciasPreguntaControl.Sugerencia(
+						(String) s.get("pregunta"), (String) s.get("fuente"), (String) s.get("justificacion")));
+			}
+			List<String> normas = normasDe(respuesta);
+			return new RespuestaSugerenciasPreguntaControl(
+					sugerencias,
+					normas,
+					RespaldoNormativo.de(respuesta.get("respaldo"), !normas.isEmpty()),
+					(String) respuesta.get("modelo"),
+					(String) respuesta.get("prompt_usado"),
+					JSON.writeValueAsString(respuesta.get("respuesta_modelo")));
+		} catch (RuntimeException ex) {
+			log.error("Respuesta inesperada del servicio de IA al sugerir preguntas de control: {}", respuesta, ex);
+			throw new IaNoDisponibleException("Respuesta inesperada al sugerir preguntas de control: " + ex);
 		}
 	}
 

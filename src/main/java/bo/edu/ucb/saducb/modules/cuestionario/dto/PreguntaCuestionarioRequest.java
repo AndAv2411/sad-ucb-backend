@@ -17,7 +17,23 @@ import java.time.OffsetDateTime;
  *
  * <p>{@code version}: solo cuenta al editar, como en los riesgos: la que devolvió el listado o el último guardado; si no
  * coincide, 409 «Conflicto de edición». {@code null} no compara.
+ *
+ * <p>Una sugerencia de la IA (V74) se agrega con {@code sugeridoPorIa = true}, la {@code justificacionAceptacion}
+ * (obligatoria, ver {@code JustificacionAceptacion}), la {@code fuente} que trajo y {@code sinRespaldoNormativo} si no
+ * trajo ninguna. Las marcas solo cuentan al crear; al editar, solo se puede corregir la justificación.
  */
 public record PreguntaCuestionarioRequest(
-		Long cicloId, @NotBlank @Size(max = MAX_TEXTO_LARGO) String texto, OffsetDateTime version, Long seccionId) {
+		Long cicloId,
+		@NotBlank @Size(max = MAX_TEXTO_LARGO) String texto,
+		OffsetDateTime version,
+		Long seccionId,
+		Boolean sugeridoPorIa,
+		Boolean sinRespaldoNormativo,
+		@Size(max = 2000) String justificacionAceptacion,
+		@Size(max = 200) String fuente) {
+
+	/** Una pregunta escrita a mano, sin las marcas de la IA (como antes de V74). */
+	public PreguntaCuestionarioRequest(Long cicloId, String texto, OffsetDateTime version, Long seccionId) {
+		this(cicloId, texto, version, seccionId, null, null, null, null);
+	}
 }

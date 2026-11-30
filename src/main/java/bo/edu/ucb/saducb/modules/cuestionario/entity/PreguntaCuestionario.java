@@ -65,6 +65,22 @@ public class PreguntaCuestionario {
 	@Column(name = "banco_pregunta_id", updatable = false)
 	private Long bancoPreguntaId;
 
+	/** Agregada desde una sugerencia de la IA (V74). Procedencia: se fija al crear y no cambia al editar. */
+	@Column(name = "sugerido_por_ia", nullable = false, updatable = false)
+	private boolean sugeridoPorIa = false;
+
+	/** La sugerencia agregada no traía una fuente de la base de conocimientos (V74). Solo con sugeridoPorIa. */
+	@Column(name = "sin_respaldo_normativo", nullable = false, updatable = false)
+	private boolean sinRespaldoNormativo = false;
+
+	/** Por qué se agregó la sugerencia de la IA (V74). Solo con sugeridoPorIa; se puede corregir al editar. */
+	@Column(name = "justificacion_aceptacion")
+	private String justificacionAceptacion;
+
+	/** La norma o el documento del diccionario del fragmento que inspiró la sugerencia (V74). */
+	@Column(name = "fuente", length = 200, updatable = false)
+	private String fuente;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "estado", nullable = false, length = 20)
 	private EstadoPregunta estado = EstadoPregunta.PENDIENTE;

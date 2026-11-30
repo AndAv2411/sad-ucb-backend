@@ -334,9 +334,10 @@ class DiccionarioControllerTest {
 
 		mockMvc.perform(get("/api/v1/diccionario/ia/usos").header("Authorization", "Bearer " + tokenUsuario))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(3))
+				.andExpect(jsonPath("$.length()").value(4))
 				.andExpect(jsonPath("$[0].codigo").value("RIESGOS"))
-				.andExpect(jsonPath("$[2].etiqueta").value("Asuntos clave (5.1)"));
+				.andExpect(jsonPath("$[2].etiqueta").value("Asuntos clave (5.1)"))
+				.andExpect(jsonPath("$[3].etiqueta").value("Cuestionario de control interno (3.1)"));
 		assertThat(campoEnListado(tokenAdmin, guia, "usosIa")).isEqualTo(List.of());
 
 		String ruta = "/api/v1/diccionario/" + guia + "/ia/usos";
@@ -353,7 +354,7 @@ class DiccionarioControllerTest {
 				.andExpect(jsonPath("$.usosIa[1]").value("PROCEDIMIENTOS"));
 		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenAdmin)
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"usos\":[\"RIESGOS\",\"PROCEDIMIENTOS\",\"ASUNTOS_CLAVE\"]}"))
+						.content("{\"usos\":[\"RIESGOS\",\"PROCEDIMIENTOS\",\"ASUNTOS_CLAVE\",\"PREGUNTAS_CONTROL\"]}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.usosIa.length()").value(0));
 		mockMvc.perform(put(ruta).header("Authorization", "Bearer " + tokenAdmin)

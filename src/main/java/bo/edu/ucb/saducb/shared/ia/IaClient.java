@@ -45,4 +45,10 @@ public interface IaClient {
 
 	/** Punto 3 del candado (5.1, B7c). Mismo contrato de enmascarado y de errores que {@link #sugerirRiesgos}. */
 	RespuestaSugerenciasAsuntoClave sugerirAsuntosClave(SolicitudSugerenciasAsuntoClave solicitud);
+
+	/**
+	 * Preguntas para el cuestionario de control interno de la 3.1 (V74). Mismo contrato de enmascarado y de errores que
+	 * {@link #sugerirRiesgos}.
+	 */
+	RespuestaSugerenciasPreguntaControl sugerirPreguntasControl(SolicitudSugerenciasPreguntaControl solicitud);
 }

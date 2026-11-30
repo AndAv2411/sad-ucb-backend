@@ -341,6 +341,11 @@ public class GlobalExceptionHandler {
 		return problema(HttpStatus.CONFLICT, "Sin datos del proyecto", ex.getMessage());
 	}
 
+	@ExceptionHandler(SinDatosParaPreguntasControlException.class)
+	public ProblemDetail manejarSinDatosParaPreguntasControl(SinDatosParaPreguntasControlException ex) {
+		return problema(HttpStatus.CONFLICT, "Sin datos del proyecto", ex.getMessage());
+	}
+
 	@ExceptionHandler(IaOcupadaException.class)
 	public ProblemDetail manejarIaOcupada(IaOcupadaException ex) {
 		return problema(HttpStatus.CONFLICT, "IA ocupada", ex.getMessage());

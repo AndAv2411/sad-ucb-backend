@@ -42,4 +42,9 @@ class IaNoConfiguradaClient implements IaClient {
 	public RespuestaSugerenciasAsuntoClave sugerirAsuntosClave(SolicitudSugerenciasAsuntoClave solicitud) {
 		throw new IaNoDisponibleException();
 	}
+
+	@Override
+	public RespuestaSugerenciasPreguntaControl sugerirPreguntasControl(SolicitudSugerenciasPreguntaControl solicitud) {
+		throw new IaNoDisponibleException();
+	}
 }
