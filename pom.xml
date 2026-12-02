@@ -163,6 +163,16 @@
 			<artifactId>google-cloud-storage</artifactId>
 			<version>2.42.0</version>
 		</dependency>
+		<!-- Conector de Cloud SQL (2026-12-01, despliegue en Google Cloud): en Cloud Run la base se alcanza con
+		     jdbc:postgresql:///sad_ucb?cloudSqlInstance=...&socketFactory=com.google.cloud.sql.postgres.SocketFactory,
+		     autenticado con la cuenta de servicio (rol Cloud SQL Client), sin IP autorizadas. Solo se activa con esa
+		     URL: desarrollo y el piloto siguen con jdbc:postgresql://localhost. -->
+		<dependency>
+			<groupId>com.google.cloud.sql</groupId>
+			<artifactId>postgres-socket-factory</artifactId>
+			<version>1.28.4</version>
+			<scope>runtime</scope>
+		</dependency>
 		<!-- Apache POI: parseo de Excel (muestreo) Y generación de .docx (MPA) -->
 		<dependency>
 			<groupId>org.apache.poi</groupId>
