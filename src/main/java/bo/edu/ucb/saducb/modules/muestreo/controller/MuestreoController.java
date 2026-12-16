@@ -12,6 +12,7 @@ import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionPaginadaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.ResultadoMuestreoResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.SorteoHistorialResponse;
 import bo.edu.ucb.saducb.modules.muestreo.service.MuestreoService;
 import bo.edu.ucb.saducb.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
@@ -204,8 +205,9 @@ public class MuestreoController {
 			summary = "Sortear",
 			description = "Muestreo aleatorio simple sobre los registros del rango que no son partida específica. Sin "
 					+ "semilla, se genera una y queda guardada. Con la misma población, partidas, tamaño, rango y semilla, "
-					+ "sale siempre la misma selección. 400 si falta la población o el tamaño, o si sin duplicados se piden "
-					+ "más registros de los que hay.")
+					+ "sale siempre la misma selección. 400 si falta la población, el tamaño o la justificación del tamaño "
+					+ "(al menos 20 caracteres, V75), o si sin duplicados se piden más registros de los que hay. Queda en el "
+					+ "historial de sorteos.")
 	public ResultadoMuestreoResponse ejecutar(@PathVariable Long id) {
 		return muestreoService.ejecutar(id);
 	}
@@ -231,6 +233,18 @@ public class MuestreoController {
 					+ "dejó sin efecto). `coincidenConLaMuestra`: cuántos de la prueba están en la muestra.")
 	public PruebaMuestreoResponse prueba(@PathVariable Long id) {
 		return muestreoService.prueba(id);
+	}
+
+	@GetMapping("/api/v1/muestreos/{id}/sorteos")
+	@PreAuthorize("@proyectoSecurity.esMiembroDeMuestreo(#id, authentication)")
+	@Operation(
+			summary = "Historial de sorteos",
+			description = "Todos los sorteos del muestreo, del más reciente al más antiguo: cada «Sortear» (MUESTRA) y "
+					+ "cada sorteo de prueba (PRUEBA), con quién, cuándo, los parámetros copiados tal como estaban y la "
+					+ "justificación del tamaño. No se borran al volver a sortear ni al cambiar un parámetro, para que el "
+					+ "revisor vea cuántas veces se sorteó. `vigente`: el que dio la muestra que está en pie.")
+	public List<SorteoHistorialResponse> historial(@PathVariable Long id) {
+		return muestreoService.historial(id);
 	}
 
 	@GetMapping("/api/v1/muestreos/{id}/resultado.xlsx")

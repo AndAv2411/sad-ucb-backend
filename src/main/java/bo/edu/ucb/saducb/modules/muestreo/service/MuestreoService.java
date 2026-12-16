@@ -30,14 +30,18 @@ import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionResumenResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PoblacionVistaPreviaResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.PruebaMuestreoResponse;
 import bo.edu.ucb.saducb.modules.muestreo.dto.ResultadoMuestreoResponse;
+import bo.edu.ucb.saducb.modules.muestreo.dto.SorteoHistorialResponse;
 import bo.edu.ucb.saducb.modules.muestreo.entity.Muestreo;
 import bo.edu.ucb.saducb.modules.muestreo.entity.MuestreoElemento;
 import bo.edu.ucb.saducb.modules.muestreo.entity.MuestreoPrueba;
+import bo.edu.ucb.saducb.modules.muestreo.entity.MuestreoSorteo;
 import bo.edu.ucb.saducb.modules.muestreo.entity.PoblacionElemento;
 import bo.edu.ucb.saducb.modules.muestreo.entity.TipoMuestreoElemento;
+import bo.edu.ucb.saducb.modules.muestreo.entity.TipoSorteo;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoElementoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoPruebaRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoRepository;
+import bo.edu.ucb.saducb.modules.muestreo.repository.MuestreoSorteoRepository;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionConsulta;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoLotes;
 import bo.edu.ucb.saducb.modules.muestreo.repository.PoblacionElementoRepository;
@@ -45,6 +49,9 @@ import bo.edu.ucb.saducb.modules.proyecto.entity.Moneda;
 import bo.edu.ucb.saducb.modules.proyecto.entity.Proyecto;
 import bo.edu.ucb.saducb.modules.proyecto.repository.ProyectoRepository;
 import bo.edu.ucb.saducb.modules.riesgo.repository.MaterialidadRepository;
+import bo.edu.ucb.saducb.modules.seguridad.entity.Usuario;
+import bo.edu.ucb.saducb.modules.seguridad.repository.UsuarioRepository;
+import bo.edu.ucb.saducb.security.CustomUserDetails;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -63,6 +70,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -104,6 +113,8 @@ public class MuestreoService {
 	private final PoblacionElementoRepository poblacionElementoRepository;
 	private final MuestreoElementoRepository muestreoElementoRepository;
 	private final MuestreoPruebaRepository muestreoPruebaRepository;
+	private final MuestreoSorteoRepository muestreoSorteoRepository;
+	private final UsuarioRepository usuarioRepository;
 	private final FaseRepository faseRepository;
 	private final FaseService faseService;
 	private final ProyectoRepository proyectoRepository;
@@ -123,6 +134,8 @@ public class MuestreoService {
 			PoblacionElementoRepository poblacionElementoRepository,
 			MuestreoElementoRepository muestreoElementoRepository,
 			MuestreoPruebaRepository muestreoPruebaRepository,
+			MuestreoSorteoRepository muestreoSorteoRepository,
+			UsuarioRepository usuarioRepository,
 			FaseRepository faseRepository,
 			FaseService faseService,
 			ProyectoRepository proyectoRepository,
@@ -137,6 +150,8 @@ public class MuestreoService {
 		this.poblacionElementoRepository = poblacionElementoRepository;
 		this.muestreoElementoRepository = muestreoElementoRepository;
 		this.muestreoPruebaRepository = muestreoPruebaRepository;
+		this.muestreoSorteoRepository = muestreoSorteoRepository;
+		this.usuarioRepository = usuarioRepository;
 		this.faseRepository = faseRepository;
 		this.faseService = faseService;
 		this.proyectoRepository = proyectoRepository;
@@ -463,6 +478,7 @@ public class MuestreoService {
 		Muestreo m = obtener(muestreoId);
 		faseService.registrarEdicion(m.getFaseId());
 		ParaSortear datos = paraSortear(m);
+		validarJustificacion(m);
 		if (m.getSemilla() == null) {
 			m.setSemilla(SorteoAleatorio.nuevaSemilla());
 		}
@@ -480,6 +496,8 @@ public class MuestreoService {
 
 		m.setEjecutadoEn(OffsetDateTime.now());
 		muestreoRepository.save(m);
+		registrarEnHistorial(m, datos, TipoSorteo.MUESTRA, m.getSemilla(),
+				sorteados.stream().map(PoblacionElemento::getPosicion).toList());
 		actividadService.registrarEnFase(m.getFaseId(), TipoActividad.MUESTRA_SORTEADA,
 				"muestreo", m.getNombre(), "tamano", m.getTamanoMuestra(), "semilla", m.getSemilla());
 		return resultado(muestreoId);
@@ -543,7 +561,88 @@ public class MuestreoService {
 		prueba.setPosiciones(new ArrayList<>(posiciones));
 		prueba.setEjecutadoEn(OffsetDateTime.now());
 		muestreoPruebaRepository.save(prueba);
+		registrarEnHistorial(m, datos, TipoSorteo.PRUEBA, semillaPrueba, posiciones);
 		return prueba(muestreoId);
+	}
+
+	// --- Historial de sorteos (V75, sugerencia del tribunal) -----------------------------------------
+
+	/** Lo mínimo para que la justificación diga algo: lo mismo que se pide para aceptar una sugerencia de la IA, y más. */
+	public static final int MINIMO_JUSTIFICACION = 20;
+
+	/**
+	 * Antes de sortear, el estudiante explica por qué eligió ese tamaño (sugerencia del tribunal, 2026-12-10). Se valida
+	 * al sortear y no al guardar: guardar a medias sigue permitido, y los muestreos de antes no quedan inválidos.
+	 */
+	private static void validarJustificacion(Muestreo m) {
+		String j = m.getJustificacion() == null ? "" : m.getJustificacion().strip();
+		if (j.length() < MINIMO_JUSTIFICACION) {
+			throw new MuestreoConfiguracionInvalidaException(
+					"Antes de sortear, explica en la justificación por qué elegiste ese tamaño de muestra (al menos "
+							+ MINIMO_JUSTIFICACION + " caracteres).");
+		}
+	}
+
+	/** Deja el sorteo en el historial, con los parámetros copiados tal como están ahora. */
+	private void registrarEnHistorial(Muestreo m, ParaSortear datos, TipoSorteo tipo, long semilla, List<Integer> posiciones) {
+		MuestreoSorteo s = new MuestreoSorteo();
+		s.setMuestreoId(m.getId());
+		s.setTipo(tipo);
+		s.setSemilla(semilla);
+		s.setTamanoMuestra(m.getTamanoMuestra());
+		s.setRegistroDesde(m.getRegistroDesde() == null ? 1 : m.getRegistroDesde());
+		s.setRegistroHasta(m.getRegistroHasta() == null ? datos.todos().size() : m.getRegistroHasta());
+		s.setPermitirDuplicados(m.isPermitirDuplicados());
+		s.setPartidasEspecificas((int) datos.todos().stream().filter(PoblacionElemento::isSeleccionado).count());
+		s.setRegistrosPoblacion(datos.todos().size());
+		s.setPosiciones(new ArrayList<>(posiciones));
+		String justificacion = m.getJustificacion() == null ? null : m.getJustificacion().strip();
+		s.setJustificacion(justificacion == null || justificacion.isEmpty() ? null : justificacion);
+		s.setUsuarioId(usuarioAutenticado());
+		s.setEjecutadoEn(tipo == TipoSorteo.MUESTRA ? m.getEjecutadoEn() : OffsetDateTime.now());
+		muestreoSorteoRepository.save(s);
+	}
+
+	/**
+	 * Todos los sorteos del muestreo, del más reciente al más antiguo: los que dieron una muestra y los de prueba. El
+	 * vigente es el último «Sortear», si la muestra sigue en pie (un cambio de parámetros la deja sin efecto).
+	 */
+	@Transactional(readOnly = true)
+	public List<SorteoHistorialResponse> historial(Long muestreoId) {
+		Muestreo m = obtener(muestreoId);
+		List<MuestreoSorteo> sorteos = muestreoSorteoRepository.findByMuestreoIdOrderByEjecutadoEnDescIdDesc(muestreoId);
+		Map<Long, String> nombres = usuarioRepository
+				.findAllById(sorteos.stream().map(MuestreoSorteo::getUsuarioId).filter(Objects::nonNull).distinct().toList())
+				.stream()
+				.collect(Collectors.toMap(Usuario::getId, Usuario::getNombre));
+		Long vigente = m.getEjecutadoEn() == null
+				? null
+				: sorteos.stream().filter(s -> s.getTipo() == TipoSorteo.MUESTRA).map(MuestreoSorteo::getId).findFirst().orElse(null);
+		return sorteos.stream()
+				.map(s -> new SorteoHistorialResponse(
+						s.getId(),
+						s.getTipo(),
+						Objects.equals(s.getId(), vigente),
+						s.getEjecutadoEn(),
+						s.getUsuarioId() == null ? null : nombres.get(s.getUsuarioId()),
+						s.getSemilla(),
+						s.getTamanoMuestra(),
+						s.getRegistroDesde(),
+						s.getRegistroHasta(),
+						s.isPermitirDuplicados(),
+						s.getPartidasEspecificas(),
+						s.getRegistrosPoblacion(),
+						s.getPosiciones(),
+						s.getJustificacion()))
+				.toList();
+	}
+
+	private static Long usuarioAutenticado() {
+		Authentication autenticacion = SecurityContextHolder.getContext().getAuthentication();
+		if (autenticacion != null && autenticacion.getPrincipal() instanceof CustomUserDetails usuario) {
+			return usuario.getUsuario().getId();
+		}
+		return null;
 	}
 
 	/** El sorteo de prueba guardado, comparado con la muestra; vacío si no hay. */

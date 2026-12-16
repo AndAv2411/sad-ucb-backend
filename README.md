@@ -12,6 +12,9 @@ un asistente de IA que sugiere con fuente normativa.
 Trabajo dirigido de Ingeniería de Sistemas — Universidad Católica Boliviana (UCB). Repos hermanos:
 `sad-ucb-frontend` (Vue 3) y `sad-ucb-ia` (servicio de IA en Python).
 
+Cómo desplegar los tres repositorios (en local y en Google Cloud, también desde cero en otra cuenta) y operar el
+servidor: `MANUAL-DESPLIEGUE.md`, en el repositorio `sad-ucb-frontend`.
+
 ## Stack
 
 - **Java 21** / **Spring Boot 4.1.0** (Web, Security, Data JPA, Validation, Actuator)

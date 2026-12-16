@@ -1194,11 +1194,17 @@ class MuestreoControllerTest {
 		return filas;
 	}
 
+	/** Sortear exige la justificación del tamaño (V75): si el caso no trae una, va una que alcanza. */
+	private static final String JUSTIFICACION = "\"justificacion\":\"Tamaño acordado con el gerente del encargo\"";
+
 	private void configurar(Escenario e, String parametros) throws Exception {
+		String todos = parametros.contains("\"justificacion\"")
+				? parametros
+				: (parametros.isEmpty() ? JUSTIFICACION : parametros + "," + JUSTIFICACION);
 		mockMvc.perform(put("/api/v1/muestreos/" + e.muestreoId())
 						.header("Authorization", "Bearer " + e.token())
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"nombre\":\"Cuentas por cobrar\"" + (parametros.isEmpty() ? "" : "," + parametros) + "}"))
+						.content("{\"nombre\":\"Cuentas por cobrar\"," + todos + "}"))
 				.andExpect(status().isOk());
 	}
 
@@ -1522,6 +1528,76 @@ class MuestreoControllerTest {
 		ejecutar(e).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(containsString("importar la población")));
 		subirPoblacion(e, filas(3));
 		ejecutar(e).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(containsString("tamaño")));
+	}
+
+	// --- Justificación del tamaño e historial de sorteos (V75, sugerencia del tribunal, 2026-12-10) ------------------
+
+	// Antes de sortear, el estudiante explica por qué eligió ese tamaño. Guardar sin ella sigue permitido; sortear, no.
+	@Test
+	void sortearSinJustificarElTamanoRechaza400() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(10));
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":1,\"justificacion\":null");
+		ejecutar(e).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.detail").value(containsString("por qué elegiste ese tamaño")));
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":1,\"justificacion\":\"   Porque sí.   \"");
+		ejecutar(e).andExpect(status().isBadRequest());
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":1");
+		ejecutar(e).andExpect(status().isOk());
+	}
+
+	// Cada sorteo, válido o de prueba, queda en el historial con sus parámetros de entonces, quién lo hizo y la
+	// justificación: volver a sortear o cambiar un parámetro no borra los anteriores. El vigente es el último «Sortear».
+	@Test
+	void todosLosSorteosQuedanEnElHistorial() throws Exception {
+		Escenario e = armarEscenario();
+		subirPoblacion(e, filas(20));
+		marcarEspecificas(e, 4);
+		configurar(e, "\"tamanoMuestra\":3,\"semilla\":11");
+		List<Integer> primera = sortear(e);
+		mockMvc.perform(post("/api/v1/muestreos/" + e.muestreoId() + "/prueba")
+						.header("Authorization", "Bearer " + e.token())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"semilla\":22}"))
+				.andExpect(status().isOk());
+		configurar(e, "\"tamanoMuestra\":5,\"semilla\":33,\"registroDesde\":2,\"registroHasta\":15,"
+				+ "\"justificacion\":\"Se amplió la muestra porque el riesgo de la cuenta subió a alto\"");
+		sortear(e);
+
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/sorteos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(3))
+				.andExpect(jsonPath("$[0].tipo").value("MUESTRA"))
+				.andExpect(jsonPath("$[0].vigente").value(true))
+				.andExpect(jsonPath("$[0].semilla").value(33))
+				.andExpect(jsonPath("$[0].tamanoMuestra").value(5))
+				.andExpect(jsonPath("$[0].registroDesde").value(2))
+				.andExpect(jsonPath("$[0].registroHasta").value(15))
+				.andExpect(jsonPath("$[0].justificacion").value("Se amplió la muestra porque el riesgo de la cuenta subió a alto"))
+				.andExpect(jsonPath("$[0].usuarioNombre").isNotEmpty())
+				.andExpect(jsonPath("$[1].tipo").value("PRUEBA"))
+				.andExpect(jsonPath("$[1].vigente").value(false))
+				.andExpect(jsonPath("$[1].semilla").value(22))
+				.andExpect(jsonPath("$[2].tipo").value("MUESTRA"))
+				.andExpect(jsonPath("$[2].vigente").value(false))
+				.andExpect(jsonPath("$[2].semilla").value(11))
+				.andExpect(jsonPath("$[2].tamanoMuestra").value(3))
+				.andExpect(jsonPath("$[2].registroDesde").value(1))
+				.andExpect(jsonPath("$[2].registroHasta").value(20))
+				.andExpect(jsonPath("$[2].partidasEspecificas").value(1))
+				.andExpect(jsonPath("$[2].registrosPoblacion").value(20))
+				.andExpect(jsonPath("$[2].justificacion").value("Tamaño acordado con el gerente del encargo"))
+				.andExpect(jsonPath("$[2].posiciones").value(org.hamcrest.Matchers.contains(primera.toArray())));
+
+		// Cambiar un parámetro deja sin efecto la muestra: el historial sigue entero, pero ya ninguno es el vigente.
+		configurar(e, "\"tamanoMuestra\":4,\"semilla\":33");
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/sorteos").header("Authorization", "Bearer " + e.token()))
+				.andExpect(jsonPath("$.length()").value(3))
+				.andExpect(jsonPath("$[?(@.vigente == true)]").isEmpty());
+
+		String ajeno = token(crearUsuario().getEmail());
+		mockMvc.perform(get("/api/v1/muestreos/" + e.muestreoId() + "/sorteos").header("Authorization", "Bearer " + ajeno))
+				.andExpect(status().isForbidden());
 	}
 
 	@Test
